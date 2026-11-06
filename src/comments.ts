@@ -15,6 +15,8 @@ export interface CommentQuote {
   text: string;
   before?: string;
   after?: string;
+  /** Where in an HTML artifact, as a CSS selector. Reported by the page itself, so it's only a hint. */
+  selector?: string;
 }
 
 export interface Comment {
@@ -38,15 +40,16 @@ type CommentLine =
 const MAX_COMMENT_BYTES = 4096;
 const MAX_QUOTE_BYTES = 3072;
 const MAX_CONTEXT_CHARS = 200;
+const MAX_SELECTOR_CHARS = 300;
 
 /** Comments and quotes get printed to agents' terminals; keep escape codes out of them. */
 function stripControls(text: string): string {
   return text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
 }
 
-function cleanContext(value: unknown): string | undefined {
+function cleanHint(value: unknown, maxChars: number): string | undefined {
   if (typeof value !== "string") return undefined;
-  return stripControls(value).slice(0, MAX_CONTEXT_CHARS) || undefined;
+  return stripControls(value).slice(0, maxChars) || undefined;
 }
 
 function cleanQuote(raw: unknown): CommentQuote | undefined {
@@ -57,9 +60,10 @@ function cleanQuote(raw: unknown): CommentQuote | undefined {
   if (Buffer.byteLength(text) > MAX_QUOTE_BYTES) {
     throw new CliError("INVALID_INPUT", "The highlighted text is too long.");
   }
-  const before = cleanContext(quote.before);
-  const after = cleanContext(quote.after);
-  return { text, ...(before ? { before } : {}), ...(after ? { after } : {}) };
+  const before = cleanHint(quote.before, MAX_CONTEXT_CHARS);
+  const after = cleanHint(quote.after, MAX_CONTEXT_CHARS);
+  const selector = cleanHint(quote.selector, MAX_SELECTOR_CHARS);
+  return { text, ...(before ? { before } : {}), ...(after ? { after } : {}), ...(selector ? { selector } : {}) };
 }
 
 export function commentsStamp(): string {

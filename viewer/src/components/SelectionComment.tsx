@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageSquarePlus } from "lucide-react";
 import { buildQuote } from "../quote";
 import type { CommentQuote } from "../types";
@@ -37,8 +37,16 @@ function readSelectedQuote(): CommentQuote | null {
  * Sits at the bottom of the screen rather than beside the selection: on a phone
  * the system's copy menu and selection handles take the space around it.
  */
-export function SelectionComment(props: { disabled: boolean; onComment: (quote: CommentQuote) => void }) {
+export function SelectionComment(props: {
+  disabled: boolean;
+  /** What's selected inside an HTML artifact's frame, which has no selection here to read. */
+  frameQuote: CommentQuote | null;
+  onComment: (quote: CommentQuote) => void;
+}) {
   const [quote, setQuote] = useState<CommentQuote | null>(null);
+  const frameQuote = useRef(props.frameQuote);
+  frameQuote.current = props.frameQuote;
+  const update = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (props.disabled) {
@@ -48,16 +56,21 @@ export function SelectionComment(props: { disabled: boolean; onComment: (quote: 
     let hide: number | undefined;
     const onChange = () => {
       window.clearTimeout(hide);
-      const next = readSelectedQuote();
+      const next = readSelectedQuote() ?? frameQuote.current;
       if (next) setQuote(next);
       else hide = window.setTimeout(() => setQuote(null), HIDE_DELAY_MS);
     };
+    update.current = onChange;
+    onChange();
     document.addEventListener("selectionchange", onChange);
     return () => {
+      update.current = () => {};
       window.clearTimeout(hide);
       document.removeEventListener("selectionchange", onChange);
     };
   }, [props.disabled]);
+
+  useEffect(() => update.current(), [props.frameQuote]);
 
   if (!quote) return null;
   return (
@@ -75,5 +88,17 @@ export function SelectionComment(props: { disabled: boolean; onComment: (quote: 
       <MessageSquarePlus size={16} strokeWidth={2} aria-hidden="true" />
       Comment
     </button>
+  );
+}
+
+/** Says what the page is waiting for while the user chooses an element in an HTML artifact. */
+export function ElementPickBar(props: { onCancel: () => void }) {
+  return (
+    <div className="element-pick-bar" role="status">
+      <span>Choose an element to comment on</span>
+      <button type="button" className="link-btn" onClick={props.onCancel}>
+        Cancel
+      </button>
+    </div>
   );
 }

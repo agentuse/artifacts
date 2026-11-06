@@ -6,7 +6,19 @@ import rehypeHighlight from "rehype-highlight";
 import { bundleUrl, fetchText, previewUrl, rawUrl } from "../api";
 import { parseMarkdownFrontmatter, type FrontmatterField, type FrontmatterValue } from "../frontmatter";
 import { parseScrollMessage, withScrollPosition, type ScrollPosition } from "../scroll";
-import type { FeedEntry } from "../types";
+import { parseFrameCommentMessage } from "../quote";
+import type { CommentQuote, FeedEntry } from "../types";
+
+/** How an HTML body takes part in commenting. Its selection lives in a frame the viewer can't read. */
+export interface FrameComments {
+  /** The user is choosing an element. A pick that arrives at any other time was forged. */
+  picking: boolean;
+  /** The comments sheet is up, so a selection left in the frame would only confuse. */
+  sheetOpen: boolean;
+  onSelection: (quote: CommentQuote | null) => void;
+  onPicked: (quote: CommentQuote) => void;
+  onPickCancelled: () => void;
+}
 
 const PREVIEW_WIDTHS = [320, 480, 720, 960, 1280, 1600, 2048];
 const PREVIEW_CHARS = 320;
@@ -101,8 +113,12 @@ function isExternalHref(href: string | undefined): boolean {
  * iframe's src adds a browser history entry, and Back would then step through
  * old revisions instead of leaving the page.
  */
-function HtmlBody(props: { entry: FeedEntry }) {
+function HtmlBody(props: { entry: FeedEntry; comments?: FrameComments }) {
   const { entry } = props;
+  const commentsRef = useRef(props.comments);
+  commentsRef.current = props.comments;
+  const picking = props.comments?.picking === true;
+  const sheetOpen = props.comments?.sheetOpen === true;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const scrollRef = useRef<ScrollPosition>({ x: 0, y: 0 });
 
@@ -111,13 +127,30 @@ function HtmlBody(props: { entry: FeedEntry }) {
       if (event.source !== frameRef.current?.contentWindow) return;
       const position = parseScrollMessage(event.data);
       if (position) scrollRef.current = position;
+      const comments = commentsRef.current;
+      const message = comments && parseFrameCommentMessage(event.data);
+      if (!comments || !message) return;
+      if (message.kind === "selection") comments.onSelection(message.quote);
+      else if (!comments.picking) return;
+      else if (message.kind === "picked") comments.onPicked(message.quote);
+      else comments.onPickCancelled();
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  const url = bundleUrl(entry);
+  // HTML used to be cached as immutable, so a browser may hold a copy from before
+  // the current injected scripts. The query only moves past those copies.
+  const url = `${bundleUrl(entry)}?runtime=2`;
   const src = useMemo(() => withScrollPosition(url, scrollRef.current), [url]);
+
+  const sendPickMode = () => frameRef.current?.contentWindow?.postMessage({ type: "agentuse:pick", on: picking }, "*");
+  useEffect(sendPickMode, [picking]);
+  useEffect(() => {
+    if (sheetOpen) frameRef.current?.contentWindow?.postMessage({ type: "agentuse:clear-selection" }, "*");
+  }, [sheetOpen]);
+  // A new revision is a new document, so the old selection went with it.
+  useEffect(() => () => commentsRef.current?.onSelection(null), [url]);
 
   return (
     <div className="body html">
@@ -128,6 +161,7 @@ function HtmlBody(props: { entry: FeedEntry }) {
         allow="clipboard-write"
         src={src}
         title={entry.title}
+        onLoad={sendPickMode}
       />
     </div>
   );
@@ -138,9 +172,9 @@ function HtmlBody(props: { entry: FeedEntry }) {
  * allow-same-origin, so scripts inside an artifact live in an opaque origin
  * and cannot touch the viewer's DOM, storage, or cookies.
  */
-export function ArtifactBody(props: { entry: FeedEntry }) {
+export function ArtifactBody(props: { entry: FeedEntry; comments?: FrameComments }) {
   const { entry } = props;
-  if (entry.type === "html") return <HtmlBody entry={entry} />;
+  if (entry.type === "html") return <HtmlBody entry={entry} comments={props.comments} />;
   if (entry.type === "pdf") {
     return (
       <div className="body pdf">

@@ -234,6 +234,166 @@ export const ARTIFACT_SCROLL_SHIM = `<script>
 })();
 </script>`;
 
+// Lets the viewer comment on HTML. The parent can't see into this opaque-origin
+// document, so this script reports two things: selected text, and in pick mode
+// the element the user pressed. Artifact scripts share this document and can
+// forge any of it, so the viewer treats these messages as untrusted suggestions:
+// nothing is sent to the agent until the user has seen it and pressed Send.
+// Listeners go on window in the capture phase from <head>, ahead of the
+// artifact's own, so that pressing a button in pick mode doesn't also press it.
+export const ARTIFACT_COMMENT_SHIM = `<script>
+(() => {
+  if (window.parent === window) return;
+  const MOVE_LIMIT_PX = 10;
+  const GUARD_MS = 500;
+  const MAX_SELECTOR_CHARS = 240;
+  const post = (message) => {
+    try { window.parent.postMessage(message, "*"); } catch {}
+  };
+
+  // Nearest ancestors win: past the limit it stops at a shorter selector that
+  // is still valid, rather than one cut in half.
+  const selectorOf = (start) => {
+    const parts = [];
+    let length = 0;
+    for (let el = start; el && el.nodeType === 1 && el !== document.documentElement; el = el.parentElement) {
+      let part;
+      if (el === document.body) {
+        part = "body";
+      } else if (el.id && document.querySelectorAll("#" + CSS.escape(el.id)).length === 1) {
+        part = "#" + CSS.escape(el.id);
+      } else {
+        const name = CSS.escape(el.localName);
+        const same = el.parentElement ? Array.from(el.parentElement.children).filter((c) => c.localName === el.localName) : [];
+        part = same.length > 1 ? name + ":nth-of-type(" + (same.indexOf(el) + 1) + ")" : name;
+      }
+      length += part.length + 3;
+      if (length > MAX_SELECTOR_CHARS && parts.length) break;
+      parts.unshift(part);
+      if (part === "body" || part.startsWith("#")) break;
+    }
+    return parts.join(" > ");
+  };
+
+  let picking = false;
+  let guardUntil = 0;
+  let pressedAt = null;
+  let hadSelection = false;
+  let selectionTimer;
+
+  const reportSelection = () => {
+    if (picking) return;
+    const selection = document.getSelection();
+    const text = selection && !selection.isCollapsed && selection.rangeCount ? selection.toString() : "";
+    if (!text.trim()) {
+      if (hadSelection) post({ type: "agentuse:selection" });
+      hadSelection = false;
+      return;
+    }
+    hadSelection = true;
+    const node = selection.getRangeAt(0).commonAncestorContainer;
+    post({ type: "agentuse:selection", text: text.slice(0, 5000), selector: selectorOf(node.nodeType === 1 ? node : node.parentElement) });
+  };
+  document.addEventListener("selectionchange", () => {
+    clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(reportSelection, 100);
+  });
+
+  let pickStyle = null;
+  let outline = null;
+  const showOutline = (el) => {
+    if (!outline) return;
+    const rect = el ? el.getBoundingClientRect() : null;
+    outline.style.display = rect ? "block" : "none";
+    if (!rect) return;
+    outline.style.left = rect.left + "px";
+    outline.style.top = rect.top + "px";
+    outline.style.width = rect.width + "px";
+    outline.style.height = rect.height + "px";
+  };
+  const startPicking = () => {
+    if (picking) return;
+    picking = true;
+    pickStyle = document.createElement("style");
+    pickStyle.textContent = "*{cursor:crosshair!important;-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}";
+    outline = document.createElement("div");
+    outline.setAttribute("aria-hidden", "true");
+    outline.style.cssText = "position:fixed;display:none;box-sizing:border-box;z-index:2147483647;pointer-events:none;border:2px solid #2563eb;background:rgba(37,99,235,.12);border-radius:2px";
+    document.documentElement.append(pickStyle, outline);
+  };
+  const stopPicking = () => {
+    if (!picking) return;
+    picking = false;
+    pressedAt = null;
+    // The rest of the press (mouseup, click) is still on its way to the page.
+    guardUntil = Date.now() + GUARD_MS;
+    if (pickStyle) pickStyle.remove();
+    if (outline) outline.remove();
+    pickStyle = null;
+    outline = null;
+  };
+
+  const pickable = (target) =>
+    target && target.nodeType === 1 && target !== document.documentElement && target !== document.body ? target : null;
+  const describe = (el) => {
+    const text = (el.innerText || el.textContent || "").trim();
+    return text || el.getAttribute("alt") || el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("placeholder") || "<" + el.localName + ">";
+  };
+
+  const swallow = (event) => {
+    if (!picking && Date.now() > guardUntil) return false;
+    event.stopImmediatePropagation();
+    // Leaving touchstart and pointerdown alone is what keeps the page scrollable.
+    if (event.type !== "touchstart" && event.type !== "pointerdown" && event.cancelable) event.preventDefault();
+    return picking;
+  };
+  for (const type of ["mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "touchend"]) {
+    window.addEventListener(type, swallow, true);
+  }
+  window.addEventListener("touchstart", swallow, { capture: true, passive: true });
+  window.addEventListener("pointerdown", (event) => {
+    if (!swallow(event)) return;
+    pressedAt = { x: event.clientX, y: event.clientY };
+    showOutline(pickable(event.target));
+  }, true);
+  window.addEventListener("pointercancel", () => {
+    pressedAt = null;
+    showOutline(null);
+  }, true);
+  window.addEventListener("pointermove", (event) => {
+    if (picking && event.pointerType === "mouse") showOutline(pickable(event.target));
+  }, { capture: true, passive: true });
+  window.addEventListener("scroll", () => showOutline(null), { capture: true, passive: true });
+  window.addEventListener("pointerup", (event) => {
+    if (!swallow(event) || !pressedAt) return;
+    const moved = Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y);
+    pressedAt = null;
+    const el = pickable(event.target);
+    if (moved > MOVE_LIMIT_PX || !el) return;
+    const message = { type: "agentuse:picked", text: describe(el).slice(0, 5000), selector: selectorOf(el) };
+    stopPicking();
+    post(message);
+  }, true);
+  window.addEventListener("keydown", (event) => {
+    if (!picking || event.key !== "Escape") return;
+    event.stopImmediatePropagation();
+    stopPicking();
+    post({ type: "agentuse:pick-cancelled" });
+  }, true);
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent || !event.data) return;
+    if (event.data.type === "agentuse:pick") {
+      if (event.data.on) startPicking();
+      else stopPicking();
+    } else if (event.data.type === "agentuse:clear-selection") {
+      const selection = document.getSelection();
+      if (selection) selection.removeAllRanges();
+    }
+  });
+})();
+</script>`;
+
 // HTML artifacts often omit a page background because browsers normally paint
 // documents white. In the viewer they live inside dark-mode tiles, so a
 // transparent iframe document can look incorrectly dark. Inject this before
@@ -315,7 +475,7 @@ function shouldRemove(tag: string, el: HTMLElement): boolean {
 export function buildSafeSrcdoc(input: string): string {
   const scrubbed = scrubHtml(input);
   const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${META_CSP}">`;
-  const headInjection = cspMeta + ARTIFACT_DEFAULT_STYLE + ARTIFACT_RUNTIME_SHIM + ARTIFACT_SCROLL_SHIM;
+  const headInjection = cspMeta + ARTIFACT_DEFAULT_STYLE + ARTIFACT_RUNTIME_SHIM + ARTIFACT_SCROLL_SHIM + ARTIFACT_COMMENT_SHIM;
 
   // If the document has a <head>, inject as the first child of head; otherwise
   // prepend a synthetic <head>.

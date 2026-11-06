@@ -29,3 +29,29 @@ export function buildQuote(selected: string, textBefore: string, textAfter: stri
   const after = dropBrokenPairs(collapse(trail + textAfter).slice(0, CONTEXT_CHARS)).trimEnd();
   return { text: clipped, ...(before ? { before } : {}), ...(after ? { after } : {}) };
 }
+
+const MAX_FRAME_TEXT_CHARS = 5000;
+const MAX_SELECTOR_CHARS = 300;
+
+export type FrameCommentMessage =
+  | { kind: "selection"; quote: CommentQuote | null }
+  | { kind: "picked"; quote: CommentQuote }
+  | { kind: "pick-cancelled" };
+
+/**
+ * Reads what an HTML artifact's injected script reports. Artifact code can send
+ * these too, so nothing about them is trusted. HTML quotes carry no hidden
+ * context: the selector locates them, and everything saved is shown to the user
+ * before they send it.
+ */
+export function parseFrameCommentMessage(data: unknown): FrameCommentMessage | null {
+  if (!data || typeof data !== "object") return null;
+  const { type, text, selector } = data as { type?: unknown; text?: unknown; selector?: unknown };
+  if (type === "agentuse:pick-cancelled") return { kind: "pick-cancelled" };
+  if (type !== "agentuse:selection" && type !== "agentuse:picked") return null;
+  const built = typeof text === "string" ? buildQuote(text.slice(0, MAX_FRAME_TEXT_CHARS), "", "") : null;
+  const location = typeof selector === "string" ? selector.trim() : "";
+  const quote = built && location && location.length <= MAX_SELECTOR_CHARS ? { ...built, selector: location } : built;
+  if (type === "agentuse:selection") return { kind: "selection", quote };
+  return quote ? { kind: "picked", quote } : null;
+}

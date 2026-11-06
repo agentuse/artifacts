@@ -62,6 +62,7 @@ function printComments(comments: Comment[]): void {
     if (c.quote) {
       const passage = `${c.quote.before ? `…${c.quote.before}` : ""}[[${c.quote.text}]]${c.quote.after ? `${c.quote.after}…` : ""}`;
       human(`    About this passage: ${passage.replace(/\s*\n\s*/g, " ")}`);
+      if (c.quote.selector) human(`    Reported location: ${c.quote.selector}`);
     }
     for (const line of c.body.split("\n")) human(`    ${line}`);
   }

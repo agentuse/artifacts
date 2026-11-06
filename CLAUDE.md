@@ -108,7 +108,11 @@ Agents find out three ways, none needing setup beyond the skill: `submit` prints
 - **The comment body never goes into the terminal**, only a pointer to read it. Keep it that way: the agent should receive it as data it read, not as a prompt typed for it.
 - `origin` is stripped from every API response by `publicEntry()`. The viewer has no use for it and the tailnet shouldn't see it.
 
-A comment can carry a `quote` (text plus up to 80 characters either side), from selecting text in a markdown or plain text body. It stores the words rather than a position, so it stays meaningful after a resubmit, and the viewer shows it on the comment but doesn't highlight the passage in the document. HTML isn't supported: its selection is inside the sandboxed iframe and would need reporting out through the injected script. Bodies and quotes have control characters stripped because agents print them to a terminal.
+A comment can carry a `quote` (text plus up to 80 characters either side), from selecting text in a markdown or plain text body. It stores the words rather than a position, so it stays meaningful after a resubmit, and the viewer shows it on the comment but doesn't highlight the passage in the document. On an HTML artifact the same quote comes from `ARTIFACT_COMMENT_SHIM` by `postMessage`, for selected text or for an element chosen in pick mode, with a `selector` and no before/after.
+
+**That channel is untrusted.** Artifact scripts share the document with the injected script and can forge its messages, and this must never need `allow-same-origin`. So a message can only suggest: a selection offers the Comment button, a pick is ignored unless the user is picking (`parseFrameCommentMessage`, `HtmlBody`), and nothing is saved until the user presses Send. HTML quotes carry no hidden context and the pending quote scrolls rather than clips, so everything the agent will receive has been on screen. Keep it that way.
+
+Bodies and quotes have control characters stripped because agents print them to a terminal.
 
 Known gap: `herdr agent prompt` submits with Enter, so text someone has half-typed into that agent's input box goes along with the notification.
 
@@ -127,7 +131,7 @@ Routes:
 - `POST /api/entry/:id/comments` `{ body }` and `POST /api/comments/:id/resolve`, both gated like sharing.
 - `POST /api/entry/:id/pin` `{ pinned }`, gated like sharing.
 - `GET /api/entry/:id` -> `{ entry, revisions, comments, pinned }` for the detail page. Same ETag scheme as the feed (`feedStamp` + `commentsStamp` + `pinsStamp` + id): the detail view polls this every 5s so a new revision shows up while you're on the page, and it 304s while nothing changes. The viewer auto-follows the newest revision only when the latest one is on screen; an explicitly opened older revision stays put.
-- `GET /api/store/:entryId/:path...` -> one file out of the stored bundle. An empty path serves the entry file. HTML is sanitized on every read; other types get a type-appropriate CSP. `cache-control: immutable` is safe here **only** because an entry id names one immutable revision.
+- `GET /api/store/:entryId/:path...` -> one file out of the stored bundle. An empty path serves the entry file. HTML is sanitized on every read and served `no-cache`, so sanitizer and injected-script changes reach old artifacts; other types get a type-appropriate CSP and `cache-control: immutable`, which is safe **only** because an entry id names one immutable revision.
 - `GET /api/preview/:entryId?w=` -> cached WebP thumbnail for image entries. 400 for non-images.
 - `GET /api/raw/:entryId` -> the entry file exactly as submitted, `application/octet-stream` + `Content-Disposition: attachment` (powers Download / Copy content; never rendered inline).
 - `GET /api/latest/:projectId/:slug` -> the same payload and ETag scheme as `/api/entry/:id`, for whichever revision is newest. Backs the viewer's `/p/:projectId/:slug` permalink route.

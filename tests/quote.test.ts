@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildQuote } from "../viewer/src/quote";
+import { buildQuote, parseFrameCommentMessage } from "../viewer/src/quote";
 
 describe("buildQuote", () => {
   it("ignores a selection with nothing in it", () => {
@@ -42,5 +42,58 @@ describe("buildQuote", () => {
     const context = buildQuote("x", "😀".repeat(100), "😀".repeat(100))!;
     expect(context.before).not.toMatch(/^[\uDC00-\uDFFF]/);
     expect(context.after).not.toMatch(/[\uD800-\uDBFF]$/);
+  });
+});
+
+describe("parseFrameCommentMessage", () => {
+  it("reads a selection and keeps its selector", () => {
+    expect(parseFrameCommentMessage({ type: "agentuse:selection", text: " Churn ", selector: "main > p" })).toEqual({
+      kind: "selection",
+      quote: { text: "Churn", selector: "main > p" },
+    });
+  });
+
+  it("treats a cleared or empty selection as nothing selected", () => {
+    expect(parseFrameCommentMessage({ type: "agentuse:selection" })).toEqual({ kind: "selection", quote: null });
+    expect(parseFrameCommentMessage({ type: "agentuse:selection", text: "  " })).toEqual({ kind: "selection", quote: null });
+  });
+
+  it("reads a picked element and a cancelled pick", () => {
+    expect(parseFrameCommentMessage({ type: "agentuse:picked", text: "Save", selector: "#save" })).toEqual({
+      kind: "picked",
+      quote: { text: "Save", selector: "#save" },
+    });
+    expect(parseFrameCommentMessage({ type: "agentuse:pick-cancelled" })).toEqual({ kind: "pick-cancelled" });
+  });
+
+  it("carries none of the hidden context a page could fill in", () => {
+    const parsed = parseFrameCommentMessage({ type: "agentuse:picked", text: "x", before: "secret", after: "secret" });
+    expect(parsed).toEqual({ kind: "picked", quote: { text: "x" } });
+  });
+
+  it("clips what a page sends and drops an oversized selector", () => {
+    const parsed = parseFrameCommentMessage({ type: "agentuse:selection", text: "a".repeat(100_000), selector: "b".repeat(301) });
+    expect(parsed?.kind === "selection" && parsed.quote?.text.length).toBe(1001);
+    expect(parsed?.kind === "selection" && parsed.quote?.selector).toBeUndefined();
+  });
+
+  it("ignores anything malformed", () => {
+    for (const data of [
+      null,
+      "agentuse:picked",
+      { type: "other", text: "x" },
+      { type: "agentuse:picked" },
+      { type: "agentuse:picked", text: 5 },
+      { type: "agentuse:picked", text: "  " },
+    ]) {
+      expect(parseFrameCommentMessage(data)).toBeNull();
+    }
+  });
+
+  it("drops a selector that isn't a string", () => {
+    expect(parseFrameCommentMessage({ type: "agentuse:picked", text: "x", selector: { a: 1 } })).toEqual({
+      kind: "picked",
+      quote: { text: "x" },
+    });
   });
 });

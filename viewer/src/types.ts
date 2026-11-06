@@ -52,6 +52,7 @@ export interface CommentQuote {
   text: string;
   before?: string;
   after?: string;
+  selector?: string;
 }
 
 export interface Comment {

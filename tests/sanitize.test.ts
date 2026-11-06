@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ARTIFACT_DEFAULT_STYLE,
   ARTIFACT_RUNTIME_SHIM,
+  ARTIFACT_COMMENT_SHIM,
   buildSafeSrcdoc,
   META_CSP,
   scrubHtml,
@@ -77,6 +78,7 @@ describe("buildSafeSrcdoc", () => {
     expect(out).toContain(META_CSP);
     expect(out).toContain(ARTIFACT_DEFAULT_STYLE);
     expect(out).toContain(ARTIFACT_RUNTIME_SHIM);
+    expect(out).toContain(ARTIFACT_COMMENT_SHIM);
     expect(out.indexOf(`http-equiv="Content-Security-Policy"`)).toBeLessThan(
       out.indexOf(ARTIFACT_DEFAULT_STYLE),
     );

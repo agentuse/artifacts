@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { X } from "lucide-react";
+import { MousePointerClick, X } from "lucide-react";
 import { postComment, resolveComment } from "../api";
 import { RelativeTime } from "./RelativeTime";
 import type { Comment, CommentQuote, FeedEntry } from "../types";
@@ -43,6 +43,15 @@ function useKeyboardAvoidance(): CSSProperties | undefined {
   return style;
 }
 
+function QuoteView(props: { quote: CommentQuote }) {
+  return (
+    <div className="comment-quote-block">
+      <blockquote className="comment-quote">{props.quote.text}</blockquote>
+      {props.quote.selector ? <code className="comment-selector">{props.quote.selector}</code> : null}
+    </div>
+  );
+}
+
 /** Notes for the agent that made this artifact. They carry over to new revisions. */
 export function CommentsSheet(props: {
   entry: FeedEntry;
@@ -52,6 +61,8 @@ export function CommentsSheet(props: {
   pendingQuote: PendingQuote | null;
   onClearQuote: () => void;
   onChanged: (comment: Comment) => void;
+  /** HTML artifacts only: leave the sheet to point at something in the page. */
+  onPickElement?: () => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -120,7 +131,7 @@ export function CommentsSheet(props: {
         ) : (
           props.comments.map((comment) => (
             <article key={comment.id} className={"comment" + (comment.resolvedAt ? " resolved" : "")}>
-              {comment.quote ? <blockquote className="comment-quote">{comment.quote.text}</blockquote> : null}
+              {comment.quote ? <QuoteView quote={comment.quote} /> : null}
               <p className="comment-body">{comment.body}</p>
               <div className="comment-meta">
                 <span>{commentStatus(comment)}</span>
@@ -142,7 +153,7 @@ export function CommentsSheet(props: {
       <form className="comment-form" onSubmit={(e) => void send(e)}>
         {props.pendingQuote ? (
           <div className="comment-pending-quote">
-            <blockquote className="comment-quote">{props.pendingQuote.quote.text}</blockquote>
+            <QuoteView quote={props.pendingQuote.quote} />
             <button type="button" className="icon-btn" onClick={props.onClearQuote} aria-label="Remove highlighted text">
               <X size={16} />
             </button>
@@ -155,12 +166,18 @@ export function CommentsSheet(props: {
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send();
           }}
-          placeholder={props.pendingQuote ? "Comment on this passage" : "Add a comment"}
+          placeholder={props.pendingQuote ? "Comment on this" : "Add a comment"}
           aria-label="Add a comment"
           rows={3}
         />
         {error ? <p className="comment-error" role="alert">{error}</p> : null}
         <div className="comment-form-row">
+          {props.onPickElement ? (
+            <button type="button" className="btn comment-pick-btn" onClick={props.onPickElement}>
+              <MousePointerClick size={16} strokeWidth={2} aria-hidden="true" />
+              Pick an element
+            </button>
+          ) : null}
           <button type="submit" className="btn" disabled={sending || !props.draft.trim()}>
             {sending ? "Sending…" : "Send"}
           </button>

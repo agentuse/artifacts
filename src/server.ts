@@ -321,7 +321,9 @@ function sendBundleFile(req: http.IncomingMessage, res: http.ServerResponse, abs
       "content-type": MIME[".html"]!,
       "content-security-policy": META_CSP,
       "x-frame-options": "SAMEORIGIN",
-      "cache-control": IMMUTABLE_CACHE,
+      // The bundle is immutable but this response isn't: the sanitizer and the
+      // injected scripts change between versions and apply to old artifacts too.
+      "cache-control": "no-cache",
     });
     return;
   }

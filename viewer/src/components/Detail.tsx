@@ -6,8 +6,8 @@ import { RelativeTime } from "./RelativeTime";
 import { ShareButton } from "./ShareButton";
 import { DetailsSheet } from "./DetailsSheet";
 import { CommentsSheet, type PendingQuote } from "./CommentsSheet";
-import { SelectionComment } from "./SelectionComment";
-import type { Comment, EntryDetail, FeedEntry } from "../types";
+import { ElementPickBar, SelectionComment } from "./SelectionComment";
+import type { Comment, CommentQuote, EntryDetail, FeedEntry } from "../types";
 
 const POLL_MS = 5_000;
 
@@ -33,6 +33,8 @@ export function Detail(props: {
   // Kept here so closing the sheet by accident doesn't lose what was typed.
   const [commentDraft, setCommentDraft] = useState("");
   const [commentQuote, setCommentQuote] = useState<PendingQuote | null>(null);
+  const [frameQuote, setFrameQuote] = useState<CommentQuote | null>(null);
+  const [pickingElement, setPickingElement] = useState(false);
   // Ref so the poll effect doesn't restart when the parent re-renders and
   // hands down a fresh callback identity.
   const onOpenTargetRef = useRef(props.onOpenTarget);
@@ -50,6 +52,7 @@ export function Detail(props: {
     let loaded = false;
     setDetail(null);
     setError(null);
+    setPickingElement(false);
 
     const tick = async () => {
       const first = !loaded;
@@ -88,6 +91,10 @@ export function Detail(props: {
       if (e.key !== "Escape") return;
       // The sheets are modal <dialog>s: Escape closes them natively.
       if (detailsOpen || commentsOpen) return;
+      if (pickingElement) {
+        setPickingElement(false);
+        return;
+      }
       if (menuOpen) {
         setMenuOpen(false);
         return;
@@ -100,7 +107,7 @@ export function Detail(props: {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [menuOpen, fullscreen, detailsOpen, commentsOpen, onBack]);
+  }, [menuOpen, fullscreen, detailsOpen, commentsOpen, pickingElement, onBack]);
 
   if (error) {
     return (
@@ -143,6 +150,12 @@ export function Detail(props: {
     const { pinned } = await setEntryPinned(entry.id, !detail.pinned);
     setDetail((d) => (d ? { ...d, pinned } : d));
     props.onPinnedChange();
+  };
+  const commentOn = (quote: CommentQuote) => {
+    setMenuOpen(false);
+    setPickingElement(false);
+    setCommentQuote({ quote, entryId: entry.id });
+    setCommentsOpen(true);
   };
   const latest = revisions[0] ?? entry;
   const isLatest = latest.id === entry.id;
@@ -209,15 +222,18 @@ export function Detail(props: {
           <Minimize2 size={18} strokeWidth={1.75} />
         </button>
       ) : null}
-      <ArtifactBody entry={entry} />
-      <SelectionComment
-        disabled={commentsOpen || detailsOpen}
-        onComment={(quote) => {
-          setMenuOpen(false);
-          setCommentQuote({ quote, entryId: entry.id });
-          setCommentsOpen(true);
+      <ArtifactBody
+        entry={entry}
+        comments={{
+          picking: pickingElement,
+          sheetOpen: commentsOpen,
+          onSelection: setFrameQuote,
+          onPicked: commentOn,
+          onPickCancelled: () => setPickingElement(false),
         }}
       />
+      {pickingElement ? <ElementPickBar onCancel={() => setPickingElement(false)} /> : null}
+      <SelectionComment disabled={commentsOpen || detailsOpen || pickingElement} frameQuote={frameQuote} onComment={commentOn} />
       {detailsOpen ? (
         <DetailsSheet
           entry={entry}
@@ -240,6 +256,14 @@ export function Detail(props: {
           pendingQuote={commentQuote}
           onClearQuote={() => setCommentQuote(null)}
           onChanged={applyComment}
+          onPickElement={
+            entry.type === "html"
+              ? () => {
+                  setCommentsOpen(false);
+                  setPickingElement(true);
+                }
+              : undefined
+          }
           onClose={() => setCommentsOpen(false)}
         />
       ) : null}

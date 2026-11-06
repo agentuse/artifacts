@@ -73,6 +73,13 @@ describe("comments", () => {
     expect(comment.quote).toEqual({ text: "q]0;evilr", before: "[31mred" });
   });
 
+  it("keeps an HTML quote's selector, cleaned and clipped", () => {
+    const comment = addComment(entry, "x", { text: "Save", selector: `main > \x1b[31m${"p".repeat(400)}` });
+    expect(comment.quote?.selector?.startsWith("main > [31mp")).toBe(true);
+    expect(comment.quote?.selector).toHaveLength(300);
+    expect(addComment(entry, "x", { text: "Save", selector: 5 }).quote).toEqual({ text: "Save" });
+  });
+
   it("drops a hand-edited quote the viewer could not render", () => {
     addComment(entry, "kept");
     fs.appendFileSync(commentsPath(), JSON.stringify({ type: "comment", id: "cmt_b", projectId: "proj_a", slug: "report", rev: 1, body: "b", createdAt: "2026-01-01", quote: { text: 5 } }) + "\n");
