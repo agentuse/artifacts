@@ -43,15 +43,6 @@ function useKeyboardAvoidance(): CSSProperties | undefined {
   return style;
 }
 
-function QuoteView(props: { quote: CommentQuote }) {
-  return (
-    <div className="comment-quote-block">
-      <blockquote className="comment-quote">{props.quote.text}</blockquote>
-      {props.quote.selector ? <code className="comment-selector">{props.quote.selector}</code> : null}
-    </div>
-  );
-}
-
 /** Notes for the agent that made this artifact. They carry over to new revisions. */
 export function CommentsSheet(props: {
   entry: FeedEntry;
@@ -129,7 +120,7 @@ export function CommentsSheet(props: {
         ) : (
           props.comments.map((comment) => (
             <article key={comment.id} className={"comment" + (comment.resolvedAt ? " resolved" : "")}>
-              {comment.quote ? <QuoteView quote={comment.quote} /> : null}
+              {comment.quote ? <blockquote className="comment-quote">{comment.quote.text}</blockquote> : null}
               <p className="comment-body">{comment.body}</p>
               <div className="comment-meta">
                 <span>{commentStatus(comment)}</span>
@@ -151,7 +142,7 @@ export function CommentsSheet(props: {
       <form className="comment-form" onSubmit={(e) => void send(e)}>
         {props.pendingQuote ? (
           <div className="comment-pending-quote">
-            <QuoteView quote={props.pendingQuote.quote} />
+            <blockquote className="comment-quote">{props.pendingQuote.quote.text}</blockquote>
             <button type="button" className="icon-btn" onClick={props.onClearQuote} aria-label="Remove highlighted text">
               <X size={16} />
             </button>

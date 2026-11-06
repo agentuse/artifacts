@@ -8,7 +8,7 @@
 - Single files may be up to 2GB (directory bundles keep the 25MB cap). Bundle files are streamed with HTTP byte ranges, so Safari can play and seek large videos, and hashing reads in chunks instead of loading whole files.
 - **Comment on an artifact from the viewer and the agent that made it finds out.** Comments stay with the artifact across revisions. Agents read them with `artifacts comments [slug]`, close them with `artifacts resolve <id...>`, and see open ones every time they `submit`. An agent running in a Herdr pane also gets a short message pointing it at the new comment, with no setup; the comment text itself is never typed into the terminal.
 - **Highlight text in a markdown or plain text artifact to comment on that passage.** The agent gets the quote with the words around it.
-- **Comment on HTML artifacts by selecting text or choosing an element.** Press the pointer button in the header, then click or tap anything in the page. The agent gets the text with a CSS selector. The artifact's sandbox is unchanged; its injected script reports the selection to the viewer, which shows everything before it is sent.
+- **Comment on HTML artifacts by selecting text or choosing an element.** Press the pointer button in the header, then click or tap anything in the page. The agent gets the text with a CSS selector. The artifact's sandbox is unchanged; its injected script reports the selection to the viewer, which shows the quoted text before it is sent.
 - `ARTIFACTS_VIEWER_URL` sets the origin of every printed link (for example the viewer's Tailscale address), so a link from `submit` opens on other devices.
 
 ### Unchanged on purpose

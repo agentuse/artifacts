@@ -1047,20 +1047,9 @@ button, input { font: inherit; color: inherit; }
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
 }
-.comment-quote-block { min-width: 0; margin: 0 0 8px; }
-.comment-quote-block .comment-quote { margin: 0; }
-.comment-selector {
-  display: block;
-  margin-top: 4px;
-  padding-left: 12px;
-  color: var(--muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
 .comment-pending-quote { display: flex; align-items: flex-start; gap: 4px; }
-.comment-pending-quote .comment-quote-block { flex: 1; margin: 0; }
 /* Scrolls instead of clipping: an artifact can suggest this text, so all of it has to be readable before sending. */
-.comment-pending-quote .comment-quote { display: block; max-height: 8.4em; overflow-y: auto; -webkit-line-clamp: unset; }
+.comment-pending-quote .comment-quote { flex: 1; min-width: 0; margin: 0; display: block; max-height: 8.4em; overflow-y: auto; -webkit-line-clamp: unset; }
 .element-pick-bar {
   position: fixed;
   left: 50%;
