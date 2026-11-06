@@ -1,10 +1,11 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
 import rehypeHighlight from "rehype-highlight";
 import { bundleUrl, fetchText, previewUrl, rawUrl } from "../api";
 import { parseMarkdownFrontmatter, type FrontmatterField, type FrontmatterValue } from "../frontmatter";
+import { parseScrollMessage, withScrollPosition, type ScrollPosition } from "../scroll";
 import type { FeedEntry } from "../types";
 
 const PREVIEW_WIDTHS = [320, 480, 720, 960, 1280, 1600, 2048];
@@ -92,24 +93,51 @@ function isExternalHref(href: string | undefined): boolean {
 }
 
 /**
+ * A new revision is a new URL, so the iframe reloads. It's an opaque origin the
+ * viewer can't read, so its injected script reports the scroll position and
+ * restores whatever the next URL's fragment says. The URL is only worked out
+ * when the revision changes: a fragment change on every render would make the
+ * frame jump back to where it was.
+ */
+function HtmlBody(props: { entry: FeedEntry }) {
+  const { entry } = props;
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const scrollRef = useRef<ScrollPosition>({ x: 0, y: 0 });
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== frameRef.current?.contentWindow) return;
+      const position = parseScrollMessage(event.data);
+      if (position) scrollRef.current = position;
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  const url = bundleUrl(entry);
+  const src = useMemo(() => withScrollPosition(url, scrollRef.current), [url]);
+
+  return (
+    <div className="body html">
+      <iframe
+        ref={frameRef}
+        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        allow="clipboard-write"
+        src={src}
+        title={entry.title}
+      />
+    </div>
+  );
+}
+
+/**
  * Full-size artifact body. HTML and PDF run in a sandboxed iframe without
  * allow-same-origin, so scripts inside an artifact live in an opaque origin
  * and cannot touch the viewer's DOM, storage, or cookies.
  */
 export function ArtifactBody(props: { entry: FeedEntry }) {
   const { entry } = props;
-  if (entry.type === "html") {
-    return (
-      <div className="body html">
-        <iframe
-          sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-          allow="clipboard-write"
-          src={bundleUrl(entry)}
-          title={entry.title}
-        />
-      </div>
-    );
-  }
+  if (entry.type === "html") return <HtmlBody entry={entry} />;
   if (entry.type === "pdf") {
     return (
       <div className="body pdf">

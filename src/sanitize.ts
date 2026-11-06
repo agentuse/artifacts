@@ -167,12 +167,10 @@ export const ARTIFACT_SCROLL_SHIM = `<script>
       const params = new URLSearchParams(h.slice(1));
       const sy = Number(params.get("sy"));
       const sx = Number(params.get("sx"));
-      if (Number.isFinite(sy) && sy > 0) {
-        window.scrollTo({
-          left: Number.isFinite(sx) ? sx : 0,
-          top: sy,
-          behavior: "instant",
-        });
+      const top = Number.isFinite(sy) && sy > 0 ? sy : 0;
+      const left = Number.isFinite(sx) && sx > 0 ? sx : 0;
+      if (top > 0 || left > 0) {
+        window.scrollTo({ left, top, behavior: "instant" });
       }
     } catch {}
   };
