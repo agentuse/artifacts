@@ -241,7 +241,15 @@ export function Detail(props: {
           onPickCancelled: () => setPickingElement(false),
         }}
       />
-      {pickingElement ? <ElementPickBar onCancel={() => setPickingElement(false)} /> : null}
+      {pickingElement ? (
+        <ElementPickBar
+          onAllComments={() => {
+            setPickingElement(false);
+            setCommentsOpen(true);
+          }}
+          onCancel={() => setPickingElement(false)}
+        />
+      ) : null}
       <SelectionComment disabled={commentsOpen || detailsOpen || pickingElement} frameQuote={frameQuote} onComment={commentOn} />
       {detailsOpen ? (
         <DetailsSheet
@@ -326,19 +334,20 @@ function DetailHead(props: {
         <h1 className="detail-title plain">{props.title}</h1>
       )}
       {entry && props.sharingEnabled && <ShareButton key={entry.id} entryId={entry.id} sharing={props.sharing} />}
-      {props.onTogglePickElement && (
+      {/* One way in per artifact: HTML starts at picking, whose bar links to the full list. */}
+      {props.onTogglePickElement ? (
         <button
           type="button"
-          className="icon-btn element-pick-btn"
+          className="icon-btn comment-btn element-pick-btn"
           onClick={props.onTogglePickElement}
           aria-pressed={props.pickingElement === true}
-          aria-label="Comment on an element"
+          aria-label={props.openComments ? `Comment on an element, ${props.openComments} open` : "Comment on an element"}
           title="Comment on an element"
         >
           <MousePointerClick size={18} strokeWidth={1.75} />
+          {props.openComments ? <span className="comment-count" aria-hidden="true">{props.openComments}</span> : null}
         </button>
-      )}
-      {props.onComments && (
+      ) : props.onComments && (
         <button
           type="button"
           className="icon-btn comment-btn"

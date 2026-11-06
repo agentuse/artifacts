@@ -92,10 +92,13 @@ export function SelectionComment(props: {
 }
 
 /** Says what the page is waiting for while the user chooses an element in an HTML artifact. */
-export function ElementPickBar(props: { onCancel: () => void }) {
+export function ElementPickBar(props: { onAllComments: () => void; onCancel: () => void }) {
   return (
     <div className="element-pick-bar" role="status">
-      <span>Choose an element to comment on</span>
+      <span>Choose an element</span>
+      <button type="button" className="link-btn" onClick={props.onAllComments}>
+        All comments
+      </button>
       <button type="button" className="link-btn" onClick={props.onCancel}>
         Cancel
       </button>
