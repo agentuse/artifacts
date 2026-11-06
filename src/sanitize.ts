@@ -291,8 +291,16 @@ export const ARTIFACT_COMMENT_SHIM = `<script>
       return;
     }
     hadSelection = true;
-    const node = selection.getRangeAt(0).commonAncestorContainer;
-    post({ type: "agentuse:selection", text: text.slice(0, 5000), selector: selectorOf(node.nodeType === 1 ? node : node.parentElement) });
+    const range = selection.getRangeAt(0);
+    const node = range.commonAncestorContainer;
+    const lines = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+    const end = lines[lines.length - 1] || range.getBoundingClientRect();
+    post({
+      type: "agentuse:selection",
+      text: text.slice(0, 5000),
+      selector: selectorOf(node.nodeType === 1 ? node : node.parentElement),
+      rect: { left: end.left, top: end.top, right: end.right, bottom: end.bottom },
+    });
   };
   document.addEventListener("selectionchange", () => {
     clearTimeout(selectionTimer);
@@ -363,7 +371,17 @@ export const ARTIFACT_COMMENT_SHIM = `<script>
   window.addEventListener("pointermove", (event) => {
     if (picking && event.pointerType === "mouse") showOutline(pickable(event.target));
   }, { capture: true, passive: true });
-  window.addEventListener("scroll", () => showOutline(null), { capture: true, passive: true });
+  // The viewer places its Comment button by the selection, so it has to follow along.
+  let selectionMoved = false;
+  window.addEventListener("scroll", () => {
+    showOutline(null);
+    if (!hadSelection || selectionMoved) return;
+    selectionMoved = true;
+    requestAnimationFrame(() => {
+      selectionMoved = false;
+      reportSelection();
+    });
+  }, { capture: true, passive: true });
   window.addEventListener("pointerup", (event) => {
     if (!swallow(event) || !pressedAt) return;
     const moved = Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y);

@@ -6,8 +6,14 @@ import rehypeHighlight from "rehype-highlight";
 import { bundleUrl, fetchText, previewUrl, rawUrl } from "../api";
 import { parseMarkdownFrontmatter, type FrontmatterField, type FrontmatterValue } from "../frontmatter";
 import { parseScrollMessage, withScrollPosition, type ScrollPosition } from "../scroll";
-import { parseFrameCommentMessage } from "../quote";
+import { parseFrameCommentMessage, type SelectionAnchor } from "../quote";
 import type { CommentQuote, FeedEntry } from "../types";
+
+/** Text selected inside an HTML artifact's frame, with its anchor in the viewer's coordinates. */
+export interface FrameSelection {
+  quote: CommentQuote;
+  anchor?: SelectionAnchor;
+}
 
 /** How an HTML body takes part in commenting. Its selection lives in a frame the viewer can't read. */
 export interface FrameComments {
@@ -15,7 +21,7 @@ export interface FrameComments {
   picking: boolean;
   /** The comments sheet is up, so a selection left in the frame would only confuse. */
   sheetOpen: boolean;
-  onSelection: (quote: CommentQuote | null) => void;
+  onSelection: (selection: FrameSelection | null) => void;
   onPicked: (quote: CommentQuote) => void;
   onPickCancelled: () => void;
 }
@@ -104,6 +110,15 @@ function isExternalHref(href: string | undefined): boolean {
   return /^(?:https?:|mailto:|tel:)/i.test(href) || href.startsWith("//");
 }
 
+function toViewer(quote: CommentQuote, anchor: SelectionAnchor | undefined, frame: HTMLIFrameElement | null): FrameSelection {
+  if (!anchor || !frame) return { quote };
+  const { left, top } = frame.getBoundingClientRect();
+  return {
+    quote,
+    anchor: { left: anchor.left + left, top: anchor.top + top, right: anchor.right + left, bottom: anchor.bottom + top },
+  };
+}
+
 /**
  * A new revision is a new URL, so the iframe reloads. It's an opaque origin the
  * viewer can't read, so its injected script reports the scroll position and
@@ -130,7 +145,7 @@ function HtmlBody(props: { entry: FeedEntry; comments?: FrameComments }) {
       const comments = commentsRef.current;
       const message = comments && parseFrameCommentMessage(event.data);
       if (!comments || !message) return;
-      if (message.kind === "selection") comments.onSelection(message.quote);
+      if (message.kind === "selection") comments.onSelection(message.quote ? toViewer(message.quote, message.anchor, frameRef.current) : null);
       else if (!comments.picking) return;
       else if (message.kind === "picked") comments.onPicked(message.quote);
       else comments.onPickCancelled();

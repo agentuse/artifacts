@@ -1023,16 +1023,25 @@ button, input { font: inherit; color: inherit; }
   z-index: 40;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 16px;
+  justify-content: center;
+  gap: 7px;
+  width: 124px;
+  height: 40px;
+  padding: 0;
   transform: translateX(-50%);
-  border-color: var(--accent);
-  background: var(--bg);
-  color: var(--accent);
+  border: none;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--bg);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
   box-shadow: var(--shadow-float);
   animation: fade-in 120ms ease both;
 }
+.selection-comment:hover { opacity: 0.88; }
+.selection-comment:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .comment-quote {
   display: -webkit-box;
   margin: 0 0 8px;
@@ -1050,27 +1059,43 @@ button, input { font: inherit; color: inherit; }
 .comment-pending-quote { display: flex; align-items: flex-start; gap: 4px; }
 /* Scrolls instead of clipping: an artifact can suggest this text, so all of it has to be readable before sending. */
 .comment-pending-quote .comment-quote { flex: 1; min-width: 0; margin: 0; display: block; max-height: 8.4em; overflow-y: auto; -webkit-line-clamp: unset; }
+/* A band in the page's flow, not floating: an element at the very top of an artifact has to stay reachable. */
 .element-pick-bar {
-  position: fixed;
-  left: 50%;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
-  z-index: 40;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  width: max-content;
-  max-width: calc(100vw - 32px);
-  min-height: 44px;
+  gap: 8px 10px;
+  min-height: 56px;
   box-sizing: border-box;
-  padding: 0 8px 0 16px;
-  transform: translateX(-50%);
-  border: 1px solid var(--accent);
-  border-radius: 10px;
-  background: var(--bg);
-  font-size: 14px;
-  box-shadow: var(--shadow-float);
+  padding: 8px 8px 8px 16px;
+  background: var(--fg);
+  color: var(--bg);
+  animation: fade-in 120ms ease both;
 }
-.element-pick-bar .link-btn { min-height: 44px; padding: 0 8px; }
+.element-pick-icon { flex-shrink: 0; color: var(--accent); }
+.element-pick-text { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600; }
+.element-pick-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; margin-left: auto; }
+.element-pick-all,
+.element-pick-cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.element-pick-all { padding: 0 12px; background: rgba(127, 127, 127, 0.28); }
+.element-pick-all:hover { background: rgba(127, 127, 127, 0.42); }
+.element-pick-cancel:hover { background: rgba(127, 127, 127, 0.28); }
+.element-pick-all:focus-visible,
+.element-pick-cancel:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .comment-pending-quote .icon-btn { flex-shrink: 0; margin-top: -8px; }
 .comments-empty { margin: 16px 0; color: var(--muted); font-size: 14px; }
 .comment { padding: 12px 0; border-bottom: 1px solid var(--border); }

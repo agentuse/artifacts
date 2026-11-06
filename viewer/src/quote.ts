@@ -35,8 +35,54 @@ const MAX_SELECTOR_CHARS = 300;
 /** The shape the injected script produces. The user never sees this, so it can't be free text. */
 const SELECTOR_SHAPE = /^\S+(?: > \S+)*$/;
 
+/** The last line of a selection, in viewport pixels. */
+export interface SelectionAnchor {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const BUTTON_WIDTH = 124;
+const BUTTON_HEIGHT = 40;
+const EDGE_MARGIN = 8;
+const SELECTION_GAP = 16;
+/** iOS draws its own Copy menu just past the selection and it can't be moved, so go past that too. */
+const TOUCH_SELECTION_GAP = 68;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), Math.max(min, max));
+}
+
+/**
+ * Where the Comment button's top centre goes: under the end of the selection,
+ * or above that line when there's no room, and always on screen.
+ */
+export function commentButtonPosition(
+  anchor: SelectionAnchor,
+  viewport: { width: number; height: number },
+  touch = false,
+): { left: number; top: number } {
+  const gap = touch ? TOUCH_SELECTION_GAP : SELECTION_GAP;
+  const below = anchor.bottom + gap;
+  const fitsBelow = below + BUTTON_HEIGHT + EDGE_MARGIN <= viewport.height;
+  const top = fitsBelow ? below : anchor.top - gap - BUTTON_HEIGHT;
+  return {
+    left: clamp(anchor.right, BUTTON_WIDTH / 2 + EDGE_MARGIN, viewport.width - BUTTON_WIDTH / 2 - EDGE_MARGIN),
+    top: clamp(top, EDGE_MARGIN, viewport.height - BUTTON_HEIGHT - EDGE_MARGIN),
+  };
+}
+
+function parseAnchor(raw: unknown): SelectionAnchor | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { left, top, right, bottom } = raw as Record<string, unknown>;
+  const sides = [left, top, right, bottom];
+  if (!sides.every((side) => typeof side === "number" && Number.isFinite(side))) return null;
+  return { left, top, right, bottom } as SelectionAnchor;
+}
+
 export type FrameCommentMessage =
-  | { kind: "selection"; quote: CommentQuote | null }
+  | { kind: "selection"; quote: CommentQuote | null; anchor?: SelectionAnchor }
   | { kind: "picked"; quote: CommentQuote }
   | { kind: "pick-cancelled" };
 
@@ -48,13 +94,16 @@ export type FrameCommentMessage =
  */
 export function parseFrameCommentMessage(data: unknown): FrameCommentMessage | null {
   if (!data || typeof data !== "object") return null;
-  const { type, text, selector } = data as { type?: unknown; text?: unknown; selector?: unknown };
+  const { type, text, selector, rect } = data as { type?: unknown; text?: unknown; selector?: unknown; rect?: unknown };
   if (type === "agentuse:pick-cancelled") return { kind: "pick-cancelled" };
   if (type !== "agentuse:selection" && type !== "agentuse:picked") return null;
   const built = typeof text === "string" ? buildQuote(text.slice(0, MAX_FRAME_TEXT_CHARS), "", "") : null;
   const location = typeof selector === "string" ? selector.trim() : "";
   const usable = location.length <= MAX_SELECTOR_CHARS && SELECTOR_SHAPE.test(location);
   const quote = built && usable ? { ...built, selector: location } : built;
-  if (type === "agentuse:selection") return { kind: "selection", quote };
+  if (type === "agentuse:selection") {
+    const anchor = quote ? parseAnchor(rect) : null;
+    return { kind: "selection", quote, ...(anchor ? { anchor } : {}) };
+  }
   return quote ? { kind: "picked", quote } : null;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { MessageSquarePlus } from "lucide-react";
-import { buildQuote } from "../quote";
+import { MessageSquarePlus, MousePointerClick, X } from "lucide-react";
+import { buildQuote, commentButtonPosition, type SelectionAnchor } from "../quote";
+import type { FrameSelection } from "./Render";
 import type { CommentQuote } from "../types";
 
 /** The bodies rendered in the viewer's own DOM. HTML and PDF are sandboxed frames it can't see into. */
@@ -15,7 +16,12 @@ function elementOf(node: Node | null): Element | null {
   return node instanceof Element ? node : node?.parentElement ?? null;
 }
 
-function readSelectedQuote(): CommentQuote | null {
+interface Selected {
+  quote: CommentQuote;
+  anchor?: SelectionAnchor;
+}
+
+function readSelection(): Selected | null {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
   const root = elementOf(selection.anchorNode)?.closest(SELECTABLE_BODY);
@@ -30,59 +36,72 @@ function readSelectedQuote(): CommentQuote | null {
   const after = document.createRange();
   after.selectNodeContents(root);
   after.setStart(range.endContainer, range.endOffset);
-  return buildQuote(selection.toString(), before.toString(), after.toString());
+  const quote = buildQuote(selection.toString(), before.toString(), after.toString());
+  if (!quote) return null;
+  const lines = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+  const end = lines[lines.length - 1] ?? range.getBoundingClientRect();
+  return { quote, anchor: { left: end.left, top: end.top, right: end.right, bottom: end.bottom } };
 }
 
-/**
- * Sits at the bottom of the screen rather than beside the selection: on a phone
- * the system's copy menu and selection handles take the space around it.
- */
+/** Appears by the end of the selection. Anything without a position sits at the bottom of the screen. */
 export function SelectionComment(props: {
   disabled: boolean;
   /** What's selected inside an HTML artifact's frame, which has no selection here to read. */
-  frameQuote: CommentQuote | null;
+  frameSelection: FrameSelection | null;
   onComment: (quote: CommentQuote) => void;
 }) {
-  const [quote, setQuote] = useState<CommentQuote | null>(null);
-  const frameQuote = useRef(props.frameQuote);
-  frameQuote.current = props.frameQuote;
+  const [selected, setSelected] = useState<Selected | null>(null);
+  const frameSelection = useRef(props.frameSelection);
+  frameSelection.current = props.frameSelection;
   const update = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (props.disabled) {
-      setQuote(null);
+      setSelected(null);
       return;
     }
     let hide: number | undefined;
     const onChange = () => {
       window.clearTimeout(hide);
-      const next = readSelectedQuote() ?? frameQuote.current;
-      if (next) setQuote(next);
-      else hide = window.setTimeout(() => setQuote(null), HIDE_DELAY_MS);
+      const next = readSelection() ?? frameSelection.current;
+      if (next) setSelected(next);
+      else hide = window.setTimeout(() => setSelected(null), HIDE_DELAY_MS);
     };
     update.current = onChange;
     onChange();
     document.addEventListener("selectionchange", onChange);
+    window.addEventListener("scroll", onChange, { capture: true, passive: true });
+    window.addEventListener("resize", onChange);
     return () => {
       update.current = () => {};
       window.clearTimeout(hide);
       document.removeEventListener("selectionchange", onChange);
+      window.removeEventListener("scroll", onChange, { capture: true });
+      window.removeEventListener("resize", onChange);
     };
   }, [props.disabled]);
 
-  useEffect(() => update.current(), [props.frameQuote]);
+  useEffect(() => update.current(), [props.frameSelection]);
 
-  if (!quote) return null;
+  if (!selected) return null;
+  const position = selected.anchor
+    ? commentButtonPosition(
+        selected.anchor,
+        { width: window.innerWidth, height: window.innerHeight },
+        window.matchMedia("(pointer: coarse)").matches,
+      )
+    : undefined;
   return (
     <button
       type="button"
-      className="btn selection-comment"
+      className="selection-comment"
+      style={position ? { left: position.left, top: position.top, bottom: "auto" } : undefined}
       // Keep the desktop selection alive through the press.
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
         window.getSelection()?.removeAllRanges();
-        setQuote(null);
-        props.onComment(quote);
+        setSelected(null);
+        props.onComment(selected.quote);
       }}
     >
       <MessageSquarePlus size={16} strokeWidth={2} aria-hidden="true" />
@@ -95,13 +114,16 @@ export function SelectionComment(props: {
 export function ElementPickBar(props: { onAllComments: () => void; onCancel: () => void }) {
   return (
     <div className="element-pick-bar" role="status">
-      <span>Choose an element</span>
-      <button type="button" className="link-btn" onClick={props.onAllComments}>
-        All comments
-      </button>
-      <button type="button" className="link-btn" onClick={props.onCancel}>
-        Cancel
-      </button>
+      <MousePointerClick className="element-pick-icon" size={20} strokeWidth={2} aria-hidden="true" />
+      <span className="element-pick-text">Pick an element</span>
+      <div className="element-pick-actions">
+        <button type="button" className="element-pick-all" onClick={props.onAllComments}>
+          All comments
+        </button>
+        <button type="button" className="element-pick-cancel" onClick={props.onCancel} aria-label="Cancel" title="Cancel (esc)">
+          <X size={18} strokeWidth={2} />
+        </button>
+      </div>
     </div>
   );
 }

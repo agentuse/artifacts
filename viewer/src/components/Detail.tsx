@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, Cloud, Copy, Download, FileText, History, Link, Maximize2, MessageSquare, Minimize2, MoreHorizontal, MousePointerClick, Pin, PinOff } from "lucide-react";
 import { bundleUrl, fetchEntry, latestTarget, rawUrl, setEntryPinned, targetPath, type EntryTarget } from "../api";
-import { ArtifactBody, isPlainTextEntry, isTextEntry } from "./Render";
+import { ArtifactBody, isPlainTextEntry, isTextEntry, type FrameSelection } from "./Render";
 import { RelativeTime } from "./RelativeTime";
 import { ShareButton } from "./ShareButton";
 import { DetailsSheet } from "./DetailsSheet";
@@ -33,7 +33,7 @@ export function Detail(props: {
   // Kept here so closing the sheet by accident doesn't lose what was typed.
   const [commentDraft, setCommentDraft] = useState("");
   const [commentQuote, setCommentQuote] = useState<PendingQuote | null>(null);
-  const [frameQuote, setFrameQuote] = useState<CommentQuote | null>(null);
+  const [frameSelection, setFrameSelection] = useState<FrameSelection | null>(null);
   const [pickingElement, setPickingElement] = useState(false);
   // Ref so the poll effect doesn't restart when the parent re-renders and
   // hands down a fresh callback identity.
@@ -204,6 +204,7 @@ export function Detail(props: {
             onMenuOpenChange={setMenuOpen}
             onFullscreen={() => {
               setMenuOpen(false);
+              setPickingElement(false);
               setFullscreen(true);
             }}
           />
@@ -218,6 +219,15 @@ export function Detail(props: {
               </button>
             </div>
           )}
+          {pickingElement ? (
+            <ElementPickBar
+              onAllComments={() => {
+                setPickingElement(false);
+                setCommentsOpen(true);
+              }}
+              onCancel={() => setPickingElement(false)}
+            />
+          ) : null}
         </div>
       )}
       {fullscreen ? (
@@ -236,21 +246,12 @@ export function Detail(props: {
         comments={{
           picking: pickingElement,
           sheetOpen: commentsOpen,
-          onSelection: setFrameQuote,
+          onSelection: setFrameSelection,
           onPicked: commentOn,
           onPickCancelled: () => setPickingElement(false),
         }}
       />
-      {pickingElement ? (
-        <ElementPickBar
-          onAllComments={() => {
-            setPickingElement(false);
-            setCommentsOpen(true);
-          }}
-          onCancel={() => setPickingElement(false)}
-        />
-      ) : null}
-      <SelectionComment disabled={commentsOpen || detailsOpen || pickingElement} frameQuote={frameQuote} onComment={commentOn} />
+      <SelectionComment disabled={commentsOpen || detailsOpen || pickingElement} frameSelection={frameSelection} onComment={commentOn} />
       {detailsOpen ? (
         <DetailsSheet
           entry={entry}

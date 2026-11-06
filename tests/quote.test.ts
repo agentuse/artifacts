@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildQuote, parseFrameCommentMessage } from "../viewer/src/quote";
+import { buildQuote, commentButtonPosition, parseFrameCommentMessage } from "../viewer/src/quote";
 
 describe("buildQuote", () => {
   it("ignores a selection with nothing in it", () => {
@@ -100,5 +100,44 @@ describe("parseFrameCommentMessage", () => {
       kind: "picked",
       quote: { text: "x" },
     });
+  });
+});
+
+describe("the Comment button beside a selection", () => {
+  const viewport = { width: 400, height: 800 };
+  const line = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+
+  it("reads the frame's report of where the selection ends", () => {
+    const rect = line(10, 20, 30, 40);
+    expect(parseFrameCommentMessage({ type: "agentuse:selection", text: "x", rect })).toEqual({
+      kind: "selection",
+      quote: { text: "x" },
+      anchor: rect,
+    });
+  });
+
+  it("ignores a position a page got wrong", () => {
+    for (const rect of [null, "x", { left: 1 }, line(Number.NaN, 0, 0, 0), { ...line(0, 0, 0, 0), top: "1" }]) {
+      expect(parseFrameCommentMessage({ type: "agentuse:selection", text: "x", rect })).toEqual({ kind: "selection", quote: { text: "x" } });
+    }
+  });
+
+  it("sits under the end of the selection", () => {
+    expect(commentButtonPosition(line(100, 200, 200, 220), viewport)).toEqual({ left: 200, top: 236 });
+  });
+
+  it("clears the system's Copy menu on a touch screen", () => {
+    expect(commentButtonPosition(line(100, 200, 200, 220), viewport, true)).toEqual({ left: 200, top: 288 });
+    expect(commentButtonPosition(line(100, 720, 200, 740), viewport, true)).toEqual({ left: 200, top: 612 });
+  });
+
+  it("goes above the line when there's no room below", () => {
+    expect(commentButtonPosition(line(100, 760, 200, 780), viewport)).toEqual({ left: 200, top: 704 });
+  });
+
+  it("stays on screen whatever the selection or a page says", () => {
+    const edges = commentButtonPosition(line(-500, -500, 5000, -400), viewport);
+    expect(edges).toEqual({ left: 330, top: 8 });
+    expect(commentButtonPosition(line(0, 5000, -50, 6000), viewport)).toEqual({ left: 70, top: 752 });
   });
 });
