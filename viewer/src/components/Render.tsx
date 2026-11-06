@@ -97,7 +97,9 @@ function isExternalHref(href: string | undefined): boolean {
  * viewer can't read, so its injected script reports the scroll position and
  * restores whatever the next URL's fragment says. The URL is only worked out
  * when the revision changes: a fragment change on every render would make the
- * frame jump back to where it was.
+ * frame jump back to where it was. Keyed by URL because changing a live
+ * iframe's src adds a browser history entry, and Back would then step through
+ * old revisions instead of leaving the page.
  */
 function HtmlBody(props: { entry: FeedEntry }) {
   const { entry } = props;
@@ -120,6 +122,7 @@ function HtmlBody(props: { entry: FeedEntry }) {
   return (
     <div className="body html">
       <iframe
+        key={url}
         ref={frameRef}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
         allow="clipboard-write"
@@ -141,7 +144,8 @@ export function ArtifactBody(props: { entry: FeedEntry }) {
   if (entry.type === "pdf") {
     return (
       <div className="body pdf">
-        <iframe sandbox="allow-scripts" src={bundleUrl(entry)} title={entry.title} />
+        {/* Keyed so a new revision can't add a browser history entry; see HtmlBody. */}
+        <iframe key={entry.id} sandbox="allow-scripts" src={bundleUrl(entry)} title={entry.title} />
       </div>
     );
   }
