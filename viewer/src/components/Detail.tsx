@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, Cloud, Copy, Download, FileText, History, Link, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Pin, PinOff } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Cloud, Copy, Download, FileText, History, Link, Maximize2, MessageSquare, Minimize2, MoreHorizontal, MousePointerClick, Pin, PinOff } from "lucide-react";
 import { bundleUrl, fetchEntry, latestTarget, rawUrl, setEntryPinned, targetPath, type EntryTarget } from "../api";
 import { ArtifactBody, isPlainTextEntry, isTextEntry } from "./Render";
 import { RelativeTime } from "./RelativeTime";
@@ -189,6 +189,15 @@ export function Detail(props: {
               setMenuOpen(false);
               setCommentsOpen(true);
             }}
+            pickingElement={pickingElement}
+            onTogglePickElement={
+              entry.type === "html"
+                ? () => {
+                    setMenuOpen(false);
+                    setPickingElement((on) => !on);
+                  }
+                : undefined
+            }
             pinned={detail.pinned === true}
             onTogglePinned={togglePinned}
             menuOpen={menuOpen}
@@ -256,14 +265,6 @@ export function Detail(props: {
           pendingQuote={commentQuote}
           onClearQuote={() => setCommentQuote(null)}
           onChanged={applyComment}
-          onPickElement={
-            entry.type === "html"
-              ? () => {
-                  setCommentsOpen(false);
-                  setPickingElement(true);
-                }
-              : undefined
-          }
           onClose={() => setCommentsOpen(false)}
         />
       ) : null}
@@ -282,6 +283,8 @@ function DetailHead(props: {
   sharing?: { state: "share" | "shared" | "update"; url?: string };
   openComments?: number;
   onComments?: () => void;
+  pickingElement?: boolean;
+  onTogglePickElement?: () => void;
   pinned?: boolean;
   onTogglePinned?: () => Promise<void>;
   menuOpen?: boolean;
@@ -323,6 +326,18 @@ function DetailHead(props: {
         <h1 className="detail-title plain">{props.title}</h1>
       )}
       {entry && props.sharingEnabled && <ShareButton key={entry.id} entryId={entry.id} sharing={props.sharing} />}
+      {props.onTogglePickElement && (
+        <button
+          type="button"
+          className="icon-btn element-pick-btn"
+          onClick={props.onTogglePickElement}
+          aria-pressed={props.pickingElement === true}
+          aria-label="Comment on an element"
+          title="Comment on an element"
+        >
+          <MousePointerClick size={18} strokeWidth={1.75} />
+        </button>
+      )}
       {props.onComments && (
         <button
           type="button"

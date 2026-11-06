@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { MousePointerClick, X } from "lucide-react";
+import { X } from "lucide-react";
 import { postComment, resolveComment } from "../api";
 import { RelativeTime } from "./RelativeTime";
 import type { Comment, CommentQuote, FeedEntry } from "../types";
@@ -61,8 +61,6 @@ export function CommentsSheet(props: {
   pendingQuote: PendingQuote | null;
   onClearQuote: () => void;
   onChanged: (comment: Comment) => void;
-  /** HTML artifacts only: leave the sheet to point at something in the page. */
-  onPickElement?: () => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -172,12 +170,6 @@ export function CommentsSheet(props: {
         />
         {error ? <p className="comment-error" role="alert">{error}</p> : null}
         <div className="comment-form-row">
-          {props.onPickElement ? (
-            <button type="button" className="btn comment-pick-btn" onClick={props.onPickElement}>
-              <MousePointerClick size={16} strokeWidth={2} aria-hidden="true" />
-              Pick an element
-            </button>
-          ) : null}
           <button type="submit" className="btn" disabled={sending || !props.draft.trim()}>
             {sending ? "Sending…" : "Send"}
           </button>
