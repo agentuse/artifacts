@@ -136,7 +136,7 @@ local viewer.
 
 Set `AGENTUSE_ARTIFACTS_HOME` to use a different storage root.
 
-Every re-submit writes a new revision, so the store grows. `artifacts prune` keeps the newest 5 revisions per artifact and deletes the rest.
+Every re-submit writes a new revision, so the store grows. `artifacts prune` keeps the newest 3 revisions per artifact and deletes the rest. To remove one artifact entirely, use `artifacts delete <slug>` or Delete artifact in the viewer's actions menu; that also revokes its cloud share.
 
 ### Migrating from 0.3.x
 
@@ -180,7 +180,8 @@ Every command supports `--json`.
 | `artifacts comments [slug] [--project ID] [--all]` | List open comments the user left in the viewer. `--all` includes resolved ones. |
 | `artifacts resolve <id...>` | Mark comments as dealt with. |
 | `artifacts import [dir]` | Submit everything already in the project-local `<dir>/.agentuse/artifacts/`. |
-| `artifacts prune [--keep N]` | Delete superseded revisions from the store (default: keep 5). |
+| `artifacts delete <slug> [--project <id>]` | Delete one artifact: every revision, its comments and pin, and any cloud share. |
+| `artifacts prune [--keep N]` | Delete superseded revisions from the store (default: keep 3). |
 | `artifacts open [--port N] [--detach] [--no-browser]` | Start or reuse the viewer and open this project's feed. |
 | `artifacts url [--all]` | Print the feed URL, filtered to the current project unless `--all`. |
 | `artifacts serve [--port N] [--detach] [--stop] [--fail-if-running]` | Manage only the local viewer server. |

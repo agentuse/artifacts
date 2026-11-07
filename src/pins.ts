@@ -78,10 +78,10 @@ export function setPinned(artifact: ArtifactRef, pinned: boolean): void {
   appendJsonLine(pinsPath(), line, "pin line too large");
 }
 
-/** Forget a project's pins. The caller holds the store lock. */
-export function dropProjectPins(projectId: string): void {
+/** Forget the pins of a project, or of one artifact in it. The caller holds the store lock. */
+export function dropPins(projectId: string, slug?: string): void {
   const lines = readLines();
-  const keep = lines.filter((line) => line.projectId !== projectId);
+  const keep = lines.filter((line) => line.projectId !== projectId || (slug !== undefined && line.slug !== slug));
   if (keep.length === lines.length) return;
   const tmp = `${pinsPath()}.tmp.${process.pid}`;
   const fd = fs.openSync(tmp, "w");

@@ -2,14 +2,18 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { rmStorageRoot, tempProjectDir, tempStorageRoot } from "./helpers";
+import { addComment, readComments } from "../src/comments";
 import { readFeedEntries, type FeedEntry } from "../src/feed";
+import { readPins, setPinned } from "../src/pins";
 import { storeDir } from "../src/paths";
 import {
   MAX_BUNDLE_FILES,
   bundleDir,
+  deleteArtifact,
   forgetProjectArtifacts,
   importLocalArtifacts,
   makeSlug,
+  previewPath,
   pruneStore,
   resolveBundleFile,
   submitArtifact,
@@ -323,5 +327,66 @@ describe("importLocalArtifacts", () => {
       expect(next.entry.rev).toBe(2);
       expect(next.entry.projectId).toBe(imported.find(r => r.entry.slug === next.entry.slug)!.entry.projectId);
     }
+  });
+});
+
+describe("deleteArtifact", () => {
+  let root: string;
+  let project: string;
+  beforeEach(() => {
+    root = tempStorageRoot();
+    project = tempProjectDir();
+  });
+  afterEach(() => {
+    rmStorageRoot(root);
+    fs.rmSync(project, { recursive: true, force: true });
+  });
+
+  const submit = async (name: string, body: string) =>
+    (await submitArtifact({ target: write(project, name, body) })).entry;
+
+  it("removes every revision with its comments, pin and thumbnails, and leaves other artifacts alone", async () => {
+    await submit("report.md", "# One\n");
+    const newest = await submit("report.md", "# Two\n");
+    const other = await submit("other.md", "# Other\n");
+    addComment(newest, "gone");
+    addComment(other, "stays");
+    setPinned(newest, true);
+    setPinned(other, true);
+    const thumb = previewPath(newest, 320);
+    fs.mkdirSync(path.dirname(thumb), { recursive: true });
+    fs.writeFileSync(thumb, "webp");
+
+    const out = await deleteArtifact(newest);
+
+    expect(out.removed.map((r) => r.rev).sort()).toEqual([1, 2]);
+    expect(readFeedEntries().map((e) => e.slug)).toEqual(["other"]);
+    expect(fs.existsSync(path.dirname(bundleDir(newest)))).toBe(false);
+    expect(fs.existsSync(thumb)).toBe(false);
+    expect(readComments().map((c) => c.body)).toEqual(["stays"]);
+    expect(readPins().map((p) => p.slug)).toEqual(["other"]);
+    expect(fs.existsSync(bundleDir(other))).toBe(true);
+  });
+
+  it("rejects an artifact that doesn't exist", async () => {
+    await expect(deleteArtifact({ projectId: "proj_a", slug: "none" })).rejects.toThrow(/no artifact/);
+  });
+
+  it("gives a later artifact under the same slug a new id, so no cached file can be reused", async () => {
+    const first = await submit("report.md", "# Old\n");
+    await deleteArtifact(first);
+    const second = await submit("report.md", "# New\n");
+    expect(second.rev).toBe(1);
+    expect(second.id).not.toBe(first.id);
+  });
+
+  it("prunes thumbnails along with the revision", async () => {
+    const first = await submit("report.md", "# One\n");
+    await submit("report.md", "# Two\n");
+    const thumb = previewPath(first, 960);
+    fs.mkdirSync(path.dirname(thumb), { recursive: true });
+    fs.writeFileSync(thumb, "webp");
+    await pruneStore(1);
+    expect(fs.existsSync(thumb)).toBe(false);
   });
 });

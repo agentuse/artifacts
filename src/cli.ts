@@ -2,11 +2,12 @@ import { Command } from "commander";
 import { commentsFor, openCommentsFor, resolveComments, type Comment } from "./comments.js";
 import { CliError, ErrorEnvelope, envelope, exitCodeFor } from "./errors.js";
 import { viewerEntryUrl, viewerFeedUrl, viewerLatestUrl } from "./artifacts.js";
-import { queryFeed, type FeedEntry } from "./feed.js";
+import { feedEntryRevisions, queryFeed, readFeedEntries, type FeedEntry } from "./feed.js";
 import { rootDir } from "./paths.js";
 import { resolveProject } from "./project.js";
 import { openBrowser } from "./browser.js";
-import { forgetProjectArtifacts, importLocalArtifacts, pruneStore, submitArtifact } from "./store.js";
+import { deleteArtifactAndShare } from "./share.js";
+import { DEFAULT_KEEP_REVISIONS, forgetProjectArtifacts, importLocalArtifacts, pruneStore, submitArtifact } from "./store.js";
 import {
   DEFAULT_PORT,
   isServerRunning,
@@ -80,6 +81,22 @@ function positiveInt(raw: string | undefined, label: string): number | undefined
     throw new CliError("INVALID_INPUT", `${label} must be a positive integer`);
   }
   return n;
+}
+
+type DeleteResult = Awaited<ReturnType<typeof deleteArtifactAndShare>>;
+
+/** The running viewer does the delete when there is one: only it holds the cloud key. */
+async function deleteThroughViewer(port: number, entryId: string): Promise<DeleteResult> {
+  const res = await fetch(`http://127.0.0.1:${port}/api/entry/${encodeURIComponent(entryId)}`, {
+    method: "DELETE",
+    headers: { "content-type": "application/json", "x-artifacts-share": "1" },
+  });
+  if (!res.ok) throw new CliError("GENERIC", await res.text());
+  // An older server answers an unknown route with the viewer's index.html and a 200.
+  if (!res.headers.get("content-type")?.includes("application/json")) {
+    throw new CliError("GENERIC", "The running viewer is out of date and deleted nothing. Restart it and retry.");
+  }
+  return (await res.json()) as DeleteResult;
 }
 
 export async function runCli(argv: string[]): Promise<void> {
@@ -218,13 +235,37 @@ export async function runCli(argv: string[]): Promise<void> {
     });
 
   program
+    .command("delete")
+    .description("Delete an artifact: every revision, its comments and pin, and any cloud share")
+    .argument("<slug>", "the artifact, as shown by `artifacts feed --json`")
+    .option("--project <projectId>", "project (default: the current directory's)")
+    .action(async (slug: string, opts: { project?: string }) => {
+      const global = program.opts<GlobalOpts>();
+      try {
+        const projectId = opts.project ?? resolveProject().projectId;
+        const newest = feedEntryRevisions(readFeedEntries(), projectId, slug)[0];
+        if (!newest) throw new CliError("INVALID_INPUT", `no artifact "${slug}" in project ${projectId}`);
+        const server = isServerRunning();
+        const out = server ? await deleteThroughViewer(server.port, newest.id) : await deleteArtifactAndShare(newest);
+        emit(global.json, { projectId, slug, ...out }, () =>
+          human(
+            `✓ deleted ${slug}: ${out.removed.length} revision(s), freed ${fmtSize(out.freedBytes)}` +
+              (out.shareRevoked ? ", shared link revoked" : ""),
+          ),
+        );
+      } catch (e) {
+        fail(global.json, e);
+      }
+    });
+
+  program
     .command("prune")
     .description("Delete superseded revisions from the store, keeping the newest few")
-    .option("--keep <n>", "revisions to keep per artifact (default 5)")
+    .option("--keep <n>", `revisions to keep per artifact (default ${DEFAULT_KEEP_REVISIONS})`)
     .action(async (opts: Record<string, string>) => {
       const global = program.opts<GlobalOpts>();
       try {
-        const keep = positiveInt(opts.keep, "--keep") ?? 5;
+        const keep = positiveInt(opts.keep, "--keep") ?? DEFAULT_KEEP_REVISIONS;
         const out = await pruneStore(keep);
         emit(global.json, out, () =>
           human(`✓ removed ${out.removed.length} revision(s), freed ${fmtSize(out.freedBytes)}`),

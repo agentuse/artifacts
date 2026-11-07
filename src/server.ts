@@ -16,10 +16,10 @@ import {
   type FeedEntry,
 } from "./feed.js";
 import { deliverPendingComments } from "./notify.js";
-import { previewCacheDir, rootDir, servePidPath } from "./paths.js";
+import { rootDir, servePidPath } from "./paths.js";
 import { buildSafeSrcdoc, META_CSP } from "./sanitize.js";
-import { resolveBundleFile } from "./store.js";
-import { allowShareRequest, isSharingConfigured, listSharedArtifacts, removeSharedArtifact, sharingState, shareArtifact, ShareError, syncSharedArtifacts } from "./share.js";
+import { PREVIEW_WIDTHS, previewPath, resolveBundleFile } from "./store.js";
+import { allowShareRequest, deleteArtifactAndShare, isSharingConfigured, listSharedArtifacts, removeSharedArtifact, sharingState, shareArtifact, ShareError, syncSharedArtifacts } from "./share.js";
 
 export const DEFAULT_PORT = 7878;
 const HOST = "127.0.0.1";
@@ -127,7 +127,6 @@ const SPA_CSP =
 // Images don't execute, but defense in depth: kill everything but the bytes.
 const IMAGE_CSP = "default-src 'none'";
 
-const PREVIEW_WIDTHS = [320, 480, 720, 960, 1280, 1600, 2048];
 const PREVIEW_FORMAT = "webp";
 const PREVIEW_MIME = "image/webp";
 // Stored bundles are immutable: a re-submit writes a new rev with a new id.
@@ -273,10 +272,7 @@ function previewWidth(raw: string | null): number {
 }
 
 async function readOrCreatePreview(entry: FeedEntry, absPath: string, width: number): Promise<Buffer> {
-  const key = createHash("sha256")
-    .update(`${entry.id}\0${entry.contentHash}\0${width}`)
-    .digest("hex");
-  const outPath = path.join(previewCacheDir(), `${key}.${PREVIEW_FORMAT}`);
+  const outPath = previewPath(entry, width);
   if (fs.existsSync(outPath)) return fs.readFileSync(outPath);
 
   const buf = await sharp(absPath, { failOn: "none" })
@@ -447,6 +443,24 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       sendJson(res, { pinned }, { "cache-control": "no-store" });
     } catch (e) {
       send(res, e instanceof CliError && e.code === "INVALID_INPUT" ? 400 : 500, (e as Error).message);
+    }
+    return;
+  }
+
+  // Deleting takes the same gate as sharing. Any revision's id names the whole
+  // artifact, as it does for a pin.
+  const deleteMatch = /^\/api\/entry\/([A-Za-z0-9_]+)$/.exec(pathname);
+  if (deleteMatch && req.method === "DELETE") {
+    if (!allowShareRequest(req)) {
+      send(res, 403, "Deleting requires a request from the local artifact viewer.");
+      return;
+    }
+    try {
+      const entry = findEntry(deleteMatch[1]!);
+      if (!entry) { send(res, 404, "Artifact not found."); return; }
+      sendJson(res, await deleteArtifactAndShare(entry), { "cache-control": "no-store" });
+    } catch (e) {
+      send(res, e instanceof ShareError ? e.status : 500, (e as Error).message);
     }
     return;
   }

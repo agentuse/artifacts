@@ -2,22 +2,24 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { parse as parseHtml } from "node-html-parser";
-import { dropProjectComments } from "./comments.js";
-import { dropProjectPins } from "./pins.js";
+import { dropComments } from "./comments.js";
+import { dropPins } from "./pins.js";
 import { CliError } from "./errors.js";
 import {
   appendFeedEntry,
   entryStoreRel,
+  feedEntryRevisions,
   nextRevision,
   normalizeTags,
   readFeedEntries,
   writeFeedAtomic,
+  type ArtifactRef,
   type FeedEntry,
 } from "./feed.js";
 import { readImageDims } from "./imageDims.js";
 import { withLock } from "./lock.js";
 import { captureOrigin } from "./notify.js";
-import { storeDir } from "./paths.js";
+import { previewCacheDir, storeDir } from "./paths.js";
 import { resolveProject } from "./project.js";
 import { inferFileType, inferType, type ArtifactType } from "./validation.js";
 
@@ -33,7 +35,9 @@ export const MAX_BUNDLE_FILES = 200;
 /** One submitted file (a final render, a recording) may be far bigger than a bundle. */
 export const MAX_SINGLE_FILE_BYTES = 2 * 1024 * 1024 * 1024;
 const IMAGE_HEADER_BYTES = 256 * 1024;
-const DEFAULT_KEEP_REVISIONS = 5;
+export const DEFAULT_KEEP_REVISIONS = 3;
+/** Every width a thumbnail can be generated at. */
+export const PREVIEW_WIDTHS = [320, 480, 720, 960, 1280, 1600, 2048];
 
 /** Directories never worth copying into a bundle. */
 const SKIP_DIRS = new Set([
@@ -119,7 +123,7 @@ export async function submitArtifact(opts: SubmitOptions): Promise<SubmitResult>
   const rev = nextRevision(existing, project.projectId, slug);
   const origin = captureOrigin();
   const entry: FeedEntry = {
-    id: entryId(project.projectId, slug, rev),
+    id: entryId(project.projectId, slug, rev, contentHash),
     projectId: project.projectId,
     projectName: project.name,
     slug,
@@ -216,6 +220,32 @@ export async function pruneStore(keep = DEFAULT_KEEP_REVISIONS): Promise<{
   return { removed, freedBytes };
 }
 
+/** Delete every revision of one artifact, with its comments, pin and thumbnails. */
+export async function deleteArtifact(artifact: ArtifactRef): Promise<{
+  removed: Array<{ id: string; slug: string; rev: number }>;
+  freedBytes: number;
+}> {
+  const { projectId, slug } = artifact;
+  return withLock(async () => {
+    const entries = readFeedEntries();
+    const revisions = feedEntryRevisions(entries, projectId, slug);
+    if (revisions.length === 0) {
+      throw new CliError("INVALID_INPUT", `no artifact "${slug}" in project ${projectId}`);
+    }
+    // The log goes first: a crash then leaves an orphan directory, never a feed
+    // line pointing at nothing.
+    const gone = new Set(revisions.map((e) => e.id));
+    writeFeedAtomic(entries.filter((e) => !gone.has(e.id)));
+    dropComments(projectId, slug);
+    dropPins(projectId, slug);
+    for (const entry of revisions) removeBundle(entry);
+    return {
+      removed: revisions.map((e) => ({ id: e.id, slug: e.slug, rev: e.rev })),
+      freedBytes: revisions.reduce((sum, e) => sum + e.size, 0),
+    };
+  });
+}
+
 /** Delete every stored revision of a project, then forget its feed lines. */
 export async function forgetProjectArtifacts(projectId: string): Promise<number> {
   let dropped = 0;
@@ -228,8 +258,9 @@ export async function forgetProjectArtifacts(projectId: string): Promise<number>
       throw new CliError("INVALID_INPUT", `no artifacts from project: ${projectId}`);
     }
     writeFeedAtomic(keep);
-    dropProjectComments(projectId);
-    dropProjectPins(projectId);
+    dropComments(projectId);
+    dropPins(projectId);
+    for (const entry of entries) if (entry.projectId === projectId) removePreviews(entry);
   });
   rmDir(path.join(storeDir(), projectId));
   return dropped;
@@ -396,7 +427,18 @@ function copyBundle(files: BundleFile[], destRoot: string): void {
   }
 }
 
+/** Where one entry's thumbnail at one width is cached. */
+export function previewPath(entry: FeedEntry, width: number): string {
+  const key = createHash("sha256").update(`${entry.id}\0${entry.contentHash}\0${width}`).digest("hex");
+  return path.join(previewCacheDir(), `${key}.webp`);
+}
+
+function removePreviews(entry: FeedEntry): void {
+  for (const width of PREVIEW_WIDTHS) fs.rmSync(previewPath(entry, width), { force: true });
+}
+
 function removeBundle(entry: FeedEntry): void {
+  removePreviews(entry);
   rmDir(bundleDir(entry));
   // Drop the slug directory too once its last revision is gone.
   const slugDir = path.dirname(bundleDir(entry));
@@ -438,10 +480,15 @@ function hashBundle(files: BundleFile[]): string {
   return hash.digest("hex").slice(0, 32);
 }
 
-function entryId(projectId: string, slug: string, rev: number): string {
+/**
+ * The content is in the hash because rev numbering restarts when an artifact is
+ * deleted. Without it a later artifact under the same slug would reuse the old
+ * id, and browsers would serve the deleted files from their immutable cache.
+ */
+function entryId(projectId: string, slug: string, rev: number, contentHash: string): string {
   return (
     "art_" +
-    createHash("sha256").update(`${projectId}\0${slug}\0${rev}`).digest("hex").slice(0, 16)
+    createHash("sha256").update(`${projectId}\0${slug}\0${rev}\0${contentHash}`).digest("hex").slice(0, 16)
   );
 }
 

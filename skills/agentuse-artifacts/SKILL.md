@@ -98,7 +98,8 @@ Re-submitting byte-identical content with the same title and tags is a no-op, it
 | `resolve <id...>` | Mark comments as dealt with. |
 | `feed [--project ID] [--tag T] [--limit N] [--all-revisions]` | List submitted artifacts, newest first. |
 | `import [dir]` | One-shot migration: submit everything already in the project-local `<dir>/.agentuse/artifacts/`. |
-| `prune [--keep N]` | Delete superseded revisions from the store (default: keep 5 per artifact). |
+| `delete <slug> [--project <id>]` | Delete one artifact: every revision, its comments and pin, and any cloud share. Only when the user asks. |
+| `prune [--keep N]` | Delete superseded revisions from the store (default: keep 3 per artifact). |
 | `open [--port N] [--detach] [--no-browser]` | Ensure the viewer is running, open the feed filtered to this project. |
 | `url [--all]` | Print the feed URL, filtered to the current project unless `--all`. |
 | `serve [--port N] [--detach] [--stop] [--fail-if-running]` | Start/stop the viewer server only. |

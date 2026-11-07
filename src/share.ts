@@ -2,9 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
-import { latestPerSlug, readFeedEntries, type FeedEntry } from "./feed.js";
+import { CliError } from "./errors.js";
+import { feedEntryRevisions, latestPerSlug, readFeedEntries, type ArtifactRef, type FeedEntry } from "./feed.js";
 import { rootDir } from "./paths.js";
-import { bundleDir, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES } from "./store.js";
+import { bundleDir, deleteArtifact, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES } from "./store.js";
 
 export interface SharedArtifact { id: string; url: string }
 interface ShareRecord extends SharedArtifact { rev: number; contentHash: string }
@@ -261,4 +262,36 @@ export async function removeSharedArtifact(id: string): Promise<void> {
   const response = await cloudFetch(`${origin}/v1/shares/${id}`, key, { method: "DELETE" });
   if (!response.ok && response.status !== 404) throw failure(response.status);
   markRevoked(id);
+}
+
+/**
+ * Without the key we can't tell which link is this artifact's, or revoke it, so
+ * a machine that has shared anything refuses rather than leave a public link
+ * serving something the user deleted.
+ */
+async function revokeArtifactShare(entry: FeedEntry): Promise<boolean> {
+  if (!isSharingConfigured()) {
+    const records = (() => {
+      try { return fs.readdirSync(path.join(rootDir(), "share-cache")); } catch { return []; }
+    })();
+    if (records.some((name) => name.endsWith(".json"))) {
+      throw new ShareError(503, "Can't check for a shared link to revoke without the cloud key. Start the viewer (artifacts serve), which holds it, and retry.");
+    }
+    return false;
+  }
+  const { origin, key } = config();
+  // A first upload still running would create its link after this check.
+  await pending.get(scopeFor(entry, origin, key))?.request.catch(() => undefined);
+  const record = readRecord(entry, origin, key);
+  if (!record) return false;
+  await removeSharedArtifact(record.id);
+  return true;
+}
+
+/** The link goes first: if revoking fails, nothing is deleted and the user can retry. */
+export async function deleteArtifactAndShare(artifact: ArtifactRef) {
+  const newest = feedEntryRevisions(readFeedEntries(), artifact.projectId, artifact.slug)[0];
+  if (!newest) throw new CliError("INVALID_INPUT", `no artifact "${artifact.slug}" in project ${artifact.projectId}`);
+  const shareRevoked = await revokeArtifactShare(newest);
+  return { ...await deleteArtifact(artifact), shareRevoked };
 }

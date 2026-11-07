@@ -177,11 +177,11 @@ export function markCommentsNotified(ids: string[]): void {
   for (const id of ids) appendJsonLine(commentsPath(), { type: "notified", id, at }, "comment line too large");
 }
 
-/** Forget a project's comments and their state lines. The caller holds the store lock. */
-export function dropProjectComments(projectId: string): void {
+/** Forget the comments of a project, or of one artifact in it, and their state lines. The caller holds the store lock. */
+export function dropComments(projectId: string, slug?: string): void {
   const lines = readLines();
   const dropped = new Set(
-    lines.flatMap((line) => (line.type === "comment" && line.projectId === projectId ? [line.id] : [])),
+    lines.flatMap((line) => (line.type === "comment" && line.projectId === projectId && (slug === undefined || line.slug === slug) ? [line.id] : [])),
   );
   if (!dropped.size) return;
   const keep = lines.filter((line) => !dropped.has(line.id));

@@ -48,11 +48,11 @@ Everything lives under `rootDir()` (default `~/.agentuse/artifacts/`, overridabl
 2. Agent output lives in gitignored scratch dirs. A branch switch, `git clean`, or a deleted worktree would 404 half the feed.
 3. Revisions come free, the old bundle is still on disk under its own `<rev>`.
 
-The cost is disk. `pruneStore()` (CLI: `artifacts prune`) keeps the newest N revisions per slug and deletes the rest, from both the log and disk.
+The cost is disk. `pruneStore()` (CLI: `artifacts prune`) keeps the newest N revisions per slug (default 3) and deletes the rest, from both the log and disk. `deleteArtifact()` removes one artifact entirely, see "Deleting an artifact".
 
 ### Feed log semantics (`src/feed.ts`)
 
-- **Appends do not take the lock.** A single `O_APPEND` write under the pipe-buffer size is atomic, so concurrent agents can submit without contending. `appendFeedEntry()` rejects lines over 8KB to keep that guarantee. Only `writeFeedAtomic()` (prune / forget) needs `withLock`.
+- **Appends do not take the lock.** A single `O_APPEND` write under the pipe-buffer size is atomic, so concurrent agents can submit without contending. `appendFeedEntry()` rejects lines over 8KB to keep that guarantee. Only `writeFeedAtomic()` (prune / forget / delete) needs `withLock`.
 - **Readers fold the log.** `queryFeed()` keeps the newest `rev` per `(projectId, slug)` unless `allRevisions` is set. Facet counts (`projects`, `tags`) are faceted search: each counts the entries matching every *other* filter plus the search, never its own, so choosing a project narrows the tags to that project's while the other projects stay listed (switching is one tap). A selected value that no longer matches is kept at count 0 so it can be cleared. `all` is the unfiltered count and `facetTotals` what each facet counted (the "All projects" / "Any tag" figures).
 - **Malformed lines are skipped, not fatal.** A hand-edited log should degrade, not brick the viewer.
 - `readFeedEntries()` caches on `feedStamp()` (`path:mtimeMs:size`). The path is in the stamp because `AGENTUSE_ARTIFACTS_HOME` changes within a process in tests.
@@ -78,7 +78,7 @@ Whole-file rewrites of `feed.jsonl` go through `withLock()` in `src/lock.ts`:
 4. SIGINT/SIGTERM release the lock before exit.
 5. Writes use a `tmp` + `rename` pattern with `fsync`.
 
-Reads outside `withLock` are tolerated (the rewrite is a `tmp` + `rename`). There are exactly two writers: `pruneStore()` and `forgetProjectArtifacts()`. Appending to the feed deliberately does **not** take the lock, see "Feed log semantics".
+Reads outside `withLock` are tolerated (the rewrite is a `tmp` + `rename`). There are exactly three writers: `pruneStore()`, `forgetProjectArtifacts()` and `deleteArtifact()`. Appending to the feed deliberately does **not** take the lock, see "Feed log semantics".
 
 ### Project identity
 
@@ -94,7 +94,11 @@ Note the ordering consequence: `submit` derives the project from the **target's*
 
 - `slug`, the artifact's identity within a project, derived from the path basename unless `--slug` is given. **Same slug = same artifact**, so two unrelated files that reduce to the same slug become revisions of each other. That is the intended trade-off; `--slug` is the escape hatch.
 - `rev`, 1-based ordinal, zero-padded to 4 digits in the store path. Not a hash: hashing a whole directory per lookup is slow and the paths should stay human-readable.
-- `id`, `art_` + `sha16(projectId \0 slug \0 rev)`. Stable, so a deep link keeps working; and because it folds in `rev`, an entry id always names one immutable bundle. That is what lets `/api/store/:id/*` be `immutable`-cacheable.
+- `id`, `art_` + `sha16(projectId \0 slug \0 rev \0 contentHash)`, stored on the feed line and never recomputed, so older entries keep ids hashed without the content. Stable, so a deep link keeps working; and because it folds in `rev` and the content, an entry id always names one immutable bundle, even after a delete restarts `rev` at 1. That is what lets `/api/store/:id/*` be `immutable`-cacheable.
+
+### Deleting an artifact (`deleteArtifactAndShare()` in `src/share.ts`)
+
+Removes every revision and the artifact's comments, pin and thumbnails. It revokes the cloud share first, so a failed revoke deletes nothing and a public link can never outlive the artifact. Only the server holds the cloud key, so `artifacts delete` goes through the running viewer (`DELETE /api/entry/:id`, gated like sharing), and without a viewer it refuses if this machine has ever shared anything. The viewer's Delete sits in the actions menu behind a confirm panel, because a one-tap delete on a phone is the footgun that removed the old delete-a-project button. A later submit under the same slug starts again at rev 1 as a new artifact.
 
 ### Comments and telling the agent (`src/comments.ts`, `src/notify.ts`)
 
@@ -130,6 +134,7 @@ Routes:
 - `GET /api/feed?project&tag&q&limit&cursor` -> a `FeedPage`: entries, pinned, `nextCursor`, `total`, and the project/tag facets. ETag is `sha(feedStamp + pinsStamp + query)`, so the viewer's 5s poll is a conditional request that normally 304s.
 - `POST /api/entry/:id/comments` `{ body }` and `POST /api/comments/:id/resolve`, both gated like sharing.
 - `POST /api/entry/:id/pin` `{ pinned }`, gated like sharing.
+- `DELETE /api/entry/:id`, gated like sharing. Deletes the whole artifact, whichever revision the id names.
 - `GET /api/entry/:id` -> `{ entry, revisions, comments, pinned }` for the detail page. Same ETag scheme as the feed (`feedStamp` + `commentsStamp` + `pinsStamp` + id): the detail view polls this every 5s so a new revision shows up while you're on the page, and it 304s while nothing changes. The viewer auto-follows the newest revision only when the latest one is on screen; an explicitly opened older revision stays put.
 - `GET /api/store/:entryId/:path...` -> one file out of the stored bundle. An empty path serves the entry file. HTML is sanitized on every read and served `no-cache`, so sanitizer and injected-script changes reach old artifacts; other types get a type-appropriate CSP and `cache-control: immutable`, which is safe **only** because an entry id names one immutable revision.
 - `GET /api/preview/:entryId?w=` -> cached WebP thumbnail for image entries. 400 for non-images.
