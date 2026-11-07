@@ -104,7 +104,7 @@ Re-submitting byte-identical content with the same title and tags is a no-op, it
 | `url [--all]` | Print the feed URL, filtered to the current project unless `--all`. |
 | `serve [--port N] [--detach] [--stop] [--fail-if-running]` | Start/stop the viewer server only. |
 | `project list` | List projects that have submitted artifacts, with counts. |
-| `project forget <projectId>` | Delete every artifact from a project, feed lines and stored bundles. |
+| `project forget <projectId>` | Revoke the project's cloud shares and delete every artifact from it, feed lines and stored bundles. |
 | `where` | Print the storage root, default `~/.agentuse/artifacts/`. |
 
 ## Naming
@@ -181,7 +181,7 @@ npx @agentuse/artifacts import
 
 - **`submit` copies.** Editing the original file afterwards does not change what was submitted; submit again to add a revision. This is intentional, a feed entry is a snapshot of a moment.
 - The store grows with every revision. Run `prune` occasionally, or when the user asks about disk use.
-- `project forget` deletes that project's artifacts from the feed and the store. It never touches the project's own files.
+- `project forget` revokes that project's cloud shares and deletes its artifacts from the feed and the store. It never touches the project's own files.
 - HTML is sanitized at render time and runs in a sandboxed iframe. Keep using relative paths for local CSS and images.
 - There is no project registry. A project is derived from the git root at submit time, and the viewer lists whatever the feed reports.
 

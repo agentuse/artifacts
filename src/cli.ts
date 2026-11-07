@@ -6,8 +6,8 @@ import { feedEntryRevisions, queryFeed, readFeedEntries, type FeedEntry } from "
 import { rootDir } from "./paths.js";
 import { resolveProject } from "./project.js";
 import { openBrowser } from "./browser.js";
-import { deleteArtifactAndShare } from "./share.js";
-import { DEFAULT_KEEP_REVISIONS, forgetProjectArtifacts, importLocalArtifacts, pruneStore, submitArtifact } from "./store.js";
+import { deleteArtifactAndShare, forgetProjectAndShares } from "./share.js";
+import { DEFAULT_KEEP_REVISIONS, importLocalArtifacts, pruneStore, submitArtifact } from "./store.js";
 import {
   DEFAULT_PORT,
   isServerRunning,
@@ -83,20 +83,18 @@ function positiveInt(raw: string | undefined, label: string): number | undefined
   return n;
 }
 
-type DeleteResult = Awaited<ReturnType<typeof deleteArtifactAndShare>>;
-
 /** The running viewer does the delete when there is one: only it holds the cloud key. */
-async function deleteThroughViewer(port: number, entryId: string): Promise<DeleteResult> {
-  const res = await fetch(`http://127.0.0.1:${port}/api/entry/${encodeURIComponent(entryId)}`, {
+async function deleteThroughViewer<T>(port: number, route: string): Promise<T> {
+  const res = await fetch(`http://127.0.0.1:${port}${route}`, {
     method: "DELETE",
     headers: { "content-type": "application/json", "x-artifacts-share": "1" },
   });
-  if (!res.ok) throw new CliError("GENERIC", await res.text());
+  if (!res.ok) throw new CliError(res.status === 404 ? "INVALID_INPUT" : "GENERIC", await res.text());
   // An older server answers an unknown route with the viewer's index.html and a 200.
   if (!res.headers.get("content-type")?.includes("application/json")) {
     throw new CliError("GENERIC", "The running viewer is out of date and deleted nothing. Restart it and retry.");
   }
-  return (await res.json()) as DeleteResult;
+  return (await res.json()) as T;
 }
 
 export async function runCli(argv: string[]): Promise<void> {
@@ -246,7 +244,9 @@ export async function runCli(argv: string[]): Promise<void> {
         const newest = feedEntryRevisions(readFeedEntries(), projectId, slug)[0];
         if (!newest) throw new CliError("INVALID_INPUT", `no artifact "${slug}" in project ${projectId}`);
         const server = isServerRunning();
-        const out = server ? await deleteThroughViewer(server.port, newest.id) : await deleteArtifactAndShare(newest);
+        const out = server
+          ? await deleteThroughViewer<Awaited<ReturnType<typeof deleteArtifactAndShare>>>(server.port, `/api/entry/${encodeURIComponent(newest.id)}`)
+          : await deleteArtifactAndShare(newest);
         emit(global.json, { projectId, slug, ...out }, () =>
           human(
             `✓ deleted ${slug}: ${out.removed.length} revision(s), freed ${fmtSize(out.freedBytes)}` +
@@ -348,14 +348,20 @@ export async function runCli(argv: string[]): Promise<void> {
 
   project
     .command("forget")
-    .description("Delete every artifact submitted from a project, from the feed and from disk")
+    .description("Delete every artifact submitted from a project, from the feed and from disk, and revoke their cloud shares")
     .argument("<projectId>")
     .action(async (projectId: string) => {
       const global = program.opts<GlobalOpts>();
       try {
-        const droppedArtifacts = await forgetProjectArtifacts(projectId);
-        emit(global.json, { projectId, droppedArtifacts }, () =>
-          human(`✓ dropped ${droppedArtifacts} artifact(s) from ${projectId}`),
+        const server = isServerRunning();
+        const out = server
+          ? await deleteThroughViewer<Awaited<ReturnType<typeof forgetProjectAndShares>>>(server.port, `/api/projects/${encodeURIComponent(projectId)}`)
+          : await forgetProjectAndShares(projectId);
+        emit(global.json, { projectId, ...out }, () =>
+          human(
+            `✓ dropped ${out.droppedArtifacts} artifact(s) from ${projectId}` +
+              (out.sharesRevoked ? `, ${out.sharesRevoked} shared link(s) revoked` : ""),
+          ),
         );
       } catch (e) {
         fail(global.json, e);

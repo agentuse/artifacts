@@ -5,7 +5,7 @@ import type { IncomingMessage } from "node:http";
 import { CliError } from "./errors.js";
 import { feedEntryRevisions, latestPerSlug, readFeedEntries, type ArtifactRef, type FeedEntry } from "./feed.js";
 import { rootDir } from "./paths.js";
-import { bundleDir, deleteArtifact, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES } from "./store.js";
+import { bundleDir, deleteArtifact, forgetProjectArtifacts, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES } from "./store.js";
 
 export interface SharedArtifact { id: string; url: string }
 interface ShareRecord extends SharedArtifact { rev: number; contentHash: string }
@@ -294,4 +294,12 @@ export async function deleteArtifactAndShare(artifact: ArtifactRef) {
   if (!newest) throw new CliError("INVALID_INPUT", `no artifact "${artifact.slug}" in project ${artifact.projectId}`);
   const shareRevoked = await revokeArtifactShare(newest);
   return { ...await deleteArtifact(artifact), shareRevoked };
+}
+
+/** Links go first here too. A failed revoke deletes nothing; the links already revoked stay revoked, and a retry finishes the rest. */
+export async function forgetProjectAndShares(projectId: string) {
+  const artifacts = latestPerSlug(readFeedEntries()).filter((entry) => entry.projectId === projectId);
+  let sharesRevoked = 0;
+  for (const entry of artifacts) if (await revokeArtifactShare(entry)) sharesRevoked++;
+  return { droppedArtifacts: await forgetProjectArtifacts(projectId), sharesRevoked };
 }

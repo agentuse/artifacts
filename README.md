@@ -162,7 +162,7 @@ Every re-submit writes a new revision, so the store grows. `artifacts prune` kee
 | `url <target> --full`, `/p/:projectId/a/:name` | Use the `/a/:entryId` URL returned by `submit` |
 | `url` / `open` | Project-filtered feed; `url --all` prints the full feed URL |
 | `project prune` | No registry to prune; `prune --keep N` removes stored revisions |
-| `project forget --keep-artifacts` | Removed; `project forget` deletes local stored copies and feed entries |
+| `project forget --keep-artifacts` | Removed; `project forget` revokes any cloud shares and deletes local stored copies and feed entries |
 | Scanner settings and `/api/manifest`, `/api/artifact/*`, `/api/render/*`, `/api/settings` | Removed; migrate integrations to the documented CLI JSON output |
 
 The old `manifest.json` is not migrated or read by 0.5.0. Keep it in your backup if you need to return to 0.3.x. Downgrading does not make the 0.5.0 feed available to the old viewer. Linked git worktrees now have separate project identities.
@@ -187,7 +187,7 @@ Every command supports `--json`.
 | `artifacts serve [--port N] [--detach] [--stop] [--fail-if-running]` | Manage only the local viewer server. |
 | `artifacts where` | Print the global storage path. |
 | `artifacts project list` | List projects that have submitted artifacts, with counts. |
-| `artifacts project forget <projectId>` | Delete every artifact from a project, feed lines and stored bundles. |
+| `artifacts project forget <projectId>` | Revoke the project's cloud shares and delete every artifact from it, feed lines and stored bundles. |
 
 ## Security
 

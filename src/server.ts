@@ -19,7 +19,7 @@ import { deliverPendingComments } from "./notify.js";
 import { rootDir, servePidPath } from "./paths.js";
 import { buildSafeSrcdoc, META_CSP } from "./sanitize.js";
 import { PREVIEW_WIDTHS, previewPath, resolveBundleFile } from "./store.js";
-import { allowShareRequest, deleteArtifactAndShare, isSharingConfigured, listSharedArtifacts, removeSharedArtifact, sharingState, shareArtifact, ShareError, syncSharedArtifacts } from "./share.js";
+import { allowShareRequest, deleteArtifactAndShare, forgetProjectAndShares, isSharingConfigured, listSharedArtifacts, removeSharedArtifact, sharingState, shareArtifact, ShareError, syncSharedArtifacts } from "./share.js";
 
 export const DEFAULT_PORT = 7878;
 const HOST = "127.0.0.1";
@@ -461,6 +461,23 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       sendJson(res, await deleteArtifactAndShare(entry), { "cache-control": "no-store" });
     } catch (e) {
       send(res, e instanceof ShareError ? e.status : 500, (e as Error).message);
+    }
+    return;
+  }
+
+  // Only `artifacts project forget` calls this, for the cloud key the server holds.
+  // The viewer deliberately has no button for it.
+  const forgetMatch = /^\/api\/projects\/([A-Za-z0-9_]+)$/.exec(pathname);
+  if (forgetMatch && req.method === "DELETE") {
+    if (!allowShareRequest(req)) {
+      send(res, 403, "Forgetting a project requires a request from the local artifact viewer.");
+      return;
+    }
+    try {
+      sendJson(res, await forgetProjectAndShares(forgetMatch[1]!), { "cache-control": "no-store" });
+    } catch (e) {
+      const status = e instanceof ShareError ? e.status : e instanceof CliError && e.code === "INVALID_INPUT" ? 404 : 500;
+      send(res, status, (e as Error).message);
     }
     return;
   }
