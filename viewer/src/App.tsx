@@ -149,6 +149,10 @@ export function App() {
           onOpenTarget={(detail) => navigate({ detail, filter: route.filter }, true)}
           onFilter={(filter) => navigate({ filter })}
           onPinnedChange={() => refreshFeedRef.current()}
+          onDeleted={() => {
+            refreshFeedRef.current();
+            navigate({ filter: route.filter }, true);
+          }}
         />
       </div>
     );

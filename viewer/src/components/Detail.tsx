@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, Cloud, Copy, Download, FileText, History, Link, Maximize2, MessageSquare, Minimize2, MoreHorizontal, MousePointerClick, Pin, PinOff } from "lucide-react";
-import { bundleUrl, fetchEntry, latestTarget, rawUrl, setEntryPinned, targetPath, type EntryTarget } from "../api";
+import { ArrowLeft, Check, ChevronDown, Cloud, Copy, Download, FileText, History, Link, Maximize2, MessageSquare, Minimize2, MoreHorizontal, MousePointerClick, Pin, PinOff, Trash2 } from "lucide-react";
+import { bundleUrl, deleteArtifact, fetchEntry, latestTarget, rawUrl, setEntryPinned, targetPath, type EntryTarget } from "../api";
 import { ArtifactBody, isPlainTextEntry, isTextEntry, type FrameSelection } from "./Render";
 import { RelativeTime } from "./RelativeTime";
 import { ShareButton } from "./ShareButton";
@@ -17,6 +17,7 @@ export function Detail(props: {
   onOpenTarget: (target: EntryTarget) => void;
   onFilter: (filter: { projectId?: string; tag?: string }) => void;
   onPinnedChange: () => void;
+  onDeleted: () => void;
 }) {
   const [detail, setDetail] = useState<EntryDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -200,6 +201,11 @@ export function Detail(props: {
             }
             pinned={detail.pinned === true}
             onTogglePinned={togglePinned}
+            revisionCount={revisions.length}
+            onDelete={async () => {
+              await deleteArtifact(entry.id);
+              props.onDeleted();
+            }}
             menuOpen={menuOpen}
             onMenuOpenChange={setMenuOpen}
             onFullscreen={() => {
@@ -296,6 +302,8 @@ function DetailHead(props: {
   onTogglePickElement?: () => void;
   pinned?: boolean;
   onTogglePinned?: () => Promise<void>;
+  revisionCount?: number;
+  onDelete?: () => Promise<void>;
   menuOpen?: boolean;
   onMenuOpenChange?: (open: boolean) => void;
   onFullscreen?: () => void;
@@ -365,12 +373,14 @@ function DetailHead(props: {
           <Maximize2 size={18} strokeWidth={1.75} />
         </button>
       )}
-      {props.entry && props.onTogglePinned && (
+      {props.entry && props.onTogglePinned && props.onDelete && (
         <Actions
           entry={props.entry}
           isLatest={props.isLatest !== false}
           pinned={props.pinned === true}
           onTogglePinned={props.onTogglePinned}
+          revisionCount={props.revisionCount ?? 1}
+          onDelete={props.onDelete}
           sharedUrl={props.sharingEnabled && props.sharing?.state !== "share" ? props.sharing?.url : undefined}
           open={!!props.menuOpen}
           onOpenChange={props.onMenuOpenChange ?? (() => {})}
@@ -392,6 +402,8 @@ function Actions(props: {
   isLatest: boolean;
   pinned: boolean;
   onTogglePinned: () => Promise<void>;
+  revisionCount: number;
+  onDelete: () => Promise<void>;
   sharedUrl?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -399,9 +411,19 @@ function Actions(props: {
   const { open, onOpenChange } = props;
   const [copied, setCopied] = useState<CopyState>(null);
   const [pinState, setPinState] = useState<"idle" | "saving" | "failed">("idle");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const filename = props.entry.entry.split("/").pop() || props.entry.entry;
   const setOpen = onOpenChange;
+
+  // Reopening the menu never lands on a half-finished delete.
+  useEffect(() => {
+    if (open) return;
+    setConfirmingDelete(false);
+    setDeleteError(null);
+  }, [open]);
 
   // Escape is handled by the parent, which knows whether the menu or the page
   // should close. Here we only need the click-outside dismissal.
@@ -444,6 +466,19 @@ function Actions(props: {
     }
   };
 
+  // Success unmounts this page, so only a failure has anything left to show.
+  const confirmDelete = async () => {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await props.onDelete();
+    } catch (e) {
+      setDeleteError((e as Error).message || "Delete failed. Try again.");
+      setDeleting(false);
+    }
+  };
+  const revisionWords = props.revisionCount === 1 ? "this artifact" : `all ${props.revisionCount} revisions`;
+
   return (
     <div className="action-menu" ref={rootRef}>
       <button
@@ -456,7 +491,24 @@ function Actions(props: {
       >
         {copied ? <Check size={18} strokeWidth={2} /> : <MoreHorizontal size={18} strokeWidth={2} />}
       </button>
-      {open && (
+      {open && confirmingDelete && (
+        <div className="action-menu-panel action-menu-confirm" role="alertdialog" aria-labelledby="delete-artifact-title">
+          <h2 id="delete-artifact-title">Delete “{props.entry.title}”?</h2>
+          <p>
+            This removes {revisionWords} and any comments{props.sharedUrl ? ", and the shared link stops working" : ""}. It can't be undone.
+          </p>
+          {deleteError && <p className="comment-error">{deleteError}</p>}
+          <div className="action-menu-confirm-row">
+            <button type="button" className="btn" disabled={deleting} onClick={() => setOpen(false)}>
+              Keep
+            </button>
+            <button type="button" className="btn btn-danger" disabled={deleting} onClick={() => void confirmDelete()}>
+              {deleting ? "Deleting…" : "Delete"}
+            </button>
+          </div>
+        </div>
+      )}
+      {open && !confirmingDelete && (
         <div className="action-menu-panel" role="menu" aria-label="More actions">
           <div className="action-menu-title" aria-hidden="true">
             {props.entry.title} · rev {props.entry.rev}
@@ -542,6 +594,15 @@ function Actions(props: {
               <span>Copy shared link</span>
             </button>
           ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            className="action-menu-item danger"
+            onClick={() => setConfirmingDelete(true)}
+          >
+            <Trash2 size={14} strokeWidth={2} />
+            <span>Delete artifact</span>
+          </button>
         </div>
       )}
     </div>

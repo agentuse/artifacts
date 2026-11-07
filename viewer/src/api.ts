@@ -150,6 +150,15 @@ export async function fetchSharedArtifacts(cursor?: string): Promise<{ shares: i
   if (!response.ok) throw new Error(await response.text());
   return response.json();
 }
+/** Deletes the whole artifact, whichever of its revisions the id names. */
+export async function deleteArtifact(entryId: string): Promise<void> {
+  const response = await fetch(`/api/entry/${encodeURIComponent(entryId)}`, { method: "DELETE", headers: managementHeaders });
+  if (!response.ok) throw new Error(await response.text());
+  // An older server answers an unknown route with the viewer's index.html and a 200.
+  if (!response.headers.get("content-type")?.includes("application/json")) {
+    throw new Error("The artifact server is out of date. Rebuild and restart it.");
+  }
+}
 export async function removeSharedArtifact(id: string): Promise<void> {
   const response = await fetch(`/api/shares/${encodeURIComponent(id)}`, { method: "DELETE", headers: managementHeaders });
   if (!response.ok) throw new Error(await response.text());

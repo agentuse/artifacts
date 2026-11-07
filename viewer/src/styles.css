@@ -901,6 +901,16 @@ button, input { font: inherit; color: inherit; }
 }
 .action-menu-item:hover { background: var(--pane-bg-elev); color: var(--accent); }
 .action-menu-item.accent { color: var(--accent); }
+.action-menu-item.danger,
+.action-menu-item.danger:hover { color: #ef4444; }
+.action-menu-confirm { width: 300px; padding: 14px; }
+.action-menu-confirm h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.action-menu-confirm p { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.action-menu-confirm .comment-error { color: #ef4444; }
+.action-menu-confirm-row { display: flex; justify-content: flex-end; gap: 8px; }
+.action-menu-confirm-row .btn { min-height: 44px; }
+.btn.btn-danger,
+.btn.btn-danger:hover { border-color: #ef4444; background: #ef4444; color: #fff; }
 .action-menu-title { display: none; }
 .action-menu-hint {
   margin-left: auto;
@@ -935,6 +945,7 @@ button, input { font: inherit; color: inherit; }
     animation: sheet-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .action-menu-item { min-height: 52px; gap: 14px; font-size: 15px; }
+  .action-menu-confirm { width: auto; }
   .action-menu-title {
     display: block;
     padding: 6px 10px 10px;
