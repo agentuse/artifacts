@@ -183,7 +183,7 @@ function HtmlBody(props: { entry: FeedEntry; comments?: FrameComments }) {
 }
 
 /**
- * Full-size artifact body. HTML and PDF run in a sandboxed iframe without
+ * Full-size artifact body. HTML runs in a sandboxed iframe without
  * allow-same-origin, so scripts inside an artifact live in an opaque origin
  * and cannot touch the viewer's DOM, storage, or cookies.
  */
@@ -193,8 +193,11 @@ export function ArtifactBody(props: { entry: FeedEntry; comments?: FrameComments
   if (entry.type === "pdf") {
     return (
       <div className="body pdf">
-        {/* Keyed so a new revision can't add a browser history entry; see HtmlBody. */}
-        <iframe key={entry.id} sandbox="allow-scripts" src={bundleUrl(entry)} title={entry.title} />
+        {/* Keyed so a new revision can't add a browser history entry; see HtmlBody.
+            No sandbox: Chrome refuses to run its PDF viewer in a sandboxed frame.
+            The response is application/pdf + nosniff, so it can't render as HTML,
+            and the PDF viewer runs in its own isolated origin. */}
+        <iframe key={entry.id} src={bundleUrl(entry)} title={entry.title} />
       </div>
     );
   }
