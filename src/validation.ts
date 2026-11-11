@@ -31,8 +31,8 @@ const EXT_TO_TYPE: Record<string, ArtifactType> = {
 /**
  * Extra kinds a single submitted file can be. They are not directory entry
  * candidates: a design folder holding a clip or a data.json next to its
- * page must keep picking the page, and must not start counting those files
- * toward the bundle cap.
+ * page must keep picking the page. Supported bundle assets, including media,
+ * are copied separately and count toward the bundle cap.
  */
 const SINGLE_FILE_TYPES: Record<string, ArtifactType> = {
   ".mp4": "video",

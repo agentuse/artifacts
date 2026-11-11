@@ -124,6 +124,10 @@ describe("buildSafeSrcdoc", () => {
 });
 
 describe("META_CSP", () => {
+  it("permits bundled, HTTPS, data and blob audio/video", () => {
+    expect(META_CSP.split("; ")).toContain("media-src 'self' https: data: blob:");
+  });
+
   it("blocks fetch/XHR/WebSocket via connect-src 'none'", () => {
     expect(META_CSP).toContain("connect-src 'none'");
   });

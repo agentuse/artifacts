@@ -70,7 +70,7 @@ The agent writes the file, then submits it:
 npx @agentuse/artifacts submit tmp/customer-report --tag client-acme
 ```
 
-A directory is submitted as one bundle: `index.html` plus its CSS, images, and fonts, so relative paths keep working. A single file works too. `submit` prints the artifact's URL.
+A directory is submitted as one bundle: `index.html` plus its CSS, images, fonts, audio, video, and `.vtt` captions, so relative paths keep working. Media files are support assets, never entry candidates, and count toward the 25 MiB and 200-file bundle limits. Oversized bundles fail before copying. A single file works too. `submit` prints the artifact's URL.
 
 Open the feed:
 

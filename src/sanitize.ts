@@ -19,6 +19,7 @@ export const META_CSP =
   "style-src 'self' 'unsafe-inline' https:; " +
   "font-src 'self' https: data:; " +
   "img-src 'self' https: data: blob:; " +
+  "media-src 'self' https: data: blob:; " +
   "connect-src 'none'; " +
   "frame-src 'none'; " +
   "object-src 'none'; " +

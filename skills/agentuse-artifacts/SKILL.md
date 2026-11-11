@@ -65,7 +65,7 @@ npx @agentuse/artifacts comments <slug>
 
 `submit` takes either a single file or a directory.
 
-- **A directory is one artifact.** Its entry file is `index.html`, `index.md`, or `index.agentuse`; every sibling file (CSS, images, fonts, SVG) is copied with it, so relative paths keep working.
+- **A directory is one artifact.** Its entry file is `index.html`, `index.md`, or `index.agentuse`; supported assets (CSS, images, fonts, SVG, audio, video, and `.vtt` captions) are copied with it, so relative paths keep working. Media support includes `.mp4`, `.m4v`, `.mov`, `.webm`, `.mp3`, `.m4a`, `.aac`, `.wav`, `.ogg`, `.oga`, and `.flac`. Media and captions never compete as entry files.
 - **A single file is a one-file artifact, and any file goes.** Markdown, HTML, images and PDF render; video (mp4, mov, webm) and audio (mp3, m4a, wav) play; text, code and data (txt, csv, json, yaml, srt, ...) show verbatim; anything else (zip, key, docx, ...) gets a card with a Download button.
 
 ```txt
@@ -77,7 +77,7 @@ tmp/customer-report/
 
 If a directory has several renderable files and no `index.*`, `submit` fails and asks for one. That is deliberate: an artifact has exactly one thing to open.
 
-Limits: 25MB and 200 files per directory bundle; 2GB for a single file. `node_modules`, `.git`, `dist`, `build`, and dotfiles are skipped.
+Limits: 25MB and 200 files per directory bundle, including media and captions; 2GB for a single file. Oversized bundles fail before copying. `node_modules`, `.git`, `dist`, `build`, and dotfiles are skipped.
 
 A file named `sample-1.mp4` or `final-link.mp4` gets a useless humanized title, so always pass `--title` for media and plain files: say what it is and which piece or task it belongs to (`--title "ChatGPT routine short: sample 1"`).
 

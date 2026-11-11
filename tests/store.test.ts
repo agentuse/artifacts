@@ -7,6 +7,7 @@ import { readFeedEntries, type FeedEntry } from "../src/feed";
 import { readPins, setPinned } from "../src/pins";
 import { storeDir } from "../src/paths";
 import {
+  MAX_BUNDLE_BYTES,
   MAX_BUNDLE_FILES,
   bundleDir,
   deleteArtifact,
@@ -168,11 +169,26 @@ describe("submitArtifact", () => {
   it("keeps media and data out of a directory bundle's entry choice", async () => {
     write(project, "page/chart.html", "<title>Chart</title>");
     write(project, "page/data.json", "{}");
-    write(project, "page/clip.mp4", "x");
+    const media = ["clip.mp4", "clip.m4v", "clip.mov", "clip.webm", "voice.mp3", "voice.m4a",
+      "voice.aac", "voice.wav", "voice.ogg", "voice.oga", "voice.flac", "captions.vtt"];
+    for (const name of media) write(project, `page/${name}`, "x");
     const { entry } = await submitArtifact({ target: path.join(project, "page") });
     expect(entry.entry).toBe("chart.html");
     expect(entry.type).toBe("html");
-    expect(fs.existsSync(path.join(bundleDir(entry), "clip.mp4"))).toBe(false);
+    for (const name of media) {
+      expect(fs.readFileSync(path.join(bundleDir(entry), name), "utf8"), name).toBe("x");
+    }
+  });
+
+  it("counts media toward the byte cap and rejects before copying anything", async () => {
+    write(project, "big/index.html", "<title>Video</title>");
+    const clip = write(project, "big/clip.mp4", "");
+    fs.truncateSync(clip, MAX_BUNDLE_BYTES);
+    await expect(submitArtifact({ target: path.join(project, "big") })).rejects.toThrow(
+      /bundle is larger than 25MB/i,
+    );
+    expect(fs.existsSync(storeDir())).toBe(false);
+    expect(readFeedEntries()).toHaveLength(0);
   });
 
   it("rejects a directory with several renderable files and no index", async () => {

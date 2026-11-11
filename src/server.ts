@@ -107,6 +107,7 @@ const MIME: Record<string, string> = {
 const INERT_EXTENSIONS = new Set([
   ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
   ".mp4", ".m4v", ".mov", ".webm", ".mp3", ".m4a", ".aac", ".wav", ".ogg", ".oga", ".flac",
+  ".vtt",
 ]);
 
 // CSP for the viewer SPA itself. HTML artifacts are loaded via

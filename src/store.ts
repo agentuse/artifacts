@@ -313,7 +313,8 @@ function singleFile(abs: string): BundleFile {
 /**
  * Walk the directory, enforcing both caps before anything is copied so a
  * runaway bundle fails loudly instead of half-copying. Support files (css,
- * svg, fonts, json) come along; unsupported ones are skipped silently because
+ * svg, fonts, json, audio, video, captions) come along and count toward the
+ * caps; unsupported ones are skipped silently because
  * a design folder routinely holds sources we don't need to serve.
  */
 function collectBundleFiles(root: string): BundleFile[] {
@@ -364,6 +365,8 @@ function collectBundleFiles(root: string): BundleFile[] {
 const SUPPORT_EXTENSIONS = new Set([
   ".css", ".svg", ".ico", ".json", ".woff2", ".woff", ".ttf", ".otf", ".gif",
   ".csv", ".tsv", ".txt", ".xlsx", ".docx", ".pptx", ".zip",
+  ".mp4", ".m4v", ".mov", ".webm", ".mp3", ".m4a", ".aac", ".wav",
+  ".ogg", ".oga", ".flac", ".vtt",
 ]);
 
 function isBundleFile(name: string): boolean {

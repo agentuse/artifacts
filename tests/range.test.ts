@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { parseRange } from "../src/server";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { handle, parseRange } from "../src/server";
+import { META_CSP } from "../src/sanitize";
+import { submitArtifact } from "../src/store";
+import { rmStorageRoot, tempProjectDir, tempStorageRoot } from "./helpers";
 
 describe("parseRange", () => {
   it("no header serves the whole file", () => {
@@ -19,5 +26,52 @@ describe("parseRange", () => {
   });
   it("multi-range falls back to the whole file", () => {
     expect(parseRange("bytes=0-1,5-6", 100)).toBeNull();
+  });
+});
+
+describe("bundle media responses", () => {
+  let server: http.Server;
+  let base: string;
+  let root: string;
+  let project: string;
+
+  beforeAll(async () => {
+    root = tempStorageRoot();
+    project = tempProjectDir();
+    server = http.createServer((req, res) => void handle(req, res, { dist: project }));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmStorageRoot(root);
+    fs.rmSync(project, { recursive: true, force: true });
+  });
+
+  it("streams bundled video ranges and serves media/captions with inert headers", async () => {
+    fs.writeFileSync(path.join(project, "index.html"), '<video src="clip.mp4" controls></video>');
+    const assets: Array<[string, string]> = [
+      ["clip.mp4", "video/mp4"],
+      ["voice.m4a", "audio/mp4"],
+      ["captions.vtt", "text/vtt; charset=utf-8"],
+    ];
+    for (const [name] of assets) fs.writeFileSync(path.join(project, name), "0123456789");
+    const { entry } = await submitArtifact({ target: project });
+    const url = `${base}/api/store/${entry.id}/`;
+    for (const [name, mime] of assets) {
+      const response = await fetch(url + name, { headers: { range: "bytes=0-1" } });
+      expect(response.status).toBe(206);
+      expect(response.headers.get("content-type")).toBe(mime);
+      expect(response.headers.get("accept-ranges")).toBe("bytes");
+      expect(response.headers.get("content-range")).toBe("bytes 0-1/10");
+      expect(response.headers.get("content-length")).toBe("2");
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response.headers.get("content-security-policy")).toBe("default-src 'none'");
+      expect(await response.text()).toBe("01");
+    }
+    const html = await fetch(url);
+    expect(html.headers.get("content-security-policy")).toBe(META_CSP);
+    expect(await html.text()).toContain("media-src 'self' https: data: blob:");
   });
 });
