@@ -1,4 +1,4 @@
-import type { Comment, CommentQuote, EntryDetail, FeedEntry, FeedPage } from "./types";
+import type { Comment, CommentQuote, EntryDetail, FeedEntry, FeedPage, Handback, HandbackReply } from "./types";
 
 export interface FeedFilter {
   projectId?: string;
@@ -134,6 +134,20 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 
 export function postComment(entryId: string, body: string, quote?: CommentQuote): Promise<Comment> {
   return postJson(`/api/entry/${encodeURIComponent(entryId)}/comments`, { body, quote });
+}
+
+export async function fetchHandbacks(etag?: string | null): Promise<{ handbacks: Handback[] | null; etag: string | null }> {
+  const res = await fetch("/api/handbacks", { cache: "no-store", headers: etag ? { "if-none-match": etag } : undefined });
+  if (res.status === 304) return { handbacks: null, etag: res.headers.get("etag") ?? etag ?? null };
+  // An older server answers an unknown route with the viewer's index.html.
+  if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) {
+    throw new Error("The artifact server is out of date. Rebuild and restart it to see handbacks.");
+  }
+  return { handbacks: ((await res.json()) as { handbacks: Handback[] }).handbacks, etag: res.headers.get("etag") };
+}
+
+export function postHandbackReply(id: string, reply: { askId: string; optionId?: string; text?: string }): Promise<HandbackReply> {
+  return postJson(`/api/handbacks/${encodeURIComponent(id)}/replies`, reply);
 }
 
 export function resolveComment(id: string): Promise<Comment> {

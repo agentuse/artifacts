@@ -1,0 +1,217 @@
+import { useState } from "react";
+import { ArrowLeft, Check, FileText, Send } from "lucide-react";
+import { postHandbackReply } from "../api";
+import { RelativeTime } from "./RelativeTime";
+import type { Handback, HandbackAsk, HandbackReply, HandbackStatus } from "../types";
+
+const NEEDS_YOU: ReadonlySet<HandbackStatus> = new Set(["decide", "test", "access"]);
+const STATUS_LABEL: Record<HandbackStatus, string> = {
+  decide: "Decide",
+  test: "Test",
+  access: "Needs access",
+  failed: "Failed",
+  fyi: "FYI",
+  done: "Done",
+};
+
+/** Open and waiting on the user: what the Inbox button counts. */
+export function needsYou(handback: Handback): boolean {
+  return handback.state === "open" && NEEDS_YOU.has(handback.status);
+}
+
+export function Inbox(props: {
+  handbacks: Handback[] | null;
+  error: string | null;
+  onBack: () => void;
+  onOpenReport: (handback: Handback) => void;
+  onReplied: () => void;
+}) {
+  const handbacks = props.handbacks ?? [];
+  const waiting = handbacks.filter(needsYou);
+  const rest = handbacks.filter((h) => !needsYou(h));
+
+  return (
+    <div className="feed inbox">
+      <header className="feed-head">
+        <div className="feed-head-row">
+          <button type="button" className="icon-btn" onClick={props.onBack} aria-label="Back to artifacts">
+            <ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <div className="feed-title">
+            <h1>Inbox</h1>
+            {props.handbacks && (
+              <span className="mono secondary">{waiting.length ? `${waiting.length} need you` : "nothing waiting"}</span>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="inbox-main">
+        {props.error && <div className="feed-message error">{props.error}</div>}
+        {!props.error && props.handbacks && handbacks.length === 0 && (
+          <div className="feed-message">
+            <p>No handbacks yet. Agents post one when they finish or need you.</p>
+            <p className="mono">artifacts handback hb.json --visual report.html</p>
+          </div>
+        )}
+        {waiting.length > 0 && (
+          <section aria-label="Needs you">
+            <h2 className="side-heading">Needs you</h2>
+            <div className="cards">
+              {waiting.map((h) => <HandbackCard key={h.id} handback={h} onOpenReport={props.onOpenReport} onReplied={props.onReplied} />)}
+            </div>
+          </section>
+        )}
+        {rest.length > 0 && (
+          <section aria-label="Earlier">
+            <h2 className="side-heading">Earlier</h2>
+            <div className="cards">
+              {rest.map((h) => <HandbackCard key={h.id} handback={h} onOpenReport={props.onOpenReport} onReplied={props.onReplied} />)}
+            </div>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function StatusPill(props: { status: HandbackStatus }) {
+  const tone = NEEDS_YOU.has(props.status) ? "wait" : props.status === "failed" ? "fail" : "quiet";
+  return (
+    <span className={`hb-pill hb-${tone}`}>
+      {tone === "wait" && <svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8"><path d="M4 0 8 4 4 8 0 4z" fill="currentColor" /></svg>}
+      {tone === "quiet" && <Check size={12} strokeWidth={2.25} aria-hidden="true" />}
+      {tone === "fail" && <span aria-hidden="true">×</span>}
+      {STATUS_LABEL[props.status]}
+    </span>
+  );
+}
+
+function HandbackCard(props: { handback: Handback; onOpenReport: (h: Handback) => void; onReplied: () => void }) {
+  const h = props.handback;
+  return (
+    <article className={"card hb-card" + (h.state === "superseded" ? " hb-old" : "")}>
+      <div className="hb-top">
+        <StatusPill status={h.status} />
+        <span className="mono secondary hb-meta">
+          {h.projectName}{h.agent ? ` · ${h.agent}` : ""} · <RelativeTime iso={h.createdAt} />
+        </span>
+      </div>
+      <h3 className="hb-title">{h.title}</h3>
+      <p className="hb-summary">{h.summary}</p>
+      {h.did.length > 0 && (
+        <ul className="hb-did">
+          {h.did.map((line, i) => <li key={i}><span aria-hidden="true">✓</span>{line}</li>)}
+        </ul>
+      )}
+      {h.asks.map((ask) => (
+        <Ask key={ask.id} handback={h} ask={ask} reply={h.replies.filter((r) => r.askId === ask.id).at(-1)} onReplied={props.onReplied} />
+      ))}
+      {h.state === "superseded" && <p className="mono secondary hb-note">Replaced by a newer handback from this agent.</p>}
+      {(h.visual || h.links.length > 0) && (
+        <div className="hb-links">
+          {h.visual && (
+            <button type="button" className="btn" onClick={() => props.onOpenReport(h)}>
+              <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
+              Open report
+            </button>
+          )}
+          {h.links.map((link) => (
+            <a key={link.url} className="btn" href={link.url} target="_blank" rel="noreferrer noopener">{link.label}</a>
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function replyState(reply: HandbackReply): string {
+  if (reply.readAt) return "The agent read it";
+  if (reply.deliveredAt) return "Sent to the agent";
+  return "Waiting to reach the agent";
+}
+
+function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackReply; onReplied: () => void }) {
+  const { handback, ask, reply } = props;
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const answerable = handback.state !== "superseded" && !reply;
+  const options = ask.kind === "text" ? [] : ask.options;
+  const chosen = reply?.optionId ? options.find((o) => o.id === reply.optionId) : undefined;
+
+  const send = async (answer: { optionId?: string; text?: string }) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await postHandbackReply(handback.id, { askId: ask.id, ...answer });
+      setText("");
+      props.onReplied();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="hb-ask">
+      <p className="hb-question">{ask.question}</p>
+      {ask.kind === "steps" && (
+        <ol className="hb-steps">{ask.steps.map((step, i) => <li key={i}>{step}</li>)}</ol>
+      )}
+      {ask.kind === "access" && <p className="hb-need mono">{ask.need}</p>}
+      {options.length > 0 && (
+        <div className="hb-options">
+          {options.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              className={"hb-option" + (o.recommended ? " pick" : "") + (chosen?.id === o.id ? " chosen" : "")}
+              disabled={!answerable || busy}
+              aria-pressed={chosen?.id === o.id}
+              onClick={() => void send({ optionId: o.id, ...(text.trim() ? { text } : {}) })}
+            >
+              {o.recommended && <span className="mono hb-pick">agent's pick</span>}
+              <span className="hb-option-label">{o.label}</span>
+              {o.detail && <span className="hb-option-detail">{o.detail}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      {answerable && (
+        <form
+          className="hb-reply"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (text.trim()) void send({ text });
+          }}
+        >
+          <label className="sr-only"htmlFor={`reply-${handback.id}-${ask.id}`}>Reply to the agent</label>
+          <input
+            id={`reply-${handback.id}-${ask.id}`}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={options.length ? "Add a note…" : "Reply to the agent…"}
+            disabled={busy}
+          />
+          <button type="submit" className="icon-btn" disabled={busy || !text.trim()} aria-label="Send reply">
+            <Send size={18} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </form>
+      )}
+      {reply && (
+        <p className="hb-answered">
+          <Check size={14} strokeWidth={2} aria-hidden="true" />
+          <span>
+            {chosen ? <strong>{chosen.label}</strong> : null}
+            {chosen && reply.text ? " · " : null}
+            {reply.text}
+            <span className="mono secondary"> · {replyState(reply)}</span>
+          </span>
+        </p>
+      )}
+      {error && <p className="hb-error">{error}</p>}
+    </div>
+  );
+}

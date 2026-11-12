@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchFeed, feedQuery, latestTarget, targetPath, type EntryTarget, type FeedFilter } from "./api";
+import { fetchFeed, fetchHandbacks, feedQuery, latestTarget, targetPath, type EntryTarget, type FeedFilter } from "./api";
 import { Feed, type FeedFilterState } from "./components/Feed";
 import { Detail } from "./components/Detail";
+import { Inbox, needsYou } from "./components/Inbox";
 import { SharesSheet } from "./components/SharesSheet";
-import type { FeedEntry, FeedPage } from "./types";
+import type { FeedEntry, FeedPage, Handback } from "./types";
 
 const POLL_MS = 5_000;
 
 interface Route {
   detail?: EntryTarget;
   filter: FeedFilterState;
+  /** The inbox page, or (with `detail`) a report opened from it, so Back returns there. */
+  inbox?: boolean;
 }
 
 function parseRoute(href: string): Route {
@@ -24,6 +27,7 @@ function parseRoute(href: string): Route {
   } catch { /* A malformed link falls back to the feed. */ }
   return {
     detail,
+    inbox: (!detail && parts[0] === "inbox") || (!!detail && url.searchParams.get("from") === "inbox"),
     filter: {
       projectId: url.searchParams.get("project") ?? undefined,
       tag: url.searchParams.get("tag") ?? undefined,
@@ -33,8 +37,10 @@ function parseRoute(href: string): Route {
 }
 
 function routePath(route: Route): string {
+  if (route.inbox && !route.detail) return "/inbox";
   const base = route.detail ? targetPath(route.detail) : "/";
   const params = new URLSearchParams();
+  if (route.inbox) params.set("from", "inbox");
   if (route.filter.projectId) params.set("project", route.filter.projectId);
   if (route.filter.tag) params.set("tag", route.filter.tag);
   if (route.filter.q) params.set("q", route.filter.q);
@@ -53,6 +59,10 @@ export function App() {
   useEffect(() => {
     fetch("/api/sharing", { cache: "no-store" }).then(r => r.json()).then(value => setSharingEnabled(value.enabled === true)).catch(() => {});
   }, []);
+  const [handbacks, setHandbacks] = useState<Handback[] | null>(null);
+  const [handbackError, setHandbackError] = useState<string | null>(null);
+  const handbackEtagRef = useRef<string | null>(null);
+  const refreshHandbacksRef = useRef<() => void>(() => {});
   const etagRef = useRef<string | null>(null);
   const refreshFeedRef = useRef<() => void>(() => {});
 
@@ -70,6 +80,29 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
+
+  // Handbacks are polled everywhere: the feed's Inbox button shows how many need you.
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const result = await fetchHandbacks(handbackEtagRef.current);
+        if (!alive) return;
+        handbackEtagRef.current = result.etag;
+        if (result.handbacks) setHandbacks(result.handbacks);
+        setHandbackError(null);
+      } catch (e) {
+        if (alive) setHandbackError((e as Error).message);
+      }
+    };
+    refreshHandbacksRef.current = () => void tick();
+    void tick();
+    const id = window.setInterval(tick, POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
 
   const filterKey = feedQuery(route.filter as FeedFilter);
 
@@ -145,7 +178,7 @@ export function App() {
       <div className="app">
         <Detail
           target={route.detail}
-          onBack={() => navigate({ filter: route.filter })}
+          onBack={() => navigate(route.inbox ? { filter: route.filter, inbox: true } : { filter: route.filter })}
           onOpenTarget={(detail) => navigate({ detail, filter: route.filter }, true)}
           onFilter={(filter) => navigate({ filter })}
           onPinnedChange={() => refreshFeedRef.current()}
@@ -153,6 +186,24 @@ export function App() {
             refreshFeedRef.current();
             navigate({ filter: route.filter }, true);
           }}
+        />
+      </div>
+    );
+  }
+
+  if (route.inbox) {
+    return (
+      <div className="app">
+        <Inbox
+          handbacks={handbacks}
+          error={handbackError}
+          onBack={() => navigate({ filter: route.filter })}
+          onOpenReport={(h) => h.visual && navigate({
+            detail: { kind: "latest", projectId: h.projectId, slug: h.visual.slug },
+            filter: route.filter,
+            inbox: true,
+          })}
+          onReplied={() => refreshHandbacksRef.current()}
         />
       </div>
     );
@@ -171,6 +222,8 @@ export function App() {
         onOpen={(entry) => navigate({ detail: latestTarget(entry), filter: route.filter })}
         onLoadMore={onLoadMore}
         onOpenShares={sharingEnabled ? () => setSharesOpen(true) : undefined}
+        inboxCount={handbacks ? handbacks.filter(needsYou).length : undefined}
+        onOpenInbox={() => navigate({ filter: route.filter, inbox: true })}
       />
       {sharesOpen && <SharesSheet onClose={() => setSharesOpen(false)} />}
     </div>

@@ -1408,3 +1408,101 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
   dialog.sheet { margin: auto auto 0; border-radius: 16px 16px 0 0; }
   .shared-row .sheet-item { align-items: flex-start; flex-wrap: wrap; }
 }
+
+/* ----- Inbox (handbacks) -----
+   One column at every width: a handback is read top to bottom and answered,
+   so a grid of cards would only make the answers harder to find. Waiting on
+   the user is the loudest state; done is deliberately quiet. */
+.pill-btn.attention { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+.pill-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--warn);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 650;
+  text-align: center;
+}
+.inbox { --feed-max-w: 760px; }
+.inbox .feed-head-row { flex-wrap: nowrap; gap: 4px; }
+.inbox .feed-head .icon-btn { margin-left: -10px; }
+.inbox-main { display: flex; flex-direction: column; gap: 28px; padding-top: 20px; }
+/* The feed turns .cards into a grid from 800px; handbacks stay one column. */
+.inbox .cards { display: flex; flex-direction: column; }
+.hb-card { flex-direction: column; gap: 10px; padding: 16px; }
+.hb-card.hb-old { opacity: 0.6; }
+.hb-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.hb-meta { font-size: 12px; }
+.hb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.hb-wait { background: var(--warn-soft); color: var(--warn); }
+.hb-fail { background: rgba(239, 68, 68, 0.10); color: #dc2626; }
+.hb-quiet { background: var(--pane-bg-elev); color: var(--muted); }
+.hb-title { margin: 0; font-size: 17px; line-height: 1.35; font-weight: 650; letter-spacing: -0.01em; text-wrap: balance; }
+.hb-summary { margin: -4px 0 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
+.hb-did { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.45; }
+.hb-did li { display: flex; gap: 8px; }
+.hb-did li span { color: var(--muted); }
+.hb-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.hb-question { margin: 0; font-size: 15px; line-height: 1.45; font-weight: 600; }
+.hb-steps { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.55; }
+.hb-need { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--pane-bg-elev); font-size: 13px; overflow-wrap: anywhere; }
+.hb-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.hb-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 52px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--tile-bg);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.hb-option:hover:not(:disabled) { border-color: var(--accent); }
+.hb-option.pick { border: 2px solid var(--accent); background: var(--accent-soft); padding: 9px 11px; }
+.hb-option.chosen { border: 2px solid var(--fg); padding: 9px 11px; }
+.hb-option:disabled { cursor: default; }
+.hb-option:disabled:not(.chosen) { opacity: 0.5; }
+.hb-option { justify-content: center; }
+.hb-option-label { font-size: 14px; font-weight: 600; }
+.hb-option-detail { font-size: 13px; line-height: 1.4; color: var(--muted); }
+.hb-pick { font-size: 11px; color: var(--accent); font-weight: 500; }
+.hb-reply { display: flex; align-items: center; gap: 6px; }
+.hb-reply input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--pane-bg);
+  /* 16px keeps iOS Safari from zooming in on focus. */
+  font-size: 16px;
+}
+.hb-reply input:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
+.hb-answered { margin: 0; display: flex; gap: 8px; align-items: baseline; font-size: 14px; line-height: 1.45; color: var(--fg); }
+.hb-answered svg { flex: none; color: var(--accent); transform: translateY(2px); }
+.hb-answered .mono { font-size: 12px; }
+.hb-error { margin: 0; color: #dc2626; font-size: 13px; }
+.hb-note { margin: 0; font-size: 12px; }
+.hb-links { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+.hb-links a.btn { text-decoration: none; color: inherit; }

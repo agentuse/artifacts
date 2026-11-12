@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Cloud, Folder, Hash, Search, X } from "lucide-react";
+import { ChevronDown, Cloud, Folder, Hash, Inbox as InboxIcon, Search, X } from "lucide-react";
 import { ArtifactPreview, isImageEntry, typeLabel } from "./Render";
 import { FilterSheet, type FilterKind } from "./FilterSheet";
 import { RelativeTime } from "./RelativeTime";
@@ -29,6 +29,9 @@ export function Feed(props: {
   onOpen: (entry: FeedEntry) => void;
   onLoadMore: () => void;
   onOpenShares?: () => void;
+  /** Handbacks waiting on the user; undefined until loaded. */
+  inboxCount?: number;
+  onOpenInbox: () => void;
 }) {
   const { page, entries, filter } = props;
   const [sheet, setSheet] = useState<FilterKind | null>(null);
@@ -49,6 +52,16 @@ export function Feed(props: {
             {page && <span className="mono secondary">{allCount}</span>}
           </div>
           <SearchBox value={filter.q ?? ""} onChange={(q) => props.onFilterChange({ ...filter, q: q || undefined })} />
+          <button
+            type="button"
+            className={"pill-btn" + (props.inboxCount ? " attention" : "")}
+            onClick={props.onOpenInbox}
+            aria-label={props.inboxCount ? `Inbox, ${props.inboxCount} need you` : "Inbox"}
+          >
+            <InboxIcon size={18} strokeWidth={1.75} aria-hidden="true" />
+            <span>Inbox</span>
+            {!!props.inboxCount && <span className="pill-count">{props.inboxCount}</span>}
+          </button>
           {props.onOpenShares && (
             <button type="button" className="pill-btn" onClick={props.onOpenShares}>
               <Cloud size={18} strokeWidth={1.75} aria-hidden="true" />

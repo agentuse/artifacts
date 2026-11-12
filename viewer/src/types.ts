@@ -86,3 +86,46 @@ export interface ManagedShare {
   files: number;
   size: number;
 }
+
+/** What an agent left when it handed the thread back. See src/handbacks.ts. */
+export type HandbackStatus = "decide" | "test" | "access" | "failed" | "fyi" | "done";
+
+export interface HandbackOption {
+  id: string;
+  label: string;
+  detail?: string;
+  recommended?: boolean;
+}
+
+export type HandbackAsk =
+  | { kind: "choice"; id: string; question: string; options: HandbackOption[] }
+  | { kind: "steps"; id: string; question: string; steps: string[]; options: HandbackOption[] }
+  | { kind: "access"; id: string; question: string; need: string; options: HandbackOption[] }
+  | { kind: "text"; id: string; question: string };
+
+export interface HandbackReply {
+  id: string;
+  askId: string;
+  optionId?: string;
+  text?: string;
+  createdAt: string;
+  deliveredAt?: string;
+  readAt?: string;
+}
+
+export interface Handback {
+  id: string;
+  projectId: string;
+  projectName: string;
+  createdAt: string;
+  status: HandbackStatus;
+  title: string;
+  summary: string;
+  did: string[];
+  asks: HandbackAsk[];
+  links: Array<{ label: string; url: string }>;
+  agent?: string;
+  visual?: { entryId: string; slug: string };
+  replies: HandbackReply[];
+  state: "open" | "answered" | "superseded";
+}
