@@ -15,7 +15,8 @@ import {
   readFeedEntries,
   type FeedEntry,
 } from "./feed.js";
-import { deliverPendingComments } from "./notify.js";
+import { addHandbackReply, handbacksStamp, readHandbacks, type Handback } from "./handbacks.js";
+import { deliverPendingComments, deliverPendingReplies } from "./notify.js";
 import { rootDir, servePidPath } from "./paths.js";
 import { buildSafeSrcdoc, META_CSP } from "./sanitize.js";
 import { PREVIEW_WIDTHS, previewPath, resolveBundleFile } from "./store.js";
@@ -235,6 +236,12 @@ function publicEntry(entry: FeedEntry): Omit<FeedEntry, "origin"> {
   return rest;
 }
 
+/** Same rule as entries: the pane and session stay on the server. */
+function publicHandback(handback: Handback): Omit<Handback, "origin"> {
+  const { origin: _origin, ...rest } = handback;
+  return rest;
+}
+
 const MAX_JSON_BODY_BYTES = 64 * 1024;
 
 async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
@@ -420,6 +427,36 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       if (!entry) { send(res, 404, "Artifact not found."); return; }
       const { body, quote } = await readJsonBody(req);
       sendJson(res, addComment(entry, typeof body === "string" ? body : "", quote), { "cache-control": "no-store" });
+      kickCommentDelivery();
+    } catch (e) {
+      send(res, e instanceof CliError && e.code === "INVALID_INPUT" ? 400 : 500, (e as Error).message);
+    }
+    return;
+  }
+
+  // Handbacks: what agents need from the user. The list is read-only; a reply
+  // wakes an agent, so it takes the same gate as comments.
+  if (pathname === "/api/handbacks" && req.method === "GET") {
+    const all = url.searchParams.get("all") === "1";
+    const etag = etagOf(handbacksStamp(), feedStamp(), all ? "all" : "live");
+    if (req.headers["if-none-match"] === etag) {
+      res.writeHead(304, { etag, "cache-control": "no-cache" });
+      res.end();
+      return;
+    }
+    const handbacks = readHandbacks().filter((h) => all || h.state !== "superseded").map(publicHandback);
+    sendJson(res, { handbacks }, { etag, "cache-control": "no-cache" });
+    return;
+  }
+  const handbackReply = /^\/api\/handbacks\/(hb_[a-f0-9]+)\/replies$/.exec(pathname);
+  if (handbackReply && req.method === "POST") {
+    if (!allowShareRequest(req)) {
+      send(res, 403, "Replies require a request from the local artifact viewer.");
+      return;
+    }
+    try {
+      const { askId, optionId, text } = await readJsonBody(req);
+      sendJson(res, addHandbackReply(handbackReply[1]!, { askId, optionId, text }), { "cache-control": "no-store" });
       kickCommentDelivery();
     } catch (e) {
       send(res, e instanceof CliError && e.code === "INVALID_INPUT" ? 400 : 500, (e as Error).message);
@@ -764,8 +801,8 @@ let deliveryRunning = false;
 let deliveryAgain = false;
 
 /**
- * Tell agents about comments waiting on their artifacts. Runs right after a new
- * comment and on a timer, because an agent at an approval prompt can't take the
+ * Tell agents about comments waiting on their artifacts and replies to their
+ * handbacks. Runs right after a new comment or reply and on a timer, because an agent at an approval prompt can't take the
  * message yet and a later revision can bring a new agent to notify.
  */
 function kickCommentDelivery(): void {
@@ -774,8 +811,10 @@ function kickCommentDelivery(): void {
     return;
   }
   deliveryRunning = true;
-  deliverPendingComments()
-    .catch((e: unknown) => console.error(`Could not notify agents about comments: ${(e as Error).message}`))
+  Promise.all([
+    deliverPendingComments().catch((e: unknown) => console.error(`Could not notify agents about comments: ${(e as Error).message}`)),
+    deliverPendingReplies().catch((e: unknown) => console.error(`Could not notify agents about replies: ${(e as Error).message}`)),
+  ])
     .finally(() => {
       deliveryRunning = false;
       if (deliveryAgain) {

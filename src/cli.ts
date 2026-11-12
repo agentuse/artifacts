@@ -1,4 +1,7 @@
+import fs from "node:fs";
 import { Command } from "commander";
+import { postHandback, takeReplies } from "./handbacks.js";
+import { captureOrigin } from "./notify.js";
 import { commentsFor, openCommentsFor, resolveComments, type Comment } from "./comments.js";
 import { CliError, ErrorEnvelope, envelope, exitCodeFor } from "./errors.js";
 import { viewerEntryUrl, viewerFeedUrl, viewerLatestUrl } from "./artifacts.js";
@@ -194,6 +197,65 @@ export async function runCli(argv: string[]): Promise<void> {
             return;
           }
           printComments(comments);
+        });
+      } catch (e) {
+        fail(global.json, e);
+      }
+    });
+
+  program
+    .command("handback")
+    .description(
+      "Hand the thread back to the user: what you did and what you need from them, as JSON " +
+        "(status, title ≤60, summary ≤140, did[], asks[]). Optionally attach a visual report.",
+    )
+    .argument("[file]", "JSON file with the handback; omit or use - to read stdin")
+    .option("--visual <path>", "HTML/markdown file or directory to show under the handback")
+    .action(async (file: string | undefined, opts: { visual?: string }) => {
+      const global = program.opts<GlobalOpts>();
+      try {
+        const raw = file && file !== "-" ? fs.readFileSync(file, "utf8") : fs.readFileSync(0, "utf8");
+        let input: unknown;
+        try {
+          input = JSON.parse(raw);
+        } catch {
+          throw new CliError("INVALID_INPUT", "handback: the input isn't valid JSON");
+        }
+        const handback = await postHandback(input, { visual: opts.visual });
+        const url = handback.visual
+          ? viewerLatestUrl({ port: currentPort() }, handback.projectId, handback.visual.slug)
+          : undefined;
+        emit(global.json, { handback, url }, () => {
+          human(`✓ handback ${handback.id} (${handback.status}): ${handback.title}`);
+          if (url) human(`  ${url}`);
+          if (handback.asks.length) human(`  When the user answers you'll be told; read it with: artifacts replies ${handback.id}`);
+        });
+      } catch (e) {
+        fail(global.json, e);
+      }
+    });
+
+  program
+    .command("replies")
+    .description("Read the user's answers to your handbacks (this agent session's, or this project's) and mark them read")
+    .argument("[handbackId]", "only this handback")
+    .action((handbackId: string | undefined) => {
+      const global = program.opts<GlobalOpts>();
+      try {
+        const scope = handbackId
+          ? { handbackId }
+          : { sessionId: captureOrigin()?.sessionId, projectId: resolveProject().projectId };
+        const replies = takeReplies(scope);
+        emit(global.json, { replies }, () => {
+          if (!replies.length) {
+            human("(no new replies)");
+            return;
+          }
+          for (const r of replies) {
+            human(`  ${r.handbackId} · ${r.question}`);
+            if (r.option) human(`    Chose: ${r.option}`);
+            if (r.text) for (const line of r.text.split("\n")) human(`    ${line}`);
+          }
         });
       } catch (e) {
         fail(global.json, e);

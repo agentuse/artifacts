@@ -1,6 +1,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { markCommentsNotified, readComments, type Comment } from "./comments.js";
 import { feedEntryRevisions, readFeedEntries } from "./feed.js";
+import { markRepliesDelivered, readHandbacks } from "./handbacks.js";
 
 /**
  * How to reach the agent that submitted a revision. Herdr is the only kind so
@@ -111,6 +112,27 @@ async function notifyOrigin(origin: AgentOrigin, text: string): Promise<boolean>
   }
   // A blocked agent refuses this with agent_blocked, and the timer tries again.
   return (await runHerdr(origin, ["agent", "prompt", origin.paneId, text])).ok;
+}
+
+/** Same rule as comments: a fixed pointer, never the user's words. */
+export function replyNotificationText(handbackId: string): string {
+  return `The user answered your handback ${handbackId}. Read the answer with: ${cliCommand()} replies ${handbackId}. Then carry on with what they chose, and post a new handback when you next need them.`;
+}
+
+/** Point each agent at replies it hasn't heard about, one message per handback. */
+export async function deliverPendingReplies(now = Date.now()): Promise<number> {
+  let delivered = 0;
+  for (const handback of readHandbacks()) {
+    const pending = handback.replies.filter(
+      (r) => !r.deliveredAt && !r.readAt && now - new Date(r.createdAt).getTime() < MAX_NOTIFY_AGE_MS,
+    );
+    const origin = handback.origin;
+    if (!pending.length || origin?.kind !== "herdr" || !SAFE_PANE.test(origin.paneId) || !SAFE_NAME.test(handback.id)) continue;
+    if (!(await notifyOrigin(origin, replyNotificationText(handback.id)))) continue;
+    markRepliesDelivered(pending.map((r) => r.id));
+    delivered += pending.length;
+  }
+  return delivered;
 }
 
 /**

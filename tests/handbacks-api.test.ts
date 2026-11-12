@@ -1,0 +1,61 @@
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { handbacksPath } from "../src/paths.js";
+import { handle } from "../src/server.js";
+import { rmStorageRoot, tempProjectDir, tempStorageRoot } from "./helpers.js";
+
+const allowed = { "content-type": "application/json", "x-artifacts-share": "1" };
+const stored = {
+  type: "handback", id: "hb_0123456789abcdef", projectId: "proj_a", projectName: "a",
+  createdAt: new Date().toISOString(), status: "decide", title: "Pick one", summary: "Two ways",
+  did: [], links: [],
+  asks: [{ kind: "choice", id: "q", question: "Which?", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }],
+  origin: { kind: "herdr", paneId: "w1:p2", sessionId: "sess-secret" },
+};
+
+describe("handback routes", () => {
+  let server: http.Server;
+  let base: string;
+  let root: string;
+  let dist: string;
+
+  beforeAll(async () => {
+    dist = tempProjectDir();
+    server = http.createServer((req, res) => void handle(req, res, { dist }));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(dist, { recursive: true, force: true });
+  });
+  beforeEach(() => {
+    root = tempStorageRoot();
+    fs.writeFileSync(handbacksPath(), JSON.stringify(stored) + "\n");
+  });
+  afterEach(() => rmStorageRoot(root));
+
+  it("lists handbacks without the agent's pane or session, and 304s until something changes", async () => {
+    const first = await fetch(`${base}/api/handbacks`);
+    const body = await first.json();
+    expect(body.handbacks).toHaveLength(1);
+    expect(JSON.stringify(body)).not.toContain("sess-secret");
+    const again = await fetch(`${base}/api/handbacks`, { headers: { "if-none-match": first.headers.get("etag")! } });
+    expect(again.status).toBe(304);
+  });
+
+  it("records a reply through the gate and refuses one without it", async () => {
+    const url = `${base}/api/handbacks/${stored.id}/replies`;
+    const denied = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ askId: "q", optionId: "a" }) });
+    expect(denied.status).toBe(403);
+    const wrong = await fetch(url, { method: "POST", headers: allowed, body: JSON.stringify({ askId: "q", optionId: "zzz" }) });
+    expect(wrong.status).toBe(400);
+    const ok = await fetch(url, { method: "POST", headers: allowed, body: JSON.stringify({ askId: "q", optionId: "a" }) });
+    expect(ok.status).toBe(200);
+    const listed = await (await fetch(`${base}/api/handbacks`)).json();
+    expect(listed.handbacks[0]).toMatchObject({ state: "answered" });
+  });
+});

@@ -39,6 +39,7 @@ Everything lives under `rootDir()` (default `~/.agentuse/artifacts/`, overridabl
 - `store/<projectId>/<slug>/<rev>/…`, the copied bundles. Immutable once written; a re-submit writes a new `<rev>`.
 - `comments.jsonl`, the append-only comment log (`src/comments.ts`). A comment's later state (`notified`, `resolved`) is another line, folded on read.
 - `pins.jsonl`, the append-only pin log (`src/pins.ts`). The last line per project + slug wins.
+- `handbacks.jsonl`, the append-only handback log (`src/handbacks.ts`). Replies, their delivery and a superseded handback are later lines, folded on read.
 - `preview-cache/`, generated WebP thumbnails, keyed by entry id + contentHash + width.
 - `.lock`, advisory lock for whole-file feed rewrites.
 - `.serve.pid`, JSON record of the running viewer server (pid + port + startedAt).
@@ -122,6 +123,15 @@ Known gap: `herdr agent prompt` submits with Enter, so text someone has half-typ
 
 Comment writes go through `allowShareRequest()`, because a forged comment could wake an agent and prompt-inject it.
 
+### Handbacks (`src/handbacks.ts`)
+
+A handback is what an agent leaves when it hands the thread back to the user: a fixed header (status, title, summary, what it did, up to 3 asks with 2 to 4 options) plus an optional visual report submitted as an ordinary artifact tagged `handback`. It exists because the user reads a visual faster than an agent's wall of terminal text, and a phone notification cuts off anything that doesn't fit. So the header has hard limits (title 60, summary 140, option label 24) and `parseHandbackInput()` rejects, never truncates: the agent reads the error and shortens it.
+
+- Agents post with `artifacts handback <json>` (`--visual <path>`), and read answers with `artifacts replies [id]`, which marks them read.
+- A newer handback from the same agent session supersedes the open one, and a reply to a superseded handback is refused.
+- Replies reach the agent the way comments do: `deliverPendingReplies()` types a fixed pointer into the origin pane after checking the session, never the reply text.
+- Design and the planned cloud + iPhone app: https://claude.ai/artifact/B5pGxmNQ9qK4vqvcW3E1v7. The brand decision is `governance/decisions/2026-11-12-agentuse-artifacts-under-agentuse.md`: Artifacts keeps its own infrastructure and does not go through AgentUse Cloud's relay.
+
 ### Pins (`src/pins.ts`)
 
 A pin gives an artifact that keeps being resubmitted, like a dashboard, a fixed place above the feed. It belongs to the artifact (project + slug), so it survives new revisions, and it lives in its own log because a feed entry is an immutable snapshot. Pins are set from the viewer only: what counts as a dashboard is the reader's call, and a submit flag would let any agent claim the top of the feed.
@@ -134,6 +144,7 @@ Routes:
 - `GET /api/feed?project&tag&q&limit&cursor` -> a `FeedPage`: entries, pinned, `nextCursor`, `total`, and the project/tag facets. ETag is `sha(feedStamp + pinsStamp + query)`, so the viewer's 5s poll is a conditional request that normally 304s.
 - `POST /api/entry/:id/comments` `{ body }` and `POST /api/comments/:id/resolve`, both gated like sharing.
 - `POST /api/entry/:id/pin` `{ pinned }`, gated like sharing.
+- `GET /api/handbacks?all=1` -> `{ handbacks }`, newest first, superseded ones only with `all`. `origin` is stripped. `POST /api/handbacks/:id/replies` `{ askId, optionId?, text? }`, gated like sharing, because a reply wakes an agent.
 - `DELETE /api/entry/:id`, gated like sharing. Deletes the whole artifact, whichever revision the id names.
 - `GET /api/entry/:id` -> `{ entry, revisions, comments, pinned }` for the detail page. Same ETag scheme as the feed (`feedStamp` + `commentsStamp` + `pinsStamp` + id): the detail view polls this every 5s so a new revision shows up while you're on the page, and it 304s while nothing changes. The viewer auto-follows the newest revision only when the latest one is on screen; an explicitly opened older revision stays put.
 - `GET /api/store/:entryId/:path...` -> one file out of the stored bundle. An empty path serves the entry file. HTML is sanitized on every read and served `no-cache`, so sanitizer and injected-script changes reach old artifacts; other types get a type-appropriate CSP and `cache-control: immutable`, which is safe **only** because an entry id names one immutable revision.

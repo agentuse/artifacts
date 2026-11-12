@@ -15,6 +15,10 @@ export function feedPath(): string {
 export function commentsPath(): string {
   return path.join(rootDir(), "comments.jsonl");
 }
+/** Append-only handback log: what agents need from the user, and the user's replies. */
+export function handbacksPath(): string {
+  return path.join(rootDir(), "handbacks.jsonl");
+}
 /** Append-only pin log. A pin outlives any one revision, so it isn't feed state. */
 export function pinsPath(): string {
   return path.join(rootDir(), "pins.jsonl");

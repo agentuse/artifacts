@@ -1,0 +1,417 @@
+import fs from "node:fs";
+import { randomBytes } from "node:crypto";
+import { CliError } from "./errors.js";
+import { appendJsonLine } from "./feed.js";
+import { captureOrigin, type AgentOrigin } from "./notify.js";
+import { handbacksPath } from "./paths.js";
+import { resolveProject } from "./project.js";
+import { submitArtifact } from "./store.js";
+
+/**
+ * A handback is what an agent leaves when it hands the thread back: a fixed
+ * header (status, title, summary, what it needs from you) that fits a phone
+ * notification, plus an optional visual report submitted as an ordinary
+ * artifact. The header has hard limits because a notification cuts off
+ * whatever doesn't fit, and a cut-off ask is the problem this exists to fix.
+ *
+ * The log is append-only like the feed and comments: a reply, its delivery and
+ * a superseded handback are later lines, folded on read.
+ */
+export const HANDBACK_STATUSES = ["decide", "test", "access", "failed", "fyi", "done"] as const;
+export type HandbackStatus = (typeof HANDBACK_STATUSES)[number];
+/** Statuses that are waiting on the user and so must say what they need. */
+const NEEDS_YOU: ReadonlySet<HandbackStatus> = new Set(["decide", "test", "access"]);
+
+export interface HandbackOption {
+  id: string;
+  label: string;
+  detail?: string;
+  /** The agent's pick. At most one per ask. */
+  recommended?: boolean;
+}
+
+export type HandbackAsk =
+  | { kind: "choice"; id: string; question: string; options: HandbackOption[] }
+  | { kind: "steps"; id: string; question: string; steps: string[]; options: HandbackOption[] }
+  | { kind: "access"; id: string; question: string; need: string; options: HandbackOption[] }
+  | { kind: "text"; id: string; question: string };
+
+export interface HandbackLink {
+  label: string;
+  url: string;
+}
+
+export interface HandbackInput {
+  status: HandbackStatus;
+  title: string;
+  summary: string;
+  did: string[];
+  asks: HandbackAsk[];
+  links: HandbackLink[];
+  /** Who wrote it, as the agent says: claude-code, codex, pi… */
+  agent?: string;
+}
+
+export interface HandbackReply {
+  id: string;
+  handbackId: string;
+  askId: string;
+  optionId?: string;
+  text?: string;
+  createdAt: string;
+  /** The agent's pane accepted a pointer to this reply. */
+  deliveredAt?: string;
+  /** The agent fetched it. */
+  readAt?: string;
+}
+
+export interface Handback extends HandbackInput {
+  id: string;
+  projectId: string;
+  projectName: string;
+  createdAt: string;
+  /** The submitted visual report, when there is one. */
+  visual?: { entryId: string; slug: string };
+  origin?: AgentOrigin;
+  supersededAt?: string;
+  replies: HandbackReply[];
+  state: "open" | "answered" | "superseded";
+}
+
+type StoredHandback = Omit<Handback, "replies" | "state" | "supersededAt">;
+
+type HandbackLine =
+  | ({ type: "handback" } & StoredHandback)
+  | ({ type: "reply" } & Omit<HandbackReply, "deliveredAt" | "readAt">)
+  | { type: "superseded"; id: string; at: string }
+  | { type: "delivered" | "read"; id: string; at: string };
+
+const LIMITS = {
+  title: 60,
+  summary: 140,
+  did: 5,
+  didLine: 100,
+  asks: 3,
+  question: 200,
+  options: 4,
+  label: 24,
+  detail: 80,
+  steps: 8,
+  step: 120,
+  need: 200,
+  links: 5,
+  linkLabel: 40,
+  reply: 2000,
+  agent: 32,
+} as const;
+const SAFE_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+const DEFAULT_STEP_OPTIONS: HandbackOption[] = [
+  { id: "passed", label: "Passed" },
+  { id: "failed", label: "Failed" },
+];
+const DEFAULT_ACCESS_OPTIONS: HandbackOption[] = [{ id: "done", label: "It's set up" }];
+
+/** Everything here can end up in an agent's terminal or on a lock screen. */
+function stripControls(text: string): string {
+  return text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+}
+
+function bad(message: string): never {
+  throw new CliError("INVALID_INPUT", `handback: ${message}`);
+}
+
+function text(value: unknown, field: string, max: number, opts: { optional?: boolean; multiline?: boolean } = {}): string | undefined {
+  if (value === undefined || value === null || value === "") {
+    if (opts.optional) return undefined;
+    bad(`${field} is required`);
+  }
+  if (typeof value !== "string") bad(`${field} must be a string`);
+  let clean = stripControls(value).trim();
+  if (!opts.multiline) clean = clean.replace(/\s*\n\s*/g, " ");
+  if (!clean) {
+    if (opts.optional) return undefined;
+    bad(`${field} is required`);
+  }
+  if ([...clean].length > max) bad(`${field} is ${[...clean].length} characters; the limit is ${max}. Shorten it, it has to fit a phone notification.`);
+  return clean;
+}
+
+function list(value: unknown, field: string, max: number): unknown[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) bad(`${field} must be a list`);
+  if (value.length > max) bad(`${field} has ${value.length} items; the limit is ${max}`);
+  return value;
+}
+
+function record(value: unknown, field: string): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) bad(`${field} must be an object`);
+  return value as Record<string, unknown>;
+}
+
+function parseOptions(raw: unknown, field: string, fallback?: HandbackOption[]): HandbackOption[] {
+  if (raw === undefined && fallback) return fallback;
+  const items = list(raw, field, LIMITS.options);
+  if (items.length < (fallback ? 1 : 2)) bad(`${field} needs ${fallback ? "at least 1 option" : "2 to 4 options"}`);
+  const seen = new Set<string>();
+  const options = items.map((item, i) => {
+    const o = record(item, `${field}[${i}]`);
+    const id = o.id === undefined ? `o${i + 1}` : String(o.id);
+    if (!SAFE_ID.test(id)) bad(`${field}[${i}].id must be lowercase letters, digits, - or _`);
+    if (seen.has(id)) bad(`${field} repeats the id "${id}"`);
+    seen.add(id);
+    const detail = text(o.detail, `${field}[${i}].detail`, LIMITS.detail, { optional: true });
+    return {
+      id,
+      label: text(o.label, `${field}[${i}].label`, LIMITS.label)!,
+      ...(detail ? { detail } : {}),
+      ...(o.recommended === true ? { recommended: true } : {}),
+    };
+  });
+  if (options.filter((o) => o.recommended).length > 1) bad(`${field} marks more than one option as recommended`);
+  return options;
+}
+
+function parseAsk(raw: unknown, i: number): HandbackAsk {
+  const field = `asks[${i}]`;
+  const a = record(raw, field);
+  const id = a.id === undefined ? `q${i + 1}` : String(a.id);
+  if (!SAFE_ID.test(id)) bad(`${field}.id must be lowercase letters, digits, - or _`);
+  const question = text(a.question, `${field}.question`, LIMITS.question)!;
+  switch (a.kind) {
+    case "choice":
+      return { kind: "choice", id, question, options: parseOptions(a.options, `${field}.options`) };
+    case "steps": {
+      const steps = list(a.steps, `${field}.steps`, LIMITS.steps).map((s, j) => text(s, `${field}.steps[${j}]`, LIMITS.step)!);
+      if (!steps.length) bad(`${field}.steps needs at least one step`);
+      return { kind: "steps", id, question, steps, options: parseOptions(a.options, `${field}.options`, DEFAULT_STEP_OPTIONS) };
+    }
+    case "access":
+      return {
+        kind: "access",
+        id,
+        question,
+        need: text(a.need, `${field}.need`, LIMITS.need)!,
+        options: parseOptions(a.options, `${field}.options`, DEFAULT_ACCESS_OPTIONS),
+      };
+    case "text":
+      return { kind: "text", id, question };
+    default:
+      bad(`${field}.kind must be one of choice, steps, access, text`);
+  }
+}
+
+/** Check what an agent sent. Errors say exactly what to fix, since the agent reads them. */
+export function parseHandbackInput(raw: unknown): HandbackInput {
+  const h = record(raw, "the handback");
+  if (!HANDBACK_STATUSES.includes(h.status as HandbackStatus)) {
+    bad(`status must be one of ${HANDBACK_STATUSES.join(", ")}`);
+  }
+  const status = h.status as HandbackStatus;
+  const asks = list(h.asks, "asks", LIMITS.asks).map(parseAsk);
+  const ids = new Set<string>();
+  for (const ask of asks) {
+    if (ids.has(ask.id)) bad(`asks repeats the id "${ask.id}"`);
+    ids.add(ask.id);
+  }
+  if (NEEDS_YOU.has(status) && !asks.length) bad(`a "${status}" handback must include at least one ask saying what you need`);
+  const links = list(h.links, "links", LIMITS.links).map((item, i) => {
+    const l = record(item, `links[${i}]`);
+    const url = text(l.url, `links[${i}].url`, 2000)!;
+    if (!/^https?:\/\//i.test(url)) bad(`links[${i}].url must start with http:// or https://`);
+    return { label: text(l.label, `links[${i}].label`, LIMITS.linkLabel)!, url };
+  });
+  const agent = text(h.agent, "agent", LIMITS.agent, { optional: true });
+  return {
+    status,
+    title: text(h.title, "title", LIMITS.title)!,
+    summary: text(h.summary, "summary", LIMITS.summary)!,
+    did: list(h.did, "did", LIMITS.did).map((d, i) => text(d, `did[${i}]`, LIMITS.didLine)!),
+    asks,
+    links,
+    ...(agent ? { agent } : {}),
+  };
+}
+
+export function handbacksStamp(): string {
+  const file = handbacksPath();
+  try {
+    const stat = fs.statSync(file);
+    return `${file}:${stat.mtimeMs}:${stat.size}`;
+  } catch {
+    return `${file}:empty`;
+  }
+}
+
+function parseLine(raw: string): HandbackLine | undefined {
+  if (!raw.trim()) return undefined;
+  try {
+    const line = JSON.parse(raw) as HandbackLine;
+    switch (line.type) {
+      case "handback":
+        return typeof line.id === "string" && typeof line.title === "string" && Array.isArray(line.asks) ? line : undefined;
+      case "reply":
+        return typeof line.id === "string" && typeof line.handbackId === "string" && typeof line.askId === "string" ? line : undefined;
+      case "superseded":
+      case "delivered":
+      case "read":
+        return typeof line.id === "string" && typeof line.at === "string" ? line : undefined;
+    }
+  } catch {
+    /* A hand-edited log should degrade, not brick the viewer. */
+  }
+  return undefined;
+}
+
+function readLines(): HandbackLine[] {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(handbacksPath(), "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw new CliError("IO_ERROR", `cannot read handbacks: ${(e as Error).message}`);
+  }
+  return raw.split("\n").map(parseLine).filter((line): line is HandbackLine => !!line);
+}
+
+function stateOf(h: Omit<Handback, "state">): Handback["state"] {
+  if (h.supersededAt) return "superseded";
+  if (h.asks.length && h.asks.every((ask) => h.replies.some((r) => r.askId === ask.id))) return "answered";
+  return "open";
+}
+
+/** Every handback with its replies and state, newest first. */
+export function readHandbacks(): Handback[] {
+  const byId = new Map<string, Omit<Handback, "state">>();
+  const replies = new Map<string, HandbackReply>();
+  for (const line of readLines()) {
+    if (line.type === "handback") {
+      const { type: _type, ...stored } = line;
+      byId.set(line.id, { ...stored, replies: [] });
+    } else if (line.type === "reply") {
+      const handback = byId.get(line.handbackId);
+      if (!handback) continue;
+      const { type: _type, ...reply } = line;
+      handback.replies.push(reply);
+      replies.set(reply.id, reply);
+    } else if (line.type === "superseded") {
+      const handback = byId.get(line.id);
+      if (handback) handback.supersededAt = line.at;
+    } else {
+      const reply = replies.get(line.id);
+      if (reply) reply[line.type === "delivered" ? "deliveredAt" : "readAt"] = line.at;
+    }
+  }
+  return [...byId.values()].map((h) => ({ ...h, state: stateOf(h) })).reverse();
+}
+
+export function findHandback(id: string): Handback | undefined {
+  return readHandbacks().find((h) => h.id === id);
+}
+
+function append(line: HandbackLine): void {
+  appendJsonLine(handbacksPath(), line, "That handback is too large. Shorten the asks or move detail into the visual report.");
+}
+
+export interface PostHandbackOptions {
+  /** A file or directory to submit as the visual report. */
+  visual?: string;
+  /** Directory that names the project; defaults to the process cwd. */
+  cwd?: string;
+}
+
+/**
+ * Record a handback. A newer handback from the same agent session replaces the
+ * open one: the agent has moved on, so the old question is no longer the one
+ * to answer.
+ */
+export async function postHandback(rawInput: unknown, opts: PostHandbackOptions = {}): Promise<Handback> {
+  const input = parseHandbackInput(rawInput);
+  const cwd = opts.cwd ?? process.cwd();
+  const project = resolveProject(cwd);
+  // Filed under the handback's project, not wherever the agent wrote the file (often a scratch dir).
+  const visual = opts.visual
+    ? (await submitArtifact({ target: opts.visual, title: input.title, tags: ["handback"], cwd })).entry
+    : undefined;
+  const origin = captureOrigin();
+  const stored: StoredHandback = {
+    id: `hb_${randomBytes(8).toString("hex")}`,
+    projectId: project.projectId,
+    projectName: project.name,
+    createdAt: new Date().toISOString(),
+    ...input,
+    ...(visual ? { visual: { entryId: visual.id, slug: visual.slug } } : {}),
+    ...(origin ? { origin } : {}),
+  };
+  if (origin) {
+    const at = stored.createdAt;
+    for (const old of readHandbacks()) {
+      if (old.state !== "superseded" && old.origin?.sessionId === origin.sessionId) append({ type: "superseded", id: old.id, at });
+    }
+  }
+  append({ type: "handback", ...stored });
+  return { ...stored, replies: [], state: "open" };
+}
+
+/** The user's answer to one ask. Options are checked against what the agent offered. */
+export function addHandbackReply(handbackId: string, raw: { askId?: unknown; optionId?: unknown; text?: unknown }): HandbackReply {
+  const handback = findHandback(handbackId);
+  if (!handback) throw new CliError("INVALID_INPUT", "That handback doesn't exist.");
+  if (handback.state === "superseded") {
+    throw new CliError("INVALID_INPUT", "The agent has posted a newer handback since this one. Answer that one instead.");
+  }
+  const ask = handback.asks.find((a) => a.id === raw.askId);
+  if (!ask) throw new CliError("INVALID_INPUT", "That question isn't part of this handback.");
+  const optionId = typeof raw.optionId === "string" && raw.optionId ? raw.optionId : undefined;
+  if (optionId && (ask.kind === "text" || !ask.options.some((o) => o.id === optionId))) {
+    throw new CliError("INVALID_INPUT", "That option isn't one the agent offered.");
+  }
+  const replyText = typeof raw.text === "string" ? stripControls(raw.text).trim() : "";
+  if ([...replyText].length > LIMITS.reply) throw new CliError("INVALID_INPUT", `That reply is too long. The limit is ${LIMITS.reply} characters.`);
+  if (!optionId && !replyText) throw new CliError("INVALID_INPUT", "Pick an option or write a reply first.");
+  const reply: HandbackReply = {
+    id: `rp_${randomBytes(8).toString("hex")}`,
+    handbackId,
+    askId: ask.id,
+    ...(optionId ? { optionId } : {}),
+    ...(replyText ? { text: replyText } : {}),
+    createdAt: new Date().toISOString(),
+  };
+  append({ type: "reply", ...reply });
+  return reply;
+}
+
+export function markRepliesDelivered(ids: string[]): void {
+  const at = new Date().toISOString();
+  for (const id of ids) append({ type: "delivered", id, at });
+}
+
+/** What an agent reads back: each unread reply with the question and option it answers. */
+export interface ReadReply extends HandbackReply {
+  question: string;
+  option?: string;
+}
+
+/**
+ * Unread replies on one handback, or on every handback from this agent session
+ * (or, with no session, this project). Reading marks them read.
+ */
+export function takeReplies(scope: { handbackId?: string; sessionId?: string; projectId?: string }): ReadReply[] {
+  const handbacks = readHandbacks().filter((h) =>
+    scope.handbackId ? h.id === scope.handbackId
+      : scope.sessionId ? h.origin?.sessionId === scope.sessionId
+      : h.projectId === scope.projectId,
+  );
+  if (scope.handbackId && !handbacks.length) throw new CliError("INVALID_INPUT", "That handback doesn't exist.");
+  const at = new Date().toISOString();
+  const out: ReadReply[] = [];
+  for (const h of handbacks.slice().reverse()) {
+    for (const reply of h.replies) {
+      if (reply.readAt) continue;
+      const ask = h.asks.find((a) => a.id === reply.askId);
+      const option = ask && ask.kind !== "text" ? ask.options.find((o) => o.id === reply.optionId)?.label : undefined;
+      append({ type: "read", id: reply.id, at });
+      out.push({ ...reply, readAt: at, question: ask?.question ?? "", ...(option ? { option } : {}) });
+    }
+  }
+  return out;
+}

@@ -3,7 +3,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addComment, readComments, resolveComments } from "../src/comments.js";
 import { appendFeedEntry, type FeedEntry } from "../src/feed.js";
-import { captureOrigin, deliverPendingComments, notificationText, type AgentOrigin } from "../src/notify.js";
+import { addHandbackReply, postHandback, readHandbacks } from "../src/handbacks.js";
+import { captureOrigin, deliverPendingComments, deliverPendingReplies, notificationText, type AgentOrigin } from "../src/notify.js";
 import { rmStorageRoot, tempProjectDir, tempStorageRoot } from "./helpers.js";
 
 /**
@@ -158,5 +159,59 @@ describe("comment delivery", () => {
     process.env.AGENTUSE_ARTIFACTS_HOME = "/tmp/it's a store";
     expect(notificationText("proj_a", "report")).toContain(`AGENTUSE_ARTIFACTS_HOME='/tmp/it'\\''s a store'`);
     process.env.AGENTUSE_ARTIFACTS_HOME = root;
+  });
+});
+
+describe("handback reply delivery", () => {
+  let root: string;
+  let dir: string;
+  const handback = {
+    status: "decide", title: "Pick one", summary: "Two ways to go",
+    asks: [{ kind: "choice", id: "q", question: "Which?", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }],
+  };
+  beforeEach(() => {
+    root = tempStorageRoot();
+    dir = tempProjectDir();
+  });
+  afterEach(() => {
+    delete process.env.HERDR_ENV;
+    delete process.env.HERDR_PANE_ID;
+    delete process.env.HERDR_BIN_PATH;
+    rmStorageRoot(root);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function postFromPane(session: string) {
+    fakeHerdr(dir, agentJson(session));
+    process.env.HERDR_ENV = "1";
+    process.env.HERDR_PANE_ID = "w1:p2";
+    return postHandback(handback, { cwd: dir });
+  }
+
+  it("replaces the same agent session's open handback with its newer one", async () => {
+    const first = await postFromPane("sess-1");
+    const second = await postFromPane("sess-1");
+    const states = Object.fromEntries(readHandbacks().map((h) => [h.id, h.state]));
+    expect(states).toEqual({ [first.id]: "superseded", [second.id]: "open" });
+  });
+
+  it("points the agent at the reply once, never typing the reply itself", async () => {
+    const posted = await postFromPane("sess-1");
+    const log = fakeHerdr(dir, agentJson("sess-1"));
+    addHandbackReply(posted.id, { askId: "q", optionId: "a", text: "SECRET-REPLY" });
+    expect(await deliverPendingReplies()).toBe(1);
+    expect(await deliverPendingReplies()).toBe(0);
+    const sent = prompts(log);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(`replies ${posted.id}`);
+    expect(sent[0]).not.toContain("SECRET-REPLY");
+  });
+
+  it("sends nothing when another agent session now holds the pane", async () => {
+    const posted = await postFromPane("sess-1");
+    const log = fakeHerdr(dir, agentJson("sess-2"));
+    addHandbackReply(posted.id, { askId: "q", optionId: "b" });
+    expect(await deliverPendingReplies()).toBe(0);
+    expect(prompts(log)).toHaveLength(0);
   });
 });
