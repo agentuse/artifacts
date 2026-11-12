@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { Command } from "commander";
 import { postHandback, takeReplies } from "./handbacks.js";
+import { runMcpServer } from "./mcp.js";
 import { captureOrigin } from "./notify.js";
 import { commentsFor, openCommentsFor, resolveComments, type Comment } from "./comments.js";
 import { CliError, ErrorEnvelope, envelope, exitCodeFor } from "./errors.js";
@@ -230,6 +231,20 @@ export async function runCli(argv: string[]): Promise<void> {
           if (url) human(`  ${url}`);
           if (handback.asks.length) human(`  When the user answers you'll be told; read it with: artifacts replies ${handback.id}`);
         });
+      } catch (e) {
+        fail(global.json, e);
+      }
+    });
+
+  program
+    .command("mcp")
+    .description("Run the handback tools as a stdio MCP server, for Claude Code, Codex and pi")
+    .action(async () => {
+      const global = program.opts<GlobalOpts>();
+      try {
+        // src/ and dist/ both sit one level under the package root.
+        const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+        await runMcpServer(pkg.version);
       } catch (e) {
         fail(global.json, e);
       }
