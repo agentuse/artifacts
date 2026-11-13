@@ -201,6 +201,14 @@ describe("handback reply delivery", () => {
     }
   });
 
+  it("keeps an answered handback when the same session posts a newer one", async () => {
+    const first = await postFromPane("sess-1");
+    addHandbackReply(first.id, { askId: "q", optionId: "a" });
+    const second = await postFromPane("sess-1");
+    const states = Object.fromEntries(readHandbacks().map((h) => [h.id, h.state]));
+    expect(states).toEqual({ [first.id]: "answered", [second.id]: "open" });
+  });
+
   it("replaces the same agent session's open handback with its newer one", async () => {
     const first = await postFromPane("sess-1");
     const second = await postFromPane("sess-1");

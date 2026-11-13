@@ -344,8 +344,10 @@ export async function postHandback(rawInput: unknown, opts: PostHandbackOptions 
   };
   if (origin) {
     const at = stored.createdAt;
+    // Only a card still waiting is replaced. An answered one is the record of
+    // what the user decided, and hiding it lost that history.
     for (const old of readHandbacks()) {
-      if (old.state !== "superseded" && old.origin?.sessionId === origin.sessionId) append({ type: "superseded", id: old.id, at });
+      if (old.state === "open" && old.origin?.sessionId === origin.sessionId) append({ type: "superseded", id: old.id, at });
     }
   }
   append({ type: "handback", ...stored });
