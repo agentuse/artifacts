@@ -16,7 +16,7 @@ function relativeTime(iso: string, now: number): string {
 }
 
 /** A feed is mostly "when", so the label re-ticks on its own every minute. */
-export function RelativeTime(props: { iso: string }) {
+export function RelativeTime(props: { iso: string; className?: string; short?: boolean }) {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -25,8 +25,9 @@ export function RelativeTime(props: { iso: string }) {
   }, []);
 
   return (
-    <time className="ago" dateTime={props.iso} title={new Date(props.iso).toLocaleString()}>
-      {relativeTime(props.iso, now)}
+    <time className={props.className ?? "ago"} dateTime={props.iso} title={new Date(props.iso).toLocaleString()}>
+      {/* Short form for dense rows: "3m", "now". */}
+      {props.short ? relativeTime(props.iso, now).replace(/ ago$/, "").replace("just now", "now") : relativeTime(props.iso, now)}
     </time>
   );
 }

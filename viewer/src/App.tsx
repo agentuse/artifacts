@@ -30,7 +30,10 @@ function parseRoute(href: string): Route {
   return {
     detail,
     inbox: (!detail && parts[0] === "inbox") || (!!detail && url.searchParams.get("from") === "inbox"),
-    handbackId: !detail && parts[0] === "inbox" && parts[1] ? safeDecode(parts[1]) : undefined,
+    // A report opened from a handback keeps its id, so Back reopens that handback.
+    handbackId: !detail && parts[0] === "inbox" && parts[1]
+      ? safeDecode(parts[1])
+      : detail && url.searchParams.get("from") === "inbox" ? url.searchParams.get("hb") ?? undefined : undefined,
     filter: {
       projectId: url.searchParams.get("project") ?? undefined,
       tag: url.searchParams.get("tag") ?? undefined,
@@ -52,6 +55,7 @@ function routePath(route: Route): string {
   const base = route.detail ? targetPath(route.detail) : "/";
   const params = new URLSearchParams();
   if (route.inbox) params.set("from", "inbox");
+  if (route.inbox && route.handbackId) params.set("hb", route.handbackId);
   if (route.filter.projectId) params.set("project", route.filter.projectId);
   if (route.filter.tag) params.set("tag", route.filter.tag);
   if (route.filter.q) params.set("q", route.filter.q);
@@ -189,7 +193,7 @@ export function App() {
       <div className="app">
         <Detail
           target={route.detail}
-          onBack={() => navigate(route.inbox ? { filter: route.filter, inbox: true } : { filter: route.filter })}
+          onBack={() => navigate(route.inbox ? { filter: route.filter, inbox: true, handbackId: route.handbackId } : { filter: route.filter })}
           onOpenTarget={(detail) => navigate({ detail, filter: route.filter }, true)}
           onFilter={(filter) => navigate({ filter })}
           onPinnedChange={() => refreshFeedRef.current()}
@@ -210,10 +214,12 @@ export function App() {
           focusId={route.handbackId}
           error={handbackError}
           onBack={() => navigate({ filter: route.filter })}
+          onSelect={(id, replace) => navigate({ filter: route.filter, inbox: true, handbackId: id }, replace)}
           onOpenReport={(h) => h.visual && navigate({
             detail: { kind: "latest", projectId: h.projectId, slug: h.visual.slug },
             filter: route.filter,
             inbox: true,
+            handbackId: h.id,
           })}
           onReplied={() => refreshHandbacksRef.current()}
         />

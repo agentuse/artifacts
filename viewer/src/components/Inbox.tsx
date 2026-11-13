@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronRight, FileText, Send } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileText, Send } from "lucide-react";
 import { postHandbackReply } from "../api";
 import { ArtifactPreview } from "./Render";
 import { CardHtml } from "./CardHtml";
@@ -15,179 +15,378 @@ const STATUS_LABEL: Record<HandbackStatus, string> = {
   fyi: "FYI",
   done: "Done",
 };
+/** Done is long and rarely reread: the rest sits behind "Show more". */
+const DONE_SHOWN = 5;
+/** Where the list and the open handback sit side by side. Matches the CSS. */
+const WIDE = "(min-width: 800px)";
 
 /** Open and waiting on the user: what the Inbox button counts. */
 export function needsYou(handback: Handback): boolean {
   return handback.state === "open" && NEEDS_YOU.has(handback.status);
 }
 
-export function Inbox(props: {
-  handbacks: Handback[] | null;
-  /** The card a link pointed at: scrolled into view once it has loaded. */
-  focusId?: string;
-  error: string | null;
-  onBack: () => void;
-  onOpenReport: (handback: Handback) => void;
-  onReplied: () => void;
-}) {
-  // Replaced cards stay hidden unless a link points at one.
-  const handbacks = (props.handbacks ?? []).filter((h) => h.state !== "superseded" || h.id === props.focusId);
-  const waiting = handbacks.filter(needsYou);
-  const rest = handbacks.filter((h) => !needsYou(h));
-  const focusFound = !!props.focusId && handbacks.some((h) => h.id === props.focusId);
-  const scrolled = useRef(false);
-  useEffect(() => {
-    // Once only: the 5s poll re-renders, and scrolling back would fight the reader.
-    if (!focusFound || scrolled.current) return;
-    scrolled.current = true;
-    document.getElementById(`hb-${props.focusId}`)?.scrollIntoView({ block: "start" });
-  }, [focusFound, props.focusId]);
-  // Only cards that need you, or the one a link pointed at, mount their report:
-  // an HTML report is an iframe, and the Earlier list can grow long.
-  const card = (h: Handback) => (
-    <HandbackCard
-      key={h.id}
-      handback={h}
-      focused={h.id === props.focusId}
-      preview={needsYou(h) || h.id === props.focusId}
-      onOpenReport={props.onOpenReport}
-      onReplied={props.onReplied}
-    />
-  );
-
-  return (
-    <div className="feed inbox">
-      <header className="feed-head">
-        <div className="feed-head-row">
-          <button type="button" className="icon-btn" onClick={props.onBack} aria-label="Back to artifacts">
-            <ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-          <div className="feed-title">
-            <h1>Inbox</h1>
-            {props.handbacks && (
-              <span className="mono secondary">{waiting.length ? `${waiting.length} need you` : "nothing waiting"}</span>
-            )}
-          </div>
-        </div>
-      </header>
-
-      <main className="inbox-main">
-        {props.error && <div className="feed-message error">{props.error}</div>}
-        {props.focusId && props.handbacks && !focusFound && (
-          <div className="feed-message">That handback isn't here any more.</div>
-        )}
-        {!props.error && props.handbacks && handbacks.length === 0 && (
-          <div className="feed-message">
-            <p>No handbacks yet. Agents post one when they finish or need you.</p>
-            <p className="mono">artifacts handback hb.json --visual report.html</p>
-          </div>
-        )}
-        {waiting.length > 0 && (
-          <section aria-label="Needs you">
-            <h2 className="side-heading">Needs you</h2>
-            <div className="cards">
-              {waiting.map(card)}
-            </div>
-          </section>
-        )}
-        {rest.length > 0 && (
-          <section aria-label="Earlier">
-            <h2 className="side-heading">Earlier</h2>
-            <div className="cards">
-              {rest.map(card)}
-            </div>
-          </section>
-        )}
-      </main>
-    </div>
-  );
+/** Agents report themselves as "claude-code", "Claude Code", "codex"…: show one name each. */
+function agentName(agent: string | undefined): string | undefined {
+  if (!agent) return undefined;
+  // Some add a label after the name ("claude-code routine-short"): keep it.
+  const match = /^(claude[-_ ]code|claude|codex)\b(.*)$/i.exec(agent.trim());
+  if (!match) return agent;
+  const name = match[1]!.toLowerCase().startsWith("codex") ? "Codex" : "Claude Code";
+  return name + (match[2] ?? "");
 }
 
-function StatusPill(props: { status: HandbackStatus }) {
-  const tone = NEEDS_YOU.has(props.status) ? "wait" : props.status === "failed" ? "fail" : "quiet";
-  return (
-    <span className={`hb-pill hb-${tone}`}>
-      {tone === "wait" && <svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8"><path d="M4 0 8 4 4 8 0 4z" fill="currentColor" /></svg>}
-      {tone === "quiet" && <Check size={12} strokeWidth={2.25} aria-hidden="true" />}
-      {tone === "fail" && <span aria-hidden="true">×</span>}
-      {STATUS_LABEL[props.status]}
-    </span>
-  );
-}
-
-function HandbackCard(props: {
-  handback: Handback;
-  focused: boolean;
-  preview: boolean;
-  onOpenReport: (h: Handback) => void;
-  onReplied: () => void;
-}) {
-  const h = props.handback;
-  const report = h.visualEntry;
-  // Earlier cards load their visual on request: they can pile up.
-  const [showHtml, setShowHtml] = useState(false);
-  return (
-    <article
-      id={`hb-${h.id}`}
-      className={"card hb-card" + (h.state === "superseded" ? " hb-old" : "") + (props.focused ? " hb-focused" : "")}
-    >
-      <div className="hb-top">
-        <StatusPill status={h.status} />
-        <span className="mono secondary hb-meta">
-          {h.projectName}{h.agent ? ` · ${h.agent}` : ""} · <RelativeTime iso={h.createdAt} />
-        </span>
-      </div>
-      <h3 className="hb-title">{h.title}</h3>
-      <p className="hb-summary">{h.summary}</p>
-      {h.asks.map((ask) => (
-        <Ask key={ask.id} handback={h} ask={ask} reply={h.replies.filter((r) => r.askId === ask.id).at(-1)} onReplied={props.onReplied} />
-      ))}
-      {h.hasHtml && (props.preview || showHtml) && <CardHtml handbackId={h.id} />}
-      {h.hasHtml && !props.preview && !showHtml && (
-        <button type="button" className="btn hb-html-show" onClick={() => setShowHtml(true)}>Show visual</button>
-      )}
-      {report && props.preview && (
-        <button type="button" className="hb-visual" onClick={() => props.onOpenReport(h)} aria-label={`Open report: ${report.title}`}>
-          <span className={"hb-visual-body " + report.type}>
-            <ArtifactPreview entry={report} width={720} />
-          </span>
-          <span className="hb-visual-foot">
-            <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
-            <span>Open report</span>
-            <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
-          </span>
-        </button>
-      )}
-      {h.did.length > 0 && (
-        <details className="hb-did-wrap">
-          <summary>What it did · {h.did.length}</summary>
-          <ul className="hb-did">
-            {h.did.map((line, i) => <li key={i}><span aria-hidden="true">✓</span>{line}</li>)}
-          </ul>
-        </details>
-      )}
-      {h.state === "superseded" && <p className="mono secondary hb-note">Replaced by a newer handback from this agent.</p>}
-      {((report && !props.preview) || h.links.length > 0) && (
-        <div className="hb-links">
-          {report && !props.preview && (
-            <button type="button" className="btn" onClick={() => props.onOpenReport(h)}>
-              <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
-              Open report
-            </button>
-          )}
-          {h.links.map((link) => (
-            <a key={link.url} className="btn" href={link.url} target="_blank" rel="noreferrer noopener">{link.label}</a>
-          ))}
-        </div>
-      )}
-    </article>
-  );
+function origin(h: Handback): string {
+  return [h.projectName, agentName(h.agent)].filter(Boolean).join(" · ");
 }
 
 function replyState(reply: HandbackReply): string {
   if (reply.readAt) return "The agent read it";
   if (reply.deliveredAt) return "Sent to the agent";
   return "Waiting to reach the agent";
+}
+
+function useWide(): boolean {
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
+  useEffect(() => {
+    const query = window.matchMedia(WIDE);
+    const onChange = () => setWide(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+  return wide;
+}
+
+/** Keys for the open handback on a keyboard; ignored while typing. */
+function useInboxKeys(enabled: boolean, onMove: (step: number) => void, detail: React.RefObject<HTMLElement>) {
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      // A focused button or link already acts on Enter; typing needs its keys.
+      if (target?.closest("input, textarea, button, a, summary, [contenteditable]")) return;
+      const root = detail.current;
+      if (e.key === "j") onMove(1);
+      else if (e.key === "k") onMove(-1);
+      else if (/^[1-4]$/.test(e.key) && root) {
+        // The first question still waiting for an answer.
+        const options = root.querySelectorAll<HTMLButtonElement>(".hb-ask.open .hb-option");
+        options[Number(e.key) - 1]?.click();
+      } else if (e.key === "Enter" && root) {
+        const send = root.querySelector<HTMLButtonElement>(".hb-ask.open .hb-send:not(:disabled)");
+        if (!send) return;
+        send.click();
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [enabled, onMove, detail]);
+}
+
+export function Inbox(props: {
+  handbacks: Handback[] | null;
+  /** `/inbox/:id`: the handback that is open. */
+  focusId?: string;
+  error: string | null;
+  onBack: () => void;
+  /** Open a handback, or go back to the list with `undefined`. `replace` keeps j/k out of history. */
+  onSelect: (id: string | undefined, replace?: boolean) => void;
+  onOpenReport: (handback: Handback) => void;
+  onReplied: () => void;
+}) {
+  const wide = useWide();
+  const all = props.handbacks ?? [];
+  // Replaced handbacks stay hidden unless a link points at one.
+  const visible = all.filter((h) => h.state !== "superseded");
+  const waiting = visible.filter(needsYou);
+  const answered = visible.filter((h) => h.state === "answered");
+  const done = visible.filter((h) => !needsYou(h) && h.state !== "answered");
+  const [showAllDone, setShowAllDone] = useState(false);
+  const doneShown = showAllDone ? done : done.slice(0, DONE_SHOWN);
+  const order = [...waiting, ...answered, ...doneShown];
+
+  const linked = props.focusId ? all.find((h) => h.id === props.focusId) : undefined;
+  // On a wide screen something is always open: the first thing that needs you.
+  const open = linked ?? (wide && !props.focusId ? order[0] : undefined);
+  const index = open ? order.findIndex((h) => h.id === open.id) : -1;
+  const move = (step: number) => {
+    const next = order[index + step] ?? (index === -1 ? order[0] : undefined);
+    if (next) props.onSelect(next.id, true);
+  };
+  const detailRef = useRef<HTMLElement>(null);
+  useInboxKeys(wide && !!open, move, detailRef);
+
+  // A new handback opened: start it at the top, and keep its row in view.
+  useEffect(() => {
+    if (!open) return;
+    detailRef.current?.scrollTo({ top: 0 });
+    if (!wide) window.scrollTo({ top: 0 });
+    else document.getElementById(`hb-row-${open.id}`)?.scrollIntoView({ block: "nearest" });
+  }, [open?.id, wide]);
+
+  const row = (h: Handback) => (
+    <InboxRow
+      key={h.id}
+      handback={h}
+      selected={h.id === open?.id}
+      onSelect={() => props.onSelect(h.id, wide)}
+    />
+  );
+  const loaded = props.handbacks !== null;
+  const missing = loaded && !!props.focusId && !linked;
+
+  return (
+    <div className={"ib" + (props.focusId ? " ib-has-open" : "")}>
+      <header className="ib-head">
+        <button type="button" className="icon-btn" onClick={props.onBack} aria-label="Back to artifacts">
+          <ArrowLeft size={20} strokeWidth={2} aria-hidden="true" />
+        </button>
+        <h1>Inbox</h1>
+        {loaded && (
+          waiting.length
+            ? <span className="ib-chip ib-chip-lg">{waiting.length} need you</span>
+            : <span className="ib-quiet">nothing waiting</span>
+        )}
+      </header>
+
+      <div className="ib-body">
+        <nav className="ib-list" aria-label="Handbacks">
+          {props.error && <p className="ib-message error">{props.error}</p>}
+          {!props.error && loaded && visible.length === 0 && (
+            <div className="ib-message">
+              <p>No handbacks yet. Agents post one when they finish or need you.</p>
+              <p className="mono">artifacts handback hb.json --html card.html</p>
+            </div>
+          )}
+          {waiting.length > 0 && (
+            <section aria-labelledby="ib-needs">
+              <h2 id="ib-needs" className="ib-sec">Needs you · {waiting.length}</h2>
+              <div className="ib-group">{waiting.map(row)}</div>
+            </section>
+          )}
+          {answered.length > 0 && (
+            <section aria-labelledby="ib-answered">
+              <h2 id="ib-answered" className="ib-sec">You answered · {answered.length}</h2>
+              <div className="ib-group">{answered.map(row)}</div>
+            </section>
+          )}
+          {done.length > 0 && (
+            <section aria-labelledby="ib-done">
+              <h2 id="ib-done" className="ib-sec">Done · {done.length}</h2>
+              <div className="ib-group">
+                {doneShown.map(row)}
+                {done.length > DONE_SHOWN && (
+                  <button type="button" className="ib-more" onClick={() => setShowAllDone(!showAllDone)}>
+                    {showAllDone ? "Show fewer" : `Show ${done.length - DONE_SHOWN} more`}
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+        </nav>
+
+        <main className="ib-detail" ref={detailRef}>
+          {missing && (
+            <div className="ib-message">
+              <p>That handback isn't here any more.</p>
+              <button type="button" className="btn" onClick={() => props.onSelect(undefined)}>Back to the Inbox</button>
+            </div>
+          )}
+          {open && (
+            <HandbackDetail
+              key={open.id}
+              handback={open}
+              position={index === -1 ? undefined : { index, total: order.length }}
+              onPrev={index > 0 ? () => move(-1) : undefined}
+              onNext={index < order.length - 1 ? () => move(1) : undefined}
+              onClose={() => props.onSelect(undefined)}
+              keys={wide}
+              onOpenReport={props.onOpenReport}
+              onReplied={props.onReplied}
+            />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function InboxRow(props: { handback: Handback; selected: boolean; onSelect: () => void }) {
+  const h = props.handback;
+  const waiting = needsYou(h);
+  const answered = h.state === "answered";
+  const href = `/inbox/${encodeURIComponent(h.id)}`;
+  const onClick = (e: React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    props.onSelect();
+  };
+  const className = "ib-row" + (props.selected ? " selected" : "");
+
+  if (!waiting && !answered) {
+    return (
+      <a id={`hb-row-${h.id}`} href={href} className={className + " ib-row-done"} onClick={onClick} aria-current={props.selected || undefined}>
+        {h.status === "failed" && <span className="ib-chip ib-chip-bad">Failed</span>}
+        <span className="ib-title">{h.title}</span>
+        <RelativeTime iso={h.createdAt} className="ib-age" short />
+      </a>
+    );
+  }
+
+  const unanswered = h.asks.filter((a) => !h.replies.some((r) => r.askId === a.id));
+  const lastReply = h.replies.at(-1);
+  const lastAsk = lastReply ? h.asks.find((a) => a.id === lastReply.askId) : undefined;
+  const chosen = lastReply?.optionId && lastAsk && lastAsk.kind !== "text"
+    ? lastAsk.options.find((o) => o.id === lastReply.optionId)?.label
+    : undefined;
+
+  return (
+    <a id={`hb-row-${h.id}`} href={href} className={className} onClick={onClick} aria-current={props.selected || undefined}>
+      <span className={"ib-mark" + (waiting ? "" : " ok")} aria-hidden="true">
+        {waiting
+          ? <svg width="10" height="10" viewBox="0 0 8 8"><path d="M4 0 8 4 4 8 0 4z" fill="currentColor" /></svg>
+          : <Check size={16} strokeWidth={2.5} />}
+      </span>
+      <span className="ib-row-body">
+        <span className="ib-line1">
+          <span className={"ib-title" + (answered ? " ib-title-quiet" : "")}>{h.title}</span>
+          <RelativeTime iso={h.createdAt} className="ib-age" short />
+        </span>
+        {waiting ? (
+          <span className="ib-ask">
+            <span className="ib-chip">{STATUS_LABEL[h.status]}</span>
+            <span className="ib-ask-text">
+              {unanswered[0]?.question ?? h.summary}
+              {unanswered.length > 1 ? ` +${unanswered.length - 1}` : ""}
+            </span>
+          </span>
+        ) : lastReply && (
+          <span className="ib-ask">
+            <span className="ib-ask-text">
+              You: {chosen ? <strong>{chosen}</strong> : null}
+              {chosen && lastReply.text ? " · " : null}
+              {lastReply.text ? `“${lastReply.text}”` : null}
+              {` · ${replyState(lastReply).toLowerCase()}`}
+            </span>
+          </span>
+        )}
+        {waiting && <span className="ib-meta">{origin(h)}</span>}
+      </span>
+    </a>
+  );
+}
+
+function Pager(props: { position?: { index: number; total: number }; onPrev?: () => void; onNext?: () => void; keys: boolean }) {
+  return (
+    <div className="ib-pager">
+      {props.position && <span className="ib-count">{props.position.index + 1} of {props.position.total}</span>}
+      <button type="button" className="ib-step" onClick={props.onPrev} disabled={!props.onPrev} aria-label={props.keys ? "Previous handback (k)" : "Previous handback"}>
+        <ChevronUp size={18} strokeWidth={2} aria-hidden="true" />
+      </button>
+      <button type="button" className="ib-step" onClick={props.onNext} disabled={!props.onNext} aria-label={props.keys ? "Next handback (j)" : "Next handback"}>
+        <ChevronDown size={18} strokeWidth={2} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function HandbackDetail(props: {
+  handback: Handback;
+  position?: { index: number; total: number };
+  onPrev?: () => void;
+  onNext?: () => void;
+  onClose: () => void;
+  keys: boolean;
+  onOpenReport: (h: Handback) => void;
+  onReplied: () => void;
+}) {
+  const h = props.handback;
+  const report = h.visualEntry;
+  const hasVisual = h.hasHtml || !!report;
+  const waiting = needsYou(h);
+  const statusClass = waiting ? "" : h.status === "failed" ? " ib-chip-bad" : " ib-chip-quiet";
+  const pager = <Pager position={props.position} onPrev={props.onPrev} onNext={props.onNext} keys={props.keys} />;
+
+  return (
+    <article className="ib-hb" aria-labelledby={`hb-title-${h.id}`}>
+      <div className="ib-hb-bar">
+        <button type="button" className="ib-back" onClick={props.onClose}>
+          <ChevronLeft size={20} strokeWidth={2} aria-hidden="true" />
+          Inbox
+        </button>
+        {pager}
+      </div>
+
+      <div className="ib-hb-head">
+        <div className="ib-hb-titles">
+          <div className="ib-hb-meta">
+            <span className={"ib-chip" + statusClass}>{STATUS_LABEL[h.status]}</span>
+            <span className="ib-meta">{origin(h)} · <RelativeTime iso={h.createdAt} /></span>
+          </div>
+          <h2 id={`hb-title-${h.id}`} className="ib-hb-title">{h.title}</h2>
+          <p className="ib-hb-summary">{h.summary}</p>
+        </div>
+        <div className="ib-hb-pager-wide">{pager}</div>
+      </div>
+
+      {h.state === "superseded" && <p className="ib-note">Replaced by a newer handback from this agent.</p>}
+
+      {(h.asks.length > 0 || hasVisual) && (
+        <div className={"ib-hb-grid" + (h.asks.length && hasVisual ? " two" : "")}>
+          {h.asks.length > 0 && (
+            <section className="ib-panel ib-asks" aria-label="Questions">
+              {h.asks.map((ask) => (
+                <Ask key={ask.id} handback={h} ask={ask} reply={h.replies.filter((r) => r.askId === ask.id).at(-1)} onReplied={props.onReplied} />
+              ))}
+            </section>
+          )}
+          {hasVisual && (
+            <section className="ib-panel ib-visual" aria-label="Agent's visual">
+              <span className="ib-label">Visual</span>
+              {h.hasHtml && <CardHtml handbackId={h.id} />}
+              {report && (
+                <button type="button" className="hb-visual" onClick={() => props.onOpenReport(h)} aria-label={`Open report: ${report.title}`}>
+                  <span className={"hb-visual-body " + report.type}>
+                    <ArtifactPreview entry={report} width={720} />
+                  </span>
+                  <span className="hb-visual-foot">
+                    <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Open report</span>
+                    <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
+                  </span>
+                </button>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+
+      {h.did.length > 0 && (
+        <details className="ib-panel ib-did">
+          <summary>What it did · {h.did.length}</summary>
+          <ul className="hb-did">
+            {h.did.map((line, i) => <li key={i}><Check size={14} strokeWidth={2.25} aria-hidden="true" />{line}</li>)}
+          </ul>
+        </details>
+      )}
+
+      {h.links.length > 0 && (
+        <div className="hb-links">
+          {h.links.map((link) => (
+            <a key={link.url} className="btn" href={link.url} target="_blank" rel="noreferrer noopener">{link.label}</a>
+          ))}
+        </div>
+      )}
+
+      {props.keys && (
+        <p className="ib-keys">
+          <kbd>j</kbd><kbd>k</kbd> next and previous
+          {waiting && <> · <kbd>1</kbd>–<kbd>4</kbd> pick an option · <kbd>Enter</kbd> send</>}
+        </p>
+      )}
+    </article>
+  );
 }
 
 function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackReply; onReplied: () => void }) {
@@ -220,7 +419,7 @@ function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackRepl
   };
 
   return (
-    <div className="hb-ask">
+    <div className={"hb-ask" + (answerable ? " open" : "")}>
       <p className="hb-question">{ask.question}</p>
       {ask.kind === "steps" && (
         <ol className="hb-steps">{ask.steps.map((step, i) => <li key={i}>{step}</li>)}</ol>
@@ -252,7 +451,7 @@ function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackRepl
             if (canSend) void send({ ...(selected ? { optionId: selected } : {}), ...(text.trim() ? { text } : {}) });
           }}
         >
-          <label className="sr-only"htmlFor={`reply-${handback.id}-${ask.id}`}>Reply to the agent</label>
+          <label className="sr-only" htmlFor={`reply-${handback.id}-${ask.id}`}>Reply to the agent</label>
           <input
             id={`reply-${handback.id}-${ask.id}`}
             value={text}
