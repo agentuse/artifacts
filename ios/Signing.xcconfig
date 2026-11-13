@@ -1,0 +1,5 @@
+// Your Apple Developer team, for signing builds to a device. Create
+// Local.xcconfig next to this file (it is gitignored) with one line:
+//   DEVELOPMENT_TEAM = YOUR_TEAM_ID
+// Simulator builds work without it.
+#include? "Local.xcconfig"

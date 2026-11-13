@@ -1,3 +1,4 @@
 Artifacts.xcodeproj/
 build/
 DerivedData/
+Local.xcconfig

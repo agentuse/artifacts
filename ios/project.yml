@@ -6,9 +6,13 @@ options:
   deploymentTarget:
     iOS: "18.0"
   createIntermediateGroups: true
+# Signing team comes from Local.xcconfig (gitignored), so it never lands in
+# the public repo. See Signing.xcconfig.
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
 settings:
   base:
-    DEVELOPMENT_TEAM: ""
     SWIFT_VERSION: "5.9"
     MARKETING_VERSION: "0.1"
     CURRENT_PROJECT_VERSION: "1"
