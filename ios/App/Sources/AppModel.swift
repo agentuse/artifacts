@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UserNotifications
 
 /// The app's state: which Mac it talks to, and what that Mac's Inbox holds.
 /// The Inbox is polled while the app is in front, like the web viewer; a 304
@@ -15,6 +16,14 @@ final class AppModel {
     private(set) var loaded = false
     private(set) var error: String?
     private var etag: String?
+
+    /// A handback a notification asked to open; the Inbox picks it up.
+    var openRequest: String?
+    /// The token this iPhone gave the Mac, so Forget can take it back.
+    private(set) var pushToken: String? = UserDefaults.standard.string(forKey: "artifacts.pushToken")
+    /// Whether the Mac has its APNs key; registering still works without it.
+    private(set) var pushConfigured: Bool?
+    var pushError: String?
 
     init() {
         if let saved = UserDefaults.standard.string(forKey: Self.baseKey), let url = URL(string: saved) {
@@ -36,7 +45,28 @@ final class AppModel {
         apply(first)
     }
 
-    func forget() {
+    // MARK: Push
+
+    func registerPush(token: String) async {
+        guard let client else { return }
+        do {
+            pushConfigured = try await client.registerDevice(token: token)
+            pushToken = token
+            UserDefaults.standard.set(token, forKey: "artifacts.pushToken")
+            pushError = nil
+        } catch {
+            pushError = error.localizedDescription
+        }
+    }
+
+    func open(handbackId: String) {
+        openRequest = handbackId
+    }
+
+    func forget() async {
+        if let client, let pushToken { try? await client.unregisterDevice(token: pushToken) }
+        UserDefaults.standard.removeObject(forKey: "artifacts.pushToken")
+        pushToken = nil
         UserDefaults.standard.removeObject(forKey: Self.baseKey)
         client = nil
         handbacks = []
@@ -75,6 +105,8 @@ final class AppModel {
         handbacks = result.handbacks
         etag = result.etag
         loaded = true
+        // The icon badge is what waits on the user, as the Mac sets it in each push.
+        UNUserNotificationCenter.current().setBadgeCount(waiting.count)
     }
 
     // MARK: Groups, in the order the list shows them

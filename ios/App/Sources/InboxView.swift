@@ -24,6 +24,12 @@ struct InboxView: View {
                 ContentUnavailableView("Pick a handback", systemImage: "tray", description: Text("What an agent needs from you opens here."))
             }
         }
+        // A tapped notification opens its handback.
+        .onChange(of: model.openRequest, initial: true) { _, id in
+            guard let id else { return }
+            selection = id
+            model.openRequest = nil
+        }
     }
 
     private var doneRows: [Handback] {

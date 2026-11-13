@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Talks to the Artifacts viewer on the user's Mac, over Tailscale, exactly as
 /// the browser does. Tailscale is the login: there is no token. Writes carry the
@@ -67,13 +68,38 @@ struct APIClient {
         var body: [String: String] = ["askId": ask.id]
         if let optionId { body["optionId"] = optionId }
         if let text, !text.isEmpty { body["text"] = text }
-        var request = URLRequest(url: url("/api/handbacks/\(handback.id)/replies"))
+        _ = try await write("/api/handbacks/\(handback.id)/replies", body)
+    }
+
+    /// Tells the Mac where to push. Returns whether the Mac has its APNs key.
+    func registerDevice(token: String) async throws -> Bool {
+        #if DEBUG
+        let environment = "development" // debug builds get sandbox tokens
+        #else
+        let environment = "production"
+        #endif
+        let data = try await write("/api/devices", ["token": token, "environment": environment, "name": UIDevice.current.name])
+        struct Reply: Decodable { let pushConfigured: Bool }
+        return try JSONDecoder.api.decode(Reply.self, from: data).pushConfigured
+    }
+
+    func unregisterDevice(token: String) async throws {
+        #if DEBUG
+        let environment = "development"
+        #else
+        let environment = "production"
+        #endif
+        _ = try await write("/api/devices/remove", ["token": token, "environment": environment])
+    }
+
+    private func write(_ path: String, _ body: [String: String]) async throws -> Data {
+        var request = URLRequest(url: url(path))
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("1", forHTTPHeaderField: "x-artifacts-share")
         request.setValue(origin, forHTTPHeaderField: "Origin")
-        _ = try await send(request)
+        return try await send(request).0
     }
 
     func text(of entry: FeedEntry) async throws -> String {

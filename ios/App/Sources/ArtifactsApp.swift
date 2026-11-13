@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct ArtifactsApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
 
     var body: some Scene {
@@ -9,6 +10,7 @@ struct ArtifactsApp: App {
             RootView()
                 .environment(model)
                 .tint(Theme.accent)
+                .onAppear { delegate.attach(model) }
         }
     }
 }
@@ -41,6 +43,13 @@ struct RootView: View {
             // Polling only while the app is in front; leaving cancels the task.
             .task(id: scenePhase == .active) {
                 if scenePhase == .active { await model.poll() }
+            }
+            // Asked once connected, so the prompt follows the first look at the
+            // Inbox. iOS only shows it once; after that this just re-registers,
+            // which keeps the Mac's copy of the token current.
+            .task { _ = await PushPermission.request() }
+            .onChange(of: model.openRequest) { _, id in
+                if id != nil { tab = .inbox }
             }
         }
     }

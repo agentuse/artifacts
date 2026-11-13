@@ -19,6 +19,13 @@ targets:
     sources:
       - App/Sources
       - App/Resources
+    entitlements:
+      path: App/Artifacts.entitlements
+      properties:
+        # Debug builds; an App Store build's profile switches it to production.
+        aps-environment: development
+        # Needs-you handbacks break through Focus.
+        com.apple.developer.usernotifications.time-sensitive: true
     info:
       path: App/Info.plist
       properties:
