@@ -1,10 +1,10 @@
 #!/bin/sh
 # Renders the app icons from design/icons/*.svg into the asset catalog with
-# Quick Look (WebKit). icon-a is the primary AppIcon; b and c are alternates
+# Quick Look (WebKit). icon-c (the card) is the primary AppIcon; a and b are alternates
 # the user can pick in Settings. Run from ios/: sh scripts/make-icons.sh
 set -e
 tmp=$(mktemp -d)
-for pair in a:AppIcon b:AppIcon-B c:AppIcon-C; do
+for pair in c:AppIcon a:AppIcon-Green b:AppIcon-Black; do
   src=${pair%%:*}; set=${pair#*:}
   dir="App/Resources/Assets.xcassets/$set.appiconset"
   mkdir -p "$dir"

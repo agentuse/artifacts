@@ -1,18 +1,19 @@
 import SwiftUI
 
-/// The three icon designs (ios/design/icons). The green one is the default;
-/// the others are alternate icons iOS lets an app switch to.
+/// The three icon designs (ios/design/icons). The card is the default because
+/// it shows the AgentUse mark unaltered; the others are alternate icons iOS
+/// lets an app switch to.
 enum AppIconChoice: String, CaseIterable, Identifiable {
-    case green, black, card
+    case card, green, black
 
     var id: String { rawValue }
 
     /// The asset catalog's icon set; nil is the primary icon.
     var iconName: String? {
         switch self {
-        case .green: nil
-        case .black: "AppIcon-B"
-        case .card: "AppIcon-C"
+        case .card: nil
+        case .green: "AppIcon-Green"
+        case .black: "AppIcon-Black"
         }
     }
 
@@ -33,7 +34,7 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
     }
 
     static var current: AppIconChoice {
-        allCases.first { $0.iconName == UIApplication.shared.alternateIconName } ?? .green
+        allCases.first { $0.iconName == UIApplication.shared.alternateIconName } ?? .card
     }
 
     @MainActor
