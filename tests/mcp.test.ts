@@ -56,8 +56,9 @@ describe("handback MCP tools", () => {
       asks: [{ kind: "choice", id: "q", question: "Which?", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }],
     });
     expect(posted.isError).toBeFalsy();
-    const { id, url } = JSON.parse(posted.content[0]!.text) as { id: string; url: string };
+    const { id, url, inboxUrl } = JSON.parse(posted.content[0]!.text) as { id: string; url: string; inboxUrl: string };
     expect(url).toContain("/report");
+    expect(inboxUrl).toMatch(new RegExp(`/inbox/${id}$`));
     addHandbackReply(id, { askId: "q", optionId: "b" });
     const first = JSON.parse((await call("handback_replies", { id })).content[0]!.text) as { replies: { option: string }[] };
     expect(first.replies.map((r) => r.option)).toEqual(["B"]);

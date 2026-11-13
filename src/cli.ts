@@ -5,7 +5,7 @@ import { runMcpServer } from "./mcp.js";
 import { captureOrigin } from "./notify.js";
 import { commentsFor, openCommentsFor, resolveComments, type Comment } from "./comments.js";
 import { CliError, ErrorEnvelope, envelope, exitCodeFor } from "./errors.js";
-import { viewerEntryUrl, viewerFeedUrl, viewerLatestUrl } from "./artifacts.js";
+import { viewerEntryUrl, viewerFeedUrl, viewerHandbackUrl, viewerLatestUrl } from "./artifacts.js";
 import { feedEntryRevisions, queryFeed, readFeedEntries, type FeedEntry } from "./feed.js";
 import { rootDir } from "./paths.js";
 import { resolveProject } from "./project.js";
@@ -226,9 +226,12 @@ export async function runCli(argv: string[]): Promise<void> {
         const url = handback.visual
           ? viewerLatestUrl({ port: currentPort() }, handback.projectId, handback.visual.slug)
           : undefined;
-        emit(global.json, { handback, url }, () => {
+        const inboxUrl = viewerHandbackUrl({ port: currentPort() }, handback.id);
+        emit(global.json, { handback, url, inboxUrl }, () => {
           human(`✓ handback ${handback.id} (${handback.status}): ${handback.title}`);
-          if (url) human(`  ${url}`);
+          human(`  Inbox: ${inboxUrl}`);
+          if (url) human(`  Report: ${url}`);
+          human(`  End your reply to the user with the Inbox link.`);
           if (handback.asks.length) human(`  When the user answers you'll be told; read it with: artifacts replies ${handback.id}`);
         });
       } catch (e) {

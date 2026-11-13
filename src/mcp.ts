@@ -2,7 +2,7 @@ import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { viewerLatestUrl } from "./artifacts.js";
+import { viewerHandbackUrl, viewerLatestUrl } from "./artifacts.js";
 import { CliError } from "./errors.js";
 import { postHandback, takeReplies } from "./handbacks.js";
 import { captureOrigin } from "./notify.js";
@@ -74,7 +74,14 @@ export function createMcpServer(version: string): McpServer {
         const handback = await postHandback(input, { visual: visual ? path.resolve(visual) : undefined });
         const port = isServerRunning()?.port ?? DEFAULT_PORT;
         const url = handback.visual ? viewerLatestUrl({ port }, handback.projectId, handback.visual.slug) : undefined;
-        return result({ id: handback.id, status: handback.status, ...(url ? { url } : {}) });
+        const inboxUrl = viewerHandbackUrl({ port }, handback.id);
+        return result({
+          id: handback.id,
+          status: handback.status,
+          inboxUrl,
+          ...(url ? { url } : {}),
+          next: "End your reply to the user with inboxUrl, so they can open the card and answer.",
+        });
       } catch (e) {
         return failure(e);
       }

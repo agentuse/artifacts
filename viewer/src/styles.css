@@ -1445,6 +1445,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
 .inbox .cards { display: flex; flex-direction: column; }
 .hb-card { flex-direction: column; gap: 10px; padding: 16px; }
 .hb-card.hb-old { opacity: 0.6; }
+.hb-card.hb-focused { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); scroll-margin-top: 88px; }
 .hb-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .hb-meta { font-size: 12px; }
 .hb-pill {

@@ -13,6 +13,8 @@ interface Route {
   filter: FeedFilterState;
   /** The inbox page, or (with `detail`) a report opened from it, so Back returns there. */
   inbox?: boolean;
+  /** `/inbox/:id`: the card an agent linked to, scrolled to and marked. */
+  handbackId?: string;
 }
 
 function parseRoute(href: string): Route {
@@ -28,6 +30,7 @@ function parseRoute(href: string): Route {
   return {
     detail,
     inbox: (!detail && parts[0] === "inbox") || (!!detail && url.searchParams.get("from") === "inbox"),
+    handbackId: !detail && parts[0] === "inbox" && parts[1] ? safeDecode(parts[1]) : undefined,
     filter: {
       projectId: url.searchParams.get("project") ?? undefined,
       tag: url.searchParams.get("tag") ?? undefined,
@@ -36,8 +39,16 @@ function parseRoute(href: string): Route {
   };
 }
 
+function safeDecode(value: string): string | undefined {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+}
+
 function routePath(route: Route): string {
-  if (route.inbox && !route.detail) return "/inbox";
+  if (route.inbox && !route.detail) return route.handbackId ? `/inbox/${encodeURIComponent(route.handbackId)}` : "/inbox";
   const base = route.detail ? targetPath(route.detail) : "/";
   const params = new URLSearchParams();
   if (route.inbox) params.set("from", "inbox");
@@ -196,6 +207,7 @@ export function App() {
       <div className="app">
         <Inbox
           handbacks={handbacks}
+          focusId={route.handbackId}
           error={handbackError}
           onBack={() => navigate({ filter: route.filter })}
           onOpenReport={(h) => h.visual && navigate({

@@ -31,6 +31,11 @@ export function viewerEntryUrl(loc: ViewerLocation, entryId: string): string {
 }
 
 /** A permalink that always opens the newest revision of one artifact. */
+/** One handback's card in the Inbox, so an agent's last message can link straight to it. */
+export function viewerHandbackUrl(loc: ViewerLocation, handbackId: string): string {
+  return `${viewerOrigin(loc)}/inbox/${encodeURIComponent(handbackId)}`;
+}
+
 export function viewerLatestUrl(loc: ViewerLocation, projectId: string, slug: string): string {
   return `${viewerOrigin(loc)}/p/${encodeURIComponent(projectId)}/${encodeURIComponent(slug)}`;
 }

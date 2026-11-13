@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, FileText, Send } from "lucide-react";
 import { postHandbackReply } from "../api";
 import { RelativeTime } from "./RelativeTime";
@@ -21,14 +21,28 @@ export function needsYou(handback: Handback): boolean {
 
 export function Inbox(props: {
   handbacks: Handback[] | null;
+  /** The card a link pointed at: scrolled into view once it has loaded. */
+  focusId?: string;
   error: string | null;
   onBack: () => void;
   onOpenReport: (handback: Handback) => void;
   onReplied: () => void;
 }) {
-  const handbacks = props.handbacks ?? [];
+  // Replaced cards stay hidden unless a link points at one.
+  const handbacks = (props.handbacks ?? []).filter((h) => h.state !== "superseded" || h.id === props.focusId);
   const waiting = handbacks.filter(needsYou);
   const rest = handbacks.filter((h) => !needsYou(h));
+  const focusFound = !!props.focusId && handbacks.some((h) => h.id === props.focusId);
+  const scrolled = useRef(false);
+  useEffect(() => {
+    // Once only: the 5s poll re-renders, and scrolling back would fight the reader.
+    if (!focusFound || scrolled.current) return;
+    scrolled.current = true;
+    document.getElementById(`hb-${props.focusId}`)?.scrollIntoView({ block: "start" });
+  }, [focusFound, props.focusId]);
+  const card = (h: Handback) => (
+    <HandbackCard key={h.id} handback={h} focused={h.id === props.focusId} onOpenReport={props.onOpenReport} onReplied={props.onReplied} />
+  );
 
   return (
     <div className="feed inbox">
@@ -48,6 +62,9 @@ export function Inbox(props: {
 
       <main className="inbox-main">
         {props.error && <div className="feed-message error">{props.error}</div>}
+        {props.focusId && props.handbacks && !focusFound && (
+          <div className="feed-message">That handback isn't here any more.</div>
+        )}
         {!props.error && props.handbacks && handbacks.length === 0 && (
           <div className="feed-message">
             <p>No handbacks yet. Agents post one when they finish or need you.</p>
@@ -58,7 +75,7 @@ export function Inbox(props: {
           <section aria-label="Needs you">
             <h2 className="side-heading">Needs you</h2>
             <div className="cards">
-              {waiting.map((h) => <HandbackCard key={h.id} handback={h} onOpenReport={props.onOpenReport} onReplied={props.onReplied} />)}
+              {waiting.map(card)}
             </div>
           </section>
         )}
@@ -66,7 +83,7 @@ export function Inbox(props: {
           <section aria-label="Earlier">
             <h2 className="side-heading">Earlier</h2>
             <div className="cards">
-              {rest.map((h) => <HandbackCard key={h.id} handback={h} onOpenReport={props.onOpenReport} onReplied={props.onReplied} />)}
+              {rest.map(card)}
             </div>
           </section>
         )}
@@ -87,10 +104,13 @@ function StatusPill(props: { status: HandbackStatus }) {
   );
 }
 
-function HandbackCard(props: { handback: Handback; onOpenReport: (h: Handback) => void; onReplied: () => void }) {
+function HandbackCard(props: { handback: Handback; focused: boolean; onOpenReport: (h: Handback) => void; onReplied: () => void }) {
   const h = props.handback;
   return (
-    <article className={"card hb-card" + (h.state === "superseded" ? " hb-old" : "")}>
+    <article
+      id={`hb-${h.id}`}
+      className={"card hb-card" + (h.state === "superseded" ? " hb-old" : "") + (props.focused ? " hb-focused" : "")}
+    >
       <div className="hb-top">
         <StatusPill status={h.status} />
         <span className="mono secondary hb-meta">
