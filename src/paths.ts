@@ -23,6 +23,14 @@ export function handbacksPath(): string {
 export function handbackHtmlPath(id: string): string {
   return path.join(rootDir(), "handback-html", `${id}.html`);
 }
+/** Append-only log of iPhones that asked for push notifications. The last line per token wins. */
+export function devicesPath(): string {
+  return path.join(rootDir(), "devices.jsonl");
+}
+/** Which handbacks have been pushed, so a restart doesn't push them again. */
+export function pushStatePath(): string {
+  return path.join(rootDir(), "push-state.json");
+}
 /** Append-only pin log. A pin outlives any one revision, so it isn't feed state. */
 export function pinsPath(): string {
   return path.join(rootDir(), "pins.jsonl");

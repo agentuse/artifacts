@@ -38,6 +38,8 @@ Everything lives under `rootDir()` (default `~/.agentuse/artifacts/`, overridabl
 - `feed.jsonl`, the append-only submission log. One `FeedEntry` per line, oldest first. This is the source of truth for what exists.
 - `store/<projectId>/<slug>/<rev>/…`, the copied bundles. Immutable once written; a re-submit writes a new `<rev>`.
 - `comments.jsonl`, the append-only comment log (`src/comments.ts`). A comment's later state (`notified`, `resolved`) is another line, folded on read.
+- `devices.jsonl`, iPhones registered for push (last line per token wins), and `push-state.json`, which handbacks were pushed.
+- `apns/`, the APNs key and its settings, owner-only.
 - `pins.jsonl`, the append-only pin log (`src/pins.ts`). The last line per project + slug wins.
 - `handbacks.jsonl`, the append-only handback log (`src/handbacks.ts`). Replies, their delivery and a superseded handback are later lines, folded on read.
 - `preview-cache/`, generated WebP thumbnails, keyed by entry id + contentHash + width.
@@ -136,7 +138,7 @@ A handback is what an agent leaves when it hands the thread back to the user: a 
 
 ### iPhone app (`ios/`)
 
-A SwiftUI app that talks straight to the viewer over Tailscale, the same API the browser uses: no relay, no login, because Tailscale already decides who reaches the Mac. Writes send the headers `allowShareRequest()` expects from the viewer's own page (`Origin` of the viewer, `x-artifacts-share`, JSON). The card visual loads `GET /api/handbacks/:id/card` in a web view with scripts off; its styles are `src/cardStyles.ts`, shared with the viewer's shadow root, so change them there. Generate the project with `cd ios && xcodegen` (the `.xcodeproj` is not committed), then build or test the `Artifacts` scheme on a simulator. Designs: https://claude.ai/artifact/3pxbKemt4ShTKStCCPVkiK. Push notifications need an APNs key and a device route on the server, and are not built yet.
+A SwiftUI app that talks straight to the viewer over Tailscale, the same API the browser uses: no relay, no login, because Tailscale already decides who reaches the Mac. Writes send the headers `allowShareRequest()` expects from the viewer's own page (`Origin` of the viewer, `x-artifacts-share`, JSON). The card visual loads `GET /api/handbacks/:id/card` in a web view with scripts off; its styles are `src/cardStyles.ts`, shared with the viewer's shadow root, so change them there. Generate the project with `cd ios && xcodegen` (the `.xcodeproj` is not committed), then build or test the `Artifacts` scheme on a simulator. Designs: https://claude.ai/artifact/3pxbKemt4ShTKStCCPVkiK. Push notifications (`src/push.ts`) go from this Mac straight to Apple: the app posts its device token to `POST /api/devices` (gated like a reply), the server watches `handbacks.jsonl` and pushes each new needs-you or failed handback once (Done and FYI stay quiet), and Apple delivers it without Tailscale. The first run only records what exists, so turning push on never replays the Inbox. The key is `apns/AuthKey.p8` plus `apns/config.json` in the store (or `ARTIFACTS_APNS_*` env), owner-only; without it push is off and nothing else changes. Kept out of pm2's env on purpose: adding env means `--update-env`, which can drop the cloud key.
 
 ### Pins (`src/pins.ts`)
 

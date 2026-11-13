@@ -77,6 +77,18 @@ describe("handback routes", () => {
     expect((await fetch(`${base}/api/handbacks/${stored.id}/html`)).status).toBe(404);
   });
 
+  it("registers an iPhone for push only through the gate", async () => {
+    const body = JSON.stringify({ token: "b".repeat(64), environment: "development", name: "Duo" });
+    expect((await fetch(`${base}/api/devices`, { method: "POST", body })).status).toBe(403);
+    const ok = await fetch(`${base}/api/devices`, { method: "POST", headers: allowed, body });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ registered: true, environment: "development" });
+    const bad = await fetch(`${base}/api/devices`, { method: "POST", headers: allowed, body: JSON.stringify({ token: "x", environment: "development" }) });
+    expect(bad.status).toBe(400);
+    const removed = await fetch(`${base}/api/devices/remove`, { method: "POST", headers: allowed, body });
+    expect(await removed.json()).toEqual({ removed: true });
+  });
+
   it("serves the card as a sandboxed page with the built-in styles, for the app", async () => {
     const posted = await postHandback({
       status: "fyi", title: "Done", summary: "Shipped", did: [], asks: [], links: [],

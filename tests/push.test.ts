@@ -1,0 +1,130 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import http2 from "node:http2";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { postHandback } from "../src/handbacks.js";
+import { addDevice, apnsConfig, deliverPendingPushes, parseDeviceInput, pushPayload, readDevices, removeDevice } from "../src/push.js";
+import { rmStorageRoot, tempProjectDir, tempStorageRoot } from "./helpers.js";
+
+const TOKEN = "a".repeat(64);
+const decide = {
+  status: "decide",
+  title: "Ship it?",
+  summary: "Built and tested.",
+  asks: [{ kind: "choice", id: "q", question: "Ship?", options: [{ id: "y", label: "Yes" }, { id: "n", label: "No" }] }],
+};
+
+interface Received { path: string; headers: http2.IncomingHttpHeaders; body: Record<string, unknown> }
+
+/** A stand-in for Apple's push service, over cleartext HTTP/2. */
+async function fakeApns(status = 200, reason?: string): Promise<{ url: string; received: Received[]; close: () => Promise<void> }> {
+  const received: Received[] = [];
+  const server = http2.createServer();
+  server.on("stream", (stream, headers) => {
+    let raw = "";
+    stream.setEncoding("utf8");
+    stream.on("data", (c: string) => { raw += c; });
+    stream.on("end", () => {
+      received.push({ path: String(headers[":path"]), headers, body: JSON.parse(raw) as Record<string, unknown> });
+      stream.respond({ ":status": status });
+      stream.end(reason ? JSON.stringify({ reason }) : "");
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${port}`, received, close: () => new Promise((r) => server.close(() => r())) };
+}
+
+describe("push notifications", () => {
+  let root: string;
+  let project: string;
+  const keys = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+
+  beforeEach(() => {
+    root = tempStorageRoot();
+    project = tempProjectDir();
+    process.env.ARTIFACTS_APNS_KEY = keys.privateKey.export({ type: "pkcs8", format: "pem" }).toString().replace(/\n/g, "\\n");
+    process.env.ARTIFACTS_APNS_KEY_ID = "KEY123";
+    process.env.ARTIFACTS_APNS_TEAM_ID = "TEAM123";
+  });
+  afterEach(() => {
+    delete process.env.ARTIFACTS_APNS_KEY;
+    delete process.env.ARTIFACTS_APNS_KEY_ID;
+    delete process.env.ARTIFACTS_APNS_TEAM_ID;
+    delete process.env.ARTIFACTS_APNS_HOST;
+    rmStorageRoot(root);
+  });
+
+  it("accepts only hex device tokens and a known environment", () => {
+    expect(() => parseDeviceInput({ token: "not-hex", environment: "development" })).toThrow(/token/);
+    expect(() => parseDeviceInput({ token: TOKEN, environment: "staging" })).toThrow(/environment/);
+    addDevice({ token: TOKEN.toUpperCase(), environment: "development", name: "Leon's\u0007 Duo" });
+    expect(readDevices()).toMatchObject([{ token: TOKEN, environment: "development", name: "Leon's Duo" }]);
+    removeDevice(TOKEN);
+    expect(readDevices()).toEqual([]);
+  });
+
+  it("makes needs-you alerts time-sensitive and carries the handback id", () => {
+    const payload = pushPayload({ id: "hb_1", status: "test", title: "T", summary: "S", projectName: "p", projectId: "proj" } as never, 3);
+    expect(payload).toMatchObject({ hb: "hb_1", aps: { badge: 3, "interruption-level": "time-sensitive", alert: { title: "T", body: "S", subtitle: "Test · p" } } });
+  });
+
+  it("pushes a new handback once, signed, and never replays what was there first", async () => {
+    const apns = await fakeApns();
+    process.env.ARTIFACTS_APNS_HOST = apns.url;
+    try {
+      addDevice({ token: TOKEN, environment: "development" });
+      await postHandback(decide, { cwd: project });
+      expect(await deliverPendingPushes()).toBe(0); // first run: a baseline, nothing sent
+      const fresh = await postHandback({ ...decide, title: "New one" }, { cwd: tempProjectDir() });
+      await postHandback({ status: "done", title: "Quiet", summary: "Done." }, { cwd: tempProjectDir() });
+      expect(await deliverPendingPushes()).toBe(1);
+      expect(await deliverPendingPushes()).toBe(0);
+      expect(apns.received).toHaveLength(1);
+      const [push] = apns.received;
+      expect(push!.path).toBe(`/3/device/${TOKEN}`);
+      expect(push!.headers["apns-topic"]).toBe("io.agentuse.artifacts");
+      expect(push!.body).toMatchObject({ hb: fresh.id, aps: { alert: { title: "New one" } } });
+      // The provider token verifies against the key's public half.
+      const [header, claims, signature] = String(push!.headers.authorization).replace("bearer ", "").split(".");
+      expect(JSON.parse(Buffer.from(header!, "base64url").toString())).toEqual({ alg: "ES256", kid: "KEY123" });
+      expect(JSON.parse(Buffer.from(claims!, "base64url").toString())).toMatchObject({ iss: "TEAM123" });
+      const valid = crypto.verify("sha256", Buffer.from(`${header}.${claims}`), { key: keys.publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(signature!, "base64url"));
+      expect(valid).toBe(true);
+    } finally {
+      await apns.close();
+    }
+  });
+
+  it("drops a device Apple says is gone", async () => {
+    const apns = await fakeApns(410, "Unregistered");
+    process.env.ARTIFACTS_APNS_HOST = apns.url;
+    try {
+      addDevice({ token: TOKEN, environment: "production" });
+      await deliverPendingPushes(); // baseline
+      await postHandback(decide, { cwd: project });
+      await deliverPendingPushes();
+      expect(readDevices()).toEqual([]);
+    } finally {
+      await apns.close();
+    }
+  });
+
+  it("reads the key from the store when the environment has none", () => {
+    delete process.env.ARTIFACTS_APNS_KEY;
+    fs.mkdirSync(path.join(root, "apns"));
+    fs.writeFileSync(path.join(root, "apns", "AuthKey.p8"), keys.privateKey.export({ type: "pkcs8", format: "pem" }));
+    fs.writeFileSync(path.join(root, "apns", "config.json"), JSON.stringify({ keyId: "FILEKEY", teamId: "FILETEAM" }));
+    delete process.env.ARTIFACTS_APNS_KEY_ID;
+    expect(apnsConfig()).toMatchObject({ keyId: "FILEKEY", teamId: "FILETEAM", topic: "io.agentuse.artifacts" });
+  });
+
+  it("does nothing without a key", async () => {
+    delete process.env.ARTIFACTS_APNS_KEY;
+    addDevice({ token: TOKEN, environment: "development" });
+    await postHandback(decide, { cwd: project });
+    expect(await deliverPendingPushes()).toBe(0);
+  });
+});

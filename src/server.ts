@@ -18,6 +18,7 @@ import {
 import { readHandbackHtml, findHandback, addHandbackReply, handbacksStamp, readHandbacks, type Handback } from "./handbacks.js";
 import { sanitizeCardHtml } from "./cardHtml.js";
 import { cardPage } from "./cardStyles.js";
+import { addDevice, apnsConfig, deliverPendingPushes, parseDeviceInput, removeDevice } from "./push.js";
 import { deliverPendingComments, deliverPendingReplies } from "./notify.js";
 import { rootDir, servePidPath } from "./paths.js";
 import { buildSafeSrcdoc, META_CSP } from "./sanitize.js";
@@ -500,6 +501,28 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
     res.end(cardPage(sanitizeCardHtml(html)));
     return;
   }
+  // iPhones registering for push. Gated like a reply: a forged token would
+  // send someone else's handback titles to a device that isn't the user's.
+  if ((pathname === "/api/devices" || pathname === "/api/devices/remove") && req.method === "POST") {
+    if (!allowShareRequest(req)) {
+      send(res, 403, "Registering a device requires a request from the viewer.");
+      return;
+    }
+    try {
+      const body = await readJsonBody(req);
+      if (pathname === "/api/devices") {
+        const device = addDevice(body);
+        sendJson(res, { registered: true, pushConfigured: !!apnsConfig(), environment: device.environment }, { "cache-control": "no-store" });
+      } else {
+        removeDevice(parseDeviceInput(body).token);
+        sendJson(res, { removed: true }, { "cache-control": "no-store" });
+      }
+    } catch (e) {
+      send(res, e instanceof CliError && e.code === "INVALID_INPUT" ? 400 : 500, (e as Error).message);
+    }
+    return;
+  }
+
   const handbackReply = /^\/api\/handbacks\/(hb_[a-f0-9]+)\/replies$/.exec(pathname);
   if (handbackReply && req.method === "POST") {
     if (!allowShareRequest(req)) {
@@ -791,6 +814,7 @@ export async function startServer(opts: StartOptions): Promise<ServeStatus> {
   const port = await listenWithFallback(server, opts.preferredPort);
   startShareSync();
   startCommentDelivery();
+  startPushDelivery();
   const rec: ServeStatus = {
     pid: process.pid,
     port,
@@ -846,6 +870,35 @@ function startShareSync(): void {
   };
   void tick();
   setInterval(() => void tick(), SHARE_SYNC_INTERVAL_MS).unref();
+}
+
+const PUSH_INTERVAL_MS = 5_000;
+const PUSH_RETRY_MS = 60_000;
+
+/**
+ * Pushes new handbacks to registered iPhones. `artifacts handback` only
+ * appends to the log, so the server watches it, the way share sync watches
+ * the feed. Off, silently, until the APNs key is in the environment.
+ */
+function startPushDelivery(): void {
+  console.log(apnsConfig() ? "Push notifications: on." : "Push notifications: off (no ARTIFACTS_APNS_KEY).");
+  let lastStamp: string | undefined;
+  let retryAt = Infinity;
+  let running = false;
+  const tick = async () => {
+    const stamp = handbacksStamp();
+    if (running || (stamp === lastStamp && Date.now() < retryAt)) return;
+    running = true;
+    lastStamp = stamp;
+    try {
+      await deliverPendingPushes();
+      retryAt = Date.now() + PUSH_RETRY_MS;
+    } catch (e) {
+      console.error(`Could not push handbacks: ${(e as Error).message}`);
+    } finally { running = false; }
+  };
+  void tick();
+  setInterval(() => void tick(), PUSH_INTERVAL_MS).unref();
 }
 
 const COMMENT_DELIVERY_INTERVAL_MS = 30_000;
