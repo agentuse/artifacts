@@ -2,6 +2,8 @@ import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import path from "node:path";
+import { postHandback } from "../src/handbacks.js";
 import { handbacksPath } from "../src/paths.js";
 import { handle } from "../src/server.js";
 import { rmStorageRoot, tempProjectDir, tempStorageRoot } from "./helpers.js";
@@ -57,5 +59,22 @@ describe("handback routes", () => {
     expect(ok.status).toBe(200);
     const listed = await (await fetch(`${base}/api/handbacks`)).json();
     expect(listed.handbacks[0]).toMatchObject({ state: "answered" });
+  });
+
+  it("sends the report's feed entry with a handback, without its origin", async () => {
+    const dir = tempProjectDir();
+    try {
+      fs.writeFileSync(path.join(dir, "report.md"), "# Report\n\nA diagram goes here.\n");
+      const posted = await postHandback(
+        { status: "fyi", title: "Done", summary: "Shipped", did: [], asks: [], links: [] },
+        { visual: path.join(dir, "report.md"), cwd: dir },
+      );
+      const listed = await (await fetch(`${base}/api/handbacks`)).json();
+      const card = listed.handbacks.find((h: { id: string }) => h.id === posted.id);
+      expect(card.visualEntry).toMatchObject({ id: posted.visual!.entryId, type: "markdown" });
+      expect(card.visualEntry).not.toHaveProperty("origin");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

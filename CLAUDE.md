@@ -130,6 +130,7 @@ A handback is what an agent leaves when it hands the thread back to the user: a 
 - Agents post with `artifacts handback <json>` (`--visual <path>`), and read answers with `artifacts replies [id]`, which marks them read.
 - A newer handback from the same agent session supersedes the open one, and a reply to a superseded handback is refused.
 - Replies reach the agent the way comments do: `deliverPendingReplies()` types a fixed pointer into the origin pane after checking the session, never the reply text.
+- The Inbox card shows the visual report under the question, at card width with scripts off, because a card without it read like the terminal reply. `GET /api/handbacks` sends the report's feed entry as `visualEntry` for that. Only cards that need the user, or the one an `/inbox/:id` link points at, mount it; the "did" list is folded.
 - Design and the planned cloud + iPhone app: https://claude.ai/artifact/B5pGxmNQ9qK4vqvcW3E1v7. The brand decision is `governance/decisions/2026-11-12-agentuse-artifacts-under-agentuse.md`: Artifacts keeps its own infrastructure and does not go through AgentUse Cloud's relay.
 
 ### Pins (`src/pins.ts`)

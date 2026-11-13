@@ -126,6 +126,8 @@ export interface Handback {
   links: Array<{ label: string; url: string }>;
   agent?: string;
   visual?: { entryId: string; slug: string };
+  /** The visual's feed entry, so the card can preview it. Missing once it's deleted. */
+  visualEntry?: FeedEntry;
   replies: HandbackReply[];
   state: "open" | "answered" | "superseded";
 }

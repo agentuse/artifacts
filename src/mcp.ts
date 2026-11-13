@@ -37,8 +37,10 @@ const ask = z.object({
 const HANDBACK_DESCRIPTION =
   "Hand the thread back to the user when you finish or need them. It reaches their phone, so keep it short: " +
   "status (decide, test, access, failed, fyi, done), title ≤60, summary ≤140 (the notification text: what you did and what you need), " +
-  "did (≤5 lines), and for decide/test/access at least one ask. Put the detail in a visual report (an HTML or markdown file) " +
-  "and pass its path as visual; the user reads that, not your terminal. A new handback replaces your previous open one. " +
+  "did (≤5 lines), and for decide/test/access at least one ask. For decide, test and failed, attach a visual report " +
+  "(an HTML or markdown file, passed as visual): a diagram of the change, before and after screenshots, or the options " +
+  "side by side. The Inbox shows it under the question, and the user reads that, not your terminal. Text only is fine " +
+  "for done and fyi. A new handback replaces your previous open one. " +
   "When the user answers, a message in your terminal tells you to call handback_replies.";
 
 function result(value: unknown): { content: { type: "text"; text: string }[] } {

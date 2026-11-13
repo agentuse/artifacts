@@ -236,10 +236,18 @@ function publicEntry(entry: FeedEntry): Omit<FeedEntry, "origin"> {
   return rest;
 }
 
-/** Same rule as entries: the pane and session stay on the server. */
-function publicHandback(handback: Handback): Omit<Handback, "origin"> {
+/**
+ * Same rule as entries: the pane and session stay on the server. The visual's
+ * feed entry rides along so the Inbox can show the report inside the card; a
+ * deleted report simply has none.
+ */
+function publicHandback(
+  handback: Handback,
+  entries: ReadonlyMap<string, FeedEntry>,
+): Omit<Handback, "origin"> & { visualEntry?: Omit<FeedEntry, "origin"> } {
   const { origin: _origin, ...rest } = handback;
-  return rest;
+  const visual = handback.visual ? entries.get(handback.visual.entryId) : undefined;
+  return visual ? { ...rest, visualEntry: publicEntry(visual) } : rest;
 }
 
 const MAX_JSON_BODY_BYTES = 64 * 1024;
@@ -444,7 +452,10 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       res.end();
       return;
     }
-    const handbacks = readHandbacks().filter((h) => all || h.state !== "superseded").map(publicHandback);
+    const entries = new Map(readFeedEntries().map((e) => [e.id, e]));
+    const handbacks = readHandbacks()
+      .filter((h) => all || h.state !== "superseded")
+      .map((h) => publicHandback(h, entries));
     sendJson(res, { handbacks }, { etag, "cache-control": "no-cache" });
     return;
   }

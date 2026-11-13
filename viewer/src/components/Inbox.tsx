@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, FileText, Send } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, FileText, Send } from "lucide-react";
 import { postHandbackReply } from "../api";
+import { ArtifactPreview } from "./Render";
 import { RelativeTime } from "./RelativeTime";
 import type { Handback, HandbackAsk, HandbackReply, HandbackStatus } from "../types";
 
@@ -40,8 +41,17 @@ export function Inbox(props: {
     scrolled.current = true;
     document.getElementById(`hb-${props.focusId}`)?.scrollIntoView({ block: "start" });
   }, [focusFound, props.focusId]);
+  // Only cards that need you, or the one a link pointed at, mount their report:
+  // an HTML report is an iframe, and the Earlier list can grow long.
   const card = (h: Handback) => (
-    <HandbackCard key={h.id} handback={h} focused={h.id === props.focusId} onOpenReport={props.onOpenReport} onReplied={props.onReplied} />
+    <HandbackCard
+      key={h.id}
+      handback={h}
+      focused={h.id === props.focusId}
+      preview={needsYou(h) || h.id === props.focusId}
+      onOpenReport={props.onOpenReport}
+      onReplied={props.onReplied}
+    />
   );
 
   return (
@@ -104,8 +114,15 @@ function StatusPill(props: { status: HandbackStatus }) {
   );
 }
 
-function HandbackCard(props: { handback: Handback; focused: boolean; onOpenReport: (h: Handback) => void; onReplied: () => void }) {
+function HandbackCard(props: {
+  handback: Handback;
+  focused: boolean;
+  preview: boolean;
+  onOpenReport: (h: Handback) => void;
+  onReplied: () => void;
+}) {
   const h = props.handback;
+  const report = h.visualEntry;
   return (
     <article
       id={`hb-${h.id}`}
@@ -119,18 +136,33 @@ function HandbackCard(props: { handback: Handback; focused: boolean; onOpenRepor
       </div>
       <h3 className="hb-title">{h.title}</h3>
       <p className="hb-summary">{h.summary}</p>
-      {h.did.length > 0 && (
-        <ul className="hb-did">
-          {h.did.map((line, i) => <li key={i}><span aria-hidden="true">✓</span>{line}</li>)}
-        </ul>
-      )}
       {h.asks.map((ask) => (
         <Ask key={ask.id} handback={h} ask={ask} reply={h.replies.filter((r) => r.askId === ask.id).at(-1)} onReplied={props.onReplied} />
       ))}
+      {report && props.preview && (
+        <button type="button" className="hb-visual" onClick={() => props.onOpenReport(h)} aria-label={`Open report: ${report.title}`}>
+          <span className={"hb-visual-body " + report.type}>
+            <ArtifactPreview entry={report} width={720} />
+          </span>
+          <span className="hb-visual-foot">
+            <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span>Open report</span>
+            <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
+          </span>
+        </button>
+      )}
+      {h.did.length > 0 && (
+        <details className="hb-did-wrap">
+          <summary>What it did · {h.did.length}</summary>
+          <ul className="hb-did">
+            {h.did.map((line, i) => <li key={i}><span aria-hidden="true">✓</span>{line}</li>)}
+          </ul>
+        </details>
+      )}
       {h.state === "superseded" && <p className="mono secondary hb-note">Replaced by a newer handback from this agent.</p>}
-      {(h.visual || h.links.length > 0) && (
+      {((report && !props.preview) || h.links.length > 0) && (
         <div className="hb-links">
-          {h.visual && (
+          {report && !props.preview && (
             <button type="button" className="btn" onClick={() => props.onOpenReport(h)}>
               <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
               Open report
