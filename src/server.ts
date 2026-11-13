@@ -17,6 +17,7 @@ import {
 } from "./feed.js";
 import { readHandbackHtml, findHandback, addHandbackReply, handbacksStamp, readHandbacks, type Handback } from "./handbacks.js";
 import { sanitizeCardHtml } from "./cardHtml.js";
+import { cardPage } from "./cardStyles.js";
 import { deliverPendingComments, deliverPendingReplies } from "./notify.js";
 import { rootDir, servePidPath } from "./paths.js";
 import { buildSafeSrcdoc, META_CSP } from "./sanitize.js";
@@ -477,6 +478,26 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       "cache-control": "no-cache",
     });
     res.end(sanitizeCardHtml(html));
+    return;
+  }
+  // The same card as a page, for the iPhone app's web view. `sandbox` in the
+  // CSP gives it an opaque origin with scripts off, so opened anywhere it can't
+  // act as the viewer; the sanitizer still runs, as for the shadow root.
+  const handbackCard = /^\/api\/handbacks\/(hb_[a-f0-9]+)\/card$/.exec(pathname);
+  if (handbackCard && req.method === "GET") {
+    const handback = findHandback(handbackCard[1]!);
+    const html = handback ? readHandbackHtml(handback) : undefined;
+    if (html === undefined) {
+      send(res, 404, "That handback has no card HTML.");
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+      "x-content-type-options": "nosniff",
+      "cache-control": "no-cache",
+    });
+    res.end(cardPage(sanitizeCardHtml(html)));
     return;
   }
   const handbackReply = /^\/api\/handbacks\/(hb_[a-f0-9]+)\/replies$/.exec(pathname);

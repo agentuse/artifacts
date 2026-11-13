@@ -8,6 +8,8 @@ export default defineConfig({
     sourcemap: false,
   },
   server: {
+    // The card styles live in the CLI's src/, shared with the server.
+    fs: { allow: [".."] },
     proxy: {
       "/api": "http://127.0.0.1:7878",
     },

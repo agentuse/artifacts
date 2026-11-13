@@ -77,6 +77,22 @@ describe("handback routes", () => {
     expect((await fetch(`${base}/api/handbacks/${stored.id}/html`)).status).toBe(404);
   });
 
+  it("serves the card as a sandboxed page with the built-in styles, for the app", async () => {
+    const posted = await postHandback({
+      status: "fyi", title: "Done", summary: "Shipped", did: [], asks: [], links: [],
+      html: '<p class="ok">fine</p><script>alert(1)</script>',
+    });
+    const res = await fetch(`${base}/api/handbacks/${posted.id}/card`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    expect(res.headers.get("content-security-policy")).toMatch(/^sandbox; default-src 'none'/);
+    const page = await res.text();
+    expect(page).toContain('<div class="root"><p class="ok">fine</p></div>');
+    expect(page).toContain(".compare {");
+    expect(page).not.toContain("alert(1)");
+    expect((await fetch(`${base}/api/handbacks/${stored.id}/card`)).status).toBe(404);
+  });
+
   it("sends the report's feed entry with a handback, without its origin", async () => {
     const dir = tempProjectDir();
     try {
