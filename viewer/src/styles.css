@@ -1492,7 +1492,9 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
 }
 .hb-option:hover:not(:disabled) { border-color: var(--accent); }
 .hb-option.pick { border: 2px solid var(--accent); background: var(--accent-soft); padding: 9px 11px; }
-.hb-option.chosen { border: 2px solid var(--fg); padding: 9px 11px; }
+.hb-option.chosen { border: 2px solid var(--fg); background: var(--fg); color: var(--bg); padding: 9px 11px; }
+.hb-option.chosen .hb-pick, .hb-option.chosen .hb-option-detail { color: var(--bg); opacity: 0.75; }
+.hb-options.has-mark .hb-option.pick:not(.chosen) { border: 1px solid var(--border-strong); background: var(--tile-bg); padding: 10px 12px; }
 .hb-option:disabled { cursor: default; }
 .hb-option:disabled:not(.chosen) { opacity: 0.5; }
 .hb-option { justify-content: center; }
@@ -1511,6 +1513,8 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
   /* 16px keeps iOS Safari from zooming in on focus. */
   font-size: 16px;
 }
+.hb-send { min-height: 44px; flex: none; gap: 6px; }
+.hb-send:not(:disabled), .hb-send:not(:disabled):hover { border-color: var(--accent); background: var(--accent); color: #fff; }
 .hb-reply input:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 .hb-answered { margin: 0; display: flex; gap: 8px; align-items: baseline; font-size: 14px; line-height: 1.45; color: var(--fg); }
 .hb-answered svg { flex: none; color: var(--accent); transform: translateY(2px); }

@@ -134,11 +134,16 @@ function replyState(reply: HandbackReply): string {
 function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackReply; onReplied: () => void }) {
   const { handback, ask, reply } = props;
   const [text, setText] = useState("");
+  // Tapping an option only selects it, so a note can go with it. Sending on tap
+  // left no way to add one: the card was answered before the note was typed.
+  const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const answerable = handback.state !== "superseded" && !reply;
   const options = ask.kind === "text" ? [] : ask.options;
   const chosen = reply?.optionId ? options.find((o) => o.id === reply.optionId) : undefined;
+  const marked = chosen?.id ?? selected;
+  const canSend = !busy && (selected !== null || text.trim() !== "");
 
   const send = async (answer: { optionId?: string; text?: string }) => {
     setBusy(true);
@@ -146,6 +151,7 @@ function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackRepl
     try {
       await postHandbackReply(handback.id, { askId: ask.id, ...answer });
       setText("");
+      setSelected(null);
       props.onReplied();
     } catch (e) {
       setError((e as Error).message);
@@ -162,15 +168,15 @@ function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackRepl
       )}
       {ask.kind === "access" && <p className="hb-need mono">{ask.need}</p>}
       {options.length > 0 && (
-        <div className="hb-options">
+        <div className={"hb-options" + (marked ? " has-mark" : "")}>
           {options.map((o) => (
             <button
               key={o.id}
               type="button"
-              className={"hb-option" + (o.recommended ? " pick" : "") + (chosen?.id === o.id ? " chosen" : "")}
+              className={"hb-option" + (o.recommended ? " pick" : "") + (marked === o.id ? " chosen" : "")}
               disabled={!answerable || busy}
-              aria-pressed={chosen?.id === o.id}
-              onClick={() => void send({ optionId: o.id, ...(text.trim() ? { text } : {}) })}
+              aria-pressed={marked === o.id}
+              onClick={() => setSelected(selected === o.id ? null : o.id)}
             >
               {o.recommended && <span className="mono hb-pick">agent's pick</span>}
               <span className="hb-option-label">{o.label}</span>
@@ -184,7 +190,7 @@ function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackRepl
           className="hb-reply"
           onSubmit={(e) => {
             e.preventDefault();
-            if (text.trim()) void send({ text });
+            if (canSend) void send({ ...(selected ? { optionId: selected } : {}), ...(text.trim() ? { text } : {}) });
           }}
         >
           <label className="sr-only"htmlFor={`reply-${handback.id}-${ask.id}`}>Reply to the agent</label>
@@ -195,8 +201,9 @@ function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackRepl
             placeholder={options.length ? "Add a note…" : "Reply to the agent…"}
             disabled={busy}
           />
-          <button type="submit" className="icon-btn" disabled={busy || !text.trim()} aria-label="Send reply">
-            <Send size={18} strokeWidth={1.75} aria-hidden="true" />
+          <button type="submit" className="btn hb-send" disabled={!canSend}>
+            <Send size={16} strokeWidth={1.75} aria-hidden="true" />
+            Send
           </button>
         </form>
       )}
