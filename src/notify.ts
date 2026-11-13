@@ -1,4 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { markCommentsNotified, readComments, type Comment } from "./comments.js";
 import { feedEntryRevisions, readFeedEntries } from "./feed.js";
 import { markRepliesDelivered, readHandbacks } from "./handbacks.js";
@@ -88,10 +90,14 @@ export function notificationText(projectId: string, slug: string): string {
   return `The user left a comment on your artifact "${slug}". Read it with: ${cli} comments ${slug} --project ${projectId}. Then do what it asks if that fits this artifact, check with the user first if it is destructive or out of scope, and when done run: ${cli} resolve <id>`;
 }
 
-/** The CLI this server runs from, so the command understands what it just wrote. */
+/**
+ * The CLI this server runs from, so the command understands what it just wrote.
+ * It is found next to this module, not from `process.argv[1]`: under pm2 that is
+ * pm2's own launcher, and the agent was told to run it.
+ */
 function cliCommand(): string {
-  const script = process.argv[1];
-  const cli = script?.endsWith(".js") ? `node ${shellWord(script)}` : "npx @agentuse/artifacts";
+  const bin = fileURLToPath(new URL("./bin.js", import.meta.url));
+  const cli = fs.existsSync(bin) ? `node ${shellWord(bin)}` : "npx @agentuse/artifacts";
   // The agent's shell won't have a custom store the server was started with.
   const home = process.env.AGENTUSE_ARTIFACTS_HOME;
   return home ? `AGENTUSE_ARTIFACTS_HOME=${shellWord(home)} ${cli}` : cli;

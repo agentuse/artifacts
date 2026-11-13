@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addComment, readComments, resolveComments } from "../src/comments.js";
 import { appendFeedEntry, type FeedEntry } from "../src/feed.js";
 import { addHandbackReply, postHandback, readHandbacks } from "../src/handbacks.js";
-import { captureOrigin, deliverPendingComments, deliverPendingReplies, notificationText, type AgentOrigin } from "../src/notify.js";
+import { captureOrigin, deliverPendingComments, deliverPendingReplies, notificationText, replyNotificationText, type AgentOrigin } from "../src/notify.js";
 import { rmStorageRoot, tempProjectDir, tempStorageRoot } from "./helpers.js";
 
 /**
@@ -187,6 +187,19 @@ describe("handback reply delivery", () => {
     process.env.HERDR_PANE_ID = "w1:p2";
     return postHandback(handback, { cwd: dir });
   }
+
+  it("names the artifacts CLI, not whatever launched the server", () => {
+    // Under pm2, argv[1] is pm2's ProcessContainerFork.js; an agent was once told to run it.
+    const saved = process.argv[1];
+    process.argv[1] = "/opt/pm2/lib/ProcessContainerFork.js";
+    try {
+      const text = replyNotificationText("hb_x");
+      expect(text).not.toContain("ProcessContainerFork");
+      expect(text).toMatch(/(node \S*bin\.js|npx @agentuse\/artifacts) replies hb_x/);
+    } finally {
+      process.argv[1] = saved;
+    }
+  });
 
   it("replaces the same agent session's open handback with its newer one", async () => {
     const first = await postFromPane("sess-1");
