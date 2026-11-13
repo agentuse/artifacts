@@ -136,6 +136,13 @@ export function postComment(entryId: string, body: string, quote?: CommentQuote)
   return postJson(`/api/entry/${encodeURIComponent(entryId)}/comments`, { body, quote });
 }
 
+/** The card's own HTML, already sanitized by the server. */
+export async function fetchHandbackHtml(id: string): Promise<string> {
+  const res = await fetch(`/api/handbacks/${encodeURIComponent(id)}/html`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`The card's visual didn't load (${res.status}).`);
+  return res.text();
+}
+
 export async function fetchHandbacks(etag?: string | null): Promise<{ handbacks: Handback[] | null; etag: string | null }> {
   // All of them: a link can point at a replaced card, and the Inbox hides the rest.
   const res = await fetch("/api/handbacks?all=1", { cache: "no-store", headers: etag ? { "if-none-match": etag } : undefined });

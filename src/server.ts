@@ -15,7 +15,8 @@ import {
   readFeedEntries,
   type FeedEntry,
 } from "./feed.js";
-import { addHandbackReply, handbacksStamp, readHandbacks, type Handback } from "./handbacks.js";
+import { readHandbackHtml, findHandback, addHandbackReply, handbacksStamp, readHandbacks, type Handback } from "./handbacks.js";
+import { sanitizeCardHtml } from "./cardHtml.js";
 import { deliverPendingComments, deliverPendingReplies } from "./notify.js";
 import { rootDir, servePidPath } from "./paths.js";
 import { buildSafeSrcdoc, META_CSP } from "./sanitize.js";
@@ -457,6 +458,25 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       .filter((h) => all || h.state !== "superseded")
       .map((h) => publicHandback(h, entries));
     sendJson(res, { handbacks }, { etag, "cache-control": "no-cache" });
+    return;
+  }
+  const handbackHtml = /^\/api\/handbacks\/(hb_[a-f0-9]+)\/html$/.exec(pathname);
+  if (handbackHtml && req.method === "GET") {
+    const handback = findHandback(handbackHtml[1]!);
+    const html = handback ? readHandbackHtml(handback) : undefined;
+    if (html === undefined) {
+      send(res, 404, "That handback has no card HTML.");
+      return;
+    }
+    // Plain text, not a page: the viewer puts it in a shadow root. Opened
+    // directly, it must never render in the viewer's origin.
+    res.writeHead(200, {
+      "content-type": "text/plain; charset=utf-8",
+      "content-security-policy": "default-src 'none'",
+      "x-content-type-options": "nosniff",
+      "cache-control": "no-cache",
+    });
+    res.end(sanitizeCardHtml(html));
     return;
   }
   const handbackReply = /^\/api\/handbacks\/(hb_[a-f0-9]+)\/replies$/.exec(pathname);

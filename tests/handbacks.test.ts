@@ -47,6 +47,10 @@ describe("handbacks", () => {
     expect(() => parseHandbackInput({ ...decide, title: "y".repeat(61) })).toThrow(/limit is 60/);
   });
 
+  it("rejects card HTML over 50KB, saying by how much", () => {
+    expect(() => parseHandbackInput({ ...decide, html: "x".repeat(50_001) })).toThrow(/50001 bytes; the limit is 50000/);
+  });
+
   it("requires an ask when the status is waiting on the user", () => {
     expect(() => parseHandbackInput({ ...decide, asks: [] })).toThrow(/at least one ask/);
     expect(parseHandbackInput({ status: "done", title: "Shipped", summary: "Released 0.7.0" }).asks).toEqual([]);

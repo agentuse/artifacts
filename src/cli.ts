@@ -208,11 +208,14 @@ export async function runCli(argv: string[]): Promise<void> {
     .command("handback")
     .description(
       "Hand the thread back to the user: what you did and what you need from them, as JSON " +
-        "(status, title ≤60, summary ≤140, did[], asks[]). Optionally attach a visual report.",
+        "(status, title ≤60, summary ≤140, did[], asks[], html). html is static HTML shown in the card under the " +
+        "question, with built-in styles; --attach adds a full report for anything longer or scripted.",
     )
     .argument("[file]", "JSON file with the handback; omit or use - to read stdin")
-    .option("--visual <path>", "HTML/markdown file or directory to show under the handback")
-    .action(async (file: string | undefined, opts: { visual?: string }) => {
+    .option("--html <file>", "static HTML for the card (≤50KB), instead of an html field in the JSON")
+    .option("--attach <path>", "HTML/markdown file or directory to attach as a full report")
+    .option("--visual <path>", "old name for --attach")
+    .action(async (file: string | undefined, opts: { html?: string; attach?: string; visual?: string }) => {
       const global = program.opts<GlobalOpts>();
       try {
         const raw = file && file !== "-" ? fs.readFileSync(file, "utf8") : fs.readFileSync(0, "utf8");
@@ -222,7 +225,16 @@ export async function runCli(argv: string[]): Promise<void> {
         } catch {
           throw new CliError("INVALID_INPUT", "handback: the input isn't valid JSON");
         }
-        const handback = await postHandback(input, { visual: opts.visual });
+        if (opts.html) {
+          if (!input || typeof input !== "object" || Array.isArray(input)) {
+            throw new CliError("INVALID_INPUT", "handback: the input must be a JSON object");
+          }
+          if ((input as { html?: unknown }).html) {
+            throw new CliError("INVALID_INPUT", "handback: pass the card HTML either as --html or as the html field, not both");
+          }
+          input = { ...input, html: fs.readFileSync(opts.html, "utf8") };
+        }
+        const handback = await postHandback(input, { visual: opts.attach ?? opts.visual });
         const url = handback.visual
           ? viewerLatestUrl({ port: currentPort() }, handback.projectId, handback.visual.slug)
           : undefined;

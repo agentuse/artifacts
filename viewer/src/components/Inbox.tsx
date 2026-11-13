@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, FileText, Send } from "lucide-react";
 import { postHandbackReply } from "../api";
 import { ArtifactPreview } from "./Render";
+import { CardHtml } from "./CardHtml";
 import { RelativeTime } from "./RelativeTime";
 import type { Handback, HandbackAsk, HandbackReply, HandbackStatus } from "../types";
 
@@ -123,6 +124,8 @@ function HandbackCard(props: {
 }) {
   const h = props.handback;
   const report = h.visualEntry;
+  // Earlier cards load their visual on request: they can pile up.
+  const [showHtml, setShowHtml] = useState(false);
   return (
     <article
       id={`hb-${h.id}`}
@@ -139,6 +142,10 @@ function HandbackCard(props: {
       {h.asks.map((ask) => (
         <Ask key={ask.id} handback={h} ask={ask} reply={h.replies.filter((r) => r.askId === ask.id).at(-1)} onReplied={props.onReplied} />
       ))}
+      {h.hasHtml && (props.preview || showHtml) && <CardHtml handbackId={h.id} />}
+      {h.hasHtml && !props.preview && !showHtml && (
+        <button type="button" className="btn hb-html-show" onClick={() => setShowHtml(true)}>Show visual</button>
+      )}
       {report && props.preview && (
         <button type="button" className="hb-visual" onClick={() => props.onOpenReport(h)} aria-label={`Open report: ${report.title}`}>
           <span className={"hb-visual-body " + report.type}>

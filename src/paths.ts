@@ -19,6 +19,10 @@ export function commentsPath(): string {
 export function handbacksPath(): string {
   return path.join(rootDir(), "handbacks.jsonl");
 }
+/** One file per handback that carries card HTML; kept out of the log because it can be 50KB. */
+export function handbackHtmlPath(id: string): string {
+  return path.join(rootDir(), "handback-html", `${id}.html`);
+}
 /** Append-only pin log. A pin outlives any one revision, so it isn't feed state. */
 export function pinsPath(): string {
   return path.join(rootDir(), "pins.jsonl");

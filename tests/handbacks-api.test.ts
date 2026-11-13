@@ -61,6 +61,22 @@ describe("handback routes", () => {
     expect(listed.handbacks[0]).toMatchObject({ state: "answered" });
   });
 
+  it("serves card HTML sanitized, as text, and 404s when there is none", async () => {
+    const posted = await postHandback({
+      status: "fyi", title: "Done", summary: "Shipped", did: [], asks: [], links: [],
+      html: '<div class="compare"><div class="pick">A</div><div>B</div></div><script>alert(1)</script><img src=x onerror=alert(1)>',
+    });
+    const res = await fetch(`${base}/api/handbacks/${posted.id}/html`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/plain");
+    const body = await res.text();
+    expect(body).toContain('<div class="compare"><div class="pick">A</div>');
+    expect(body).not.toMatch(/script|onerror/);
+    const listed = await (await fetch(`${base}/api/handbacks`)).json();
+    expect(listed.handbacks.find((h: { id: string }) => h.id === posted.id)).toMatchObject({ hasHtml: true });
+    expect((await fetch(`${base}/api/handbacks/${stored.id}/html`)).status).toBe(404);
+  });
+
   it("sends the report's feed entry with a handback, without its origin", async () => {
     const dir = tempProjectDir();
     try {

@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -37,10 +38,10 @@ const ask = z.object({
 const HANDBACK_DESCRIPTION =
   "Hand the thread back to the user when you finish or need them. It reaches their phone, so keep it short: " +
   "status (decide, test, access, failed, fyi, done), title ≤60, summary ≤140 (the notification text: what you did and what you need), " +
-  "did (≤5 lines), and for decide/test/access at least one ask. For decide, test and failed, attach a visual report " +
-  "(an HTML or markdown file, passed as visual): a diagram of the change, before and after screenshots, or the options " +
-  "side by side. The Inbox shows it under the question, and the user reads that, not your terminal. Text only is fine " +
-  "for done and fyi. A new handback replaces your previous open one. " +
+  "did (≤5 lines), and for decide/test/access at least one ask. For decide, test and failed, give the card a visual " +
+  "in html: static semantic HTML shown under the question with built-in styles (see the html field for the classes): " +
+  "the options side by side, before and after, or a small diagram. The user reads that, not your terminal. Text only " +
+  "is fine for done and fyi. Use attach for a longer or scripted report. A new handback replaces your previous open one. " +
   "When the user answers, a message in your terminal tells you to call handback_replies.";
 
 function result(value: unknown): { content: { type: "text"; text: string }[] } {
@@ -67,13 +68,24 @@ export function createMcpServer(version: string): McpServer {
         did: z.array(z.string()).optional(),
         asks: z.array(ask).optional(),
         links: z.array(z.object({ label: z.string(), url: z.string() })).optional(),
-        visual: z.string().optional().describe("path to an .html/.md file or a directory with index.html"),
+        html: z.string().optional().describe(
+          "static HTML for the card, shown under the question (≤50KB). Built-in styles; classes: " +
+            "compare (children side by side, add pick to one), before / after, ok / warn / bad pills, " +
+            "steps (an ol), kv (a dl), diagram (box / arrow children; add col to stack). No scripts, " +
+            "remote images or CDNs: images must be data: URLs or inline SVG.",
+        ),
+        htmlPath: z.string().optional().describe("path to a file with the card HTML, instead of html"),
+        attach: z.string().optional().describe("path to an .html/.md file or a directory with index.html, attached as a full report"),
+        visual: z.string().optional().describe("old name for attach"),
         agent: z.string().optional().describe("which agent you are: claude-code, codex, pi"),
       },
     },
-    async ({ visual, ...input }) => {
+    async ({ visual, attach, htmlPath, ...input }) => {
       try {
-        const handback = await postHandback(input, { visual: visual ? path.resolve(visual) : undefined });
+        if (htmlPath && input.html) throw new CliError("INVALID_INPUT", "handback: pass html or htmlPath, not both");
+        const html = htmlPath ? fs.readFileSync(path.resolve(htmlPath), "utf8") : input.html;
+        const report = attach ?? visual;
+        const handback = await postHandback({ ...input, ...(html ? { html } : {}) }, { visual: report ? path.resolve(report) : undefined });
         const port = isServerRunning()?.port ?? DEFAULT_PORT;
         const url = handback.visual ? viewerLatestUrl({ port }, handback.projectId, handback.visual.slug) : undefined;
         const inboxUrl = viewerHandbackUrl({ port }, handback.id);

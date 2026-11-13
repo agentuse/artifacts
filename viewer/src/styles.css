@@ -1464,6 +1464,30 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
 .hb-quiet { background: var(--pane-bg-elev); color: var(--muted); }
 .hb-title { margin: 0; font-size: 17px; line-height: 1.35; font-weight: 650; letter-spacing: -0.01em; text-wrap: balance; }
 .hb-summary { margin: -4px 0 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
+/* Card HTML renders in a shadow root under the question. contain: paint makes
+   this box the containing block even for position: fixed, and clips to it, so
+   nothing in an agent's HTML can draw over the answer buttons. */
+.hb-html-wrap { display: flex; flex-direction: column; gap: 8px; }
+.hb-html {
+  contain: paint;
+  position: relative;
+  isolation: isolate;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--tile-bg);
+}
+.hb-html-wrap.folded .hb-html { max-height: 560px; overflow: hidden; }
+.hb-html-wrap.folded .hb-html::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 56px;
+  background: linear-gradient(to bottom, transparent, var(--tile-bg));
+  pointer-events: none;
+}
+.hb-html-more, .hb-html-show { align-self: flex-start; min-height: 44px; }
+
 /* The report sits under the question: what the agent made, at card width.
    HTML renders at full size, not as the feed's half-scale thumbnail, because
    here it is the thing being read. Scripts stay off, as in every preview. */

@@ -1,9 +1,11 @@
 import fs from "node:fs";
+import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { MAX_CARD_HTML_BYTES } from "./cardHtml.js";
 import { CliError } from "./errors.js";
 import { appendJsonLine } from "./feed.js";
 import { captureOrigin, type AgentOrigin } from "./notify.js";
-import { handbacksPath } from "./paths.js";
+import { handbackHtmlPath, handbacksPath } from "./paths.js";
 import { resolveProject } from "./project.js";
 import { submitArtifact } from "./store.js";
 
@@ -50,6 +52,12 @@ export interface HandbackInput {
   links: HandbackLink[];
   /** Who wrote it, as the agent says: claude-code, codex, pi… */
   agent?: string;
+  /**
+   * The card's own visual: static HTML shown under the question, sanitized when
+   * served. Stored in its own file, so a parsed handback carries it only on the
+   * way in.
+   */
+  html?: string;
 }
 
 export interface HandbackReply {
@@ -65,13 +73,15 @@ export interface HandbackReply {
   readAt?: string;
 }
 
-export interface Handback extends HandbackInput {
+export interface Handback extends Omit<HandbackInput, "html"> {
   id: string;
   projectId: string;
   projectName: string;
   createdAt: string;
-  /** The submitted visual report, when there is one. */
+  /** The attached report, submitted as an ordinary artifact, when there is one. */
   visual?: { entryId: string; slug: string };
+  /** The card has HTML at handbackHtmlPath(id). */
+  hasHtml?: boolean;
   origin?: AgentOrigin;
   supersededAt?: string;
   replies: HandbackReply[];
@@ -221,6 +231,7 @@ export function parseHandbackInput(raw: unknown): HandbackInput {
     return { label: text(l.label, `links[${i}].label`, LIMITS.linkLabel)!, url };
   });
   const agent = text(h.agent, "agent", LIMITS.agent, { optional: true });
+  const html = parseHtml(h.html);
   return {
     status,
     title: text(h.title, "title", LIMITS.title)!,
@@ -229,7 +240,36 @@ export function parseHandbackInput(raw: unknown): HandbackInput {
     asks,
     links,
     ...(agent ? { agent } : {}),
+    ...(html ? { html } : {}),
   };
+}
+
+function parseHtml(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string") bad("html must be a string");
+  const bytes = Buffer.byteLength(value);
+  if (bytes > MAX_CARD_HTML_BYTES) {
+    bad(`html is ${bytes} bytes; the limit is ${MAX_CARD_HTML_BYTES}. Keep the card to what the user needs to decide, and attach a report for the rest.`);
+  }
+  return value.trim() || undefined;
+}
+
+/** The card HTML as the agent sent it, or undefined. The server sanitizes it on the way out. */
+export function readHandbackHtml(handback: Pick<Handback, "id" | "hasHtml">): string | undefined {
+  if (!handback.hasHtml) return undefined;
+  try {
+    return fs.readFileSync(handbackHtmlPath(handback.id), "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+function writeHandbackHtml(id: string, html: string): void {
+  const file = handbackHtmlPath(id);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp.${process.pid}`;
+  fs.writeFileSync(tmp, html);
+  fs.renameSync(tmp, file);
 }
 
 export function handbacksStamp(): string {
@@ -313,7 +353,7 @@ function append(line: HandbackLine): void {
 }
 
 export interface PostHandbackOptions {
-  /** A file or directory to submit as the visual report. */
+  /** A file or directory to submit as the attached report. */
   visual?: string;
   /** Directory that names the project; defaults to the process cwd. */
   cwd?: string;
@@ -325,7 +365,7 @@ export interface PostHandbackOptions {
  * to answer.
  */
 export async function postHandback(rawInput: unknown, opts: PostHandbackOptions = {}): Promise<Handback> {
-  const input = parseHandbackInput(rawInput);
+  const { html, ...input } = parseHandbackInput(rawInput);
   const cwd = opts.cwd ?? process.cwd();
   const project = resolveProject(cwd);
   // Filed under the handback's project, not wherever the agent wrote the file (often a scratch dir).
@@ -333,13 +373,17 @@ export async function postHandback(rawInput: unknown, opts: PostHandbackOptions 
     ? (await submitArtifact({ target: opts.visual, title: input.title, tags: ["handback"], cwd })).entry
     : undefined;
   const origin = captureOrigin();
+  const id = `hb_${randomBytes(8).toString("hex")}`;
+  // Written before the log line, so a card never points at HTML that isn't there.
+  if (html) writeHandbackHtml(id, html);
   const stored: StoredHandback = {
-    id: `hb_${randomBytes(8).toString("hex")}`,
+    id,
     projectId: project.projectId,
     projectName: project.name,
     createdAt: new Date().toISOString(),
     ...input,
     ...(visual ? { visual: { entryId: visual.id, slug: visual.slug } } : {}),
+    ...(html ? { hasHtml: true } : {}),
     ...(origin ? { origin } : {}),
   };
   if (origin) {

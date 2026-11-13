@@ -126,6 +126,8 @@ export interface Handback {
   links: Array<{ label: string; url: string }>;
   agent?: string;
   visual?: { entryId: string; slug: string };
+  /** The card carries its own HTML, fetched from /api/handbacks/:id/html. */
+  hasHtml?: boolean;
   /** The visual's feed entry, so the card can preview it. Missing once it's deleted. */
   visualEntry?: FeedEntry;
   replies: HandbackReply[];
