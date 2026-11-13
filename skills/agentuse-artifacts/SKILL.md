@@ -66,6 +66,7 @@ npx @agentuse/artifacts comments <slug>
 `submit` takes either a single file or a directory.
 
 - **A directory is one artifact.** Its entry file is `index.html`, `index.md`, or `index.agentuse`; supported assets (CSS, images, fonts, SVG, audio, video, and `.vtt` captions) are copied with it, so relative paths keep working. Media support includes `.mp4`, `.m4v`, `.mov`, `.webm`, `.mp3`, `.m4a`, `.aac`, `.wav`, `.ogg`, `.oga`, and `.flac`. Media and captions never compete as entry files.
+- **To embed audio or video in a markdown page, use image syntax:** `![Final cut](./final.mp4)` renders a player. Raw `<video>` or `<audio>` HTML in markdown is not rendered and shows as plain text; use an `index.html` entry if you need custom player markup.
 - **A single file is a one-file artifact, and any file goes.** Markdown, HTML, images and PDF render; video (mp4, mov, webm) and audio (mp3, m4a, wav) play; text, code and data (txt, csv, json, yaml, srt, ...) show verbatim; anything else (zip, key, docx, ...) gets a card with a Download button.
 
 ```txt

@@ -105,6 +105,16 @@ function assetUrl(entry: FeedEntry, src: string | undefined): string | undefined
   return bundleUrl(entry, resolved.join("/"));
 }
 
+const VIDEO_EXT = /\.(?:mp4|m4v|mov|webm)(?:[?#].*)?$/i;
+const AUDIO_EXT = /\.(?:mp3|m4a|aac|wav|ogg|oga|flac)(?:[?#].*)?$/i;
+
+function mediaKind(src: string | undefined): "video" | "audio" | undefined {
+  if (!src) return undefined;
+  if (VIDEO_EXT.test(src)) return "video";
+  if (AUDIO_EXT.test(src)) return "audio";
+  return undefined;
+}
+
 function isExternalHref(href: string | undefined): boolean {
   if (!href) return false;
   return /^(?:https?:|mailto:|tel:)/i.test(href) || href.startsWith("//");
@@ -272,9 +282,19 @@ function MarkdownBody(props: { entry: FeedEntry }) {
             remarkPlugins={[remarkGfm, remarkBreaks]}
             rehypePlugins={[rehypeHighlight]}
             components={{
-              img: ({ src, ...imgProps }) => (
-                <img {...imgProps} src={assetUrl(props.entry, src)} />
-              ),
+              // Raw <video> HTML is not rendered, so `![caption](clip.mp4)` is the
+              // markdown way to embed media from the bundle.
+              img: ({ src, alt, ...imgProps }) => {
+                const resolved = assetUrl(props.entry, src);
+                const kind = mediaKind(src);
+                if (kind === "video") {
+                  return <video src={resolved} controls playsInline preload="metadata" aria-label={alt} />;
+                }
+                if (kind === "audio") {
+                  return <audio src={resolved} controls preload="metadata" aria-label={alt} />;
+                }
+                return <img {...imgProps} alt={alt} src={resolved} />;
+              },
               a: ({ href, children, ...anchorProps }) =>
                 isExternalHref(href) ? (
                   <a {...anchorProps} href={href} target="_blank" rel="noopener noreferrer">

@@ -1323,6 +1323,19 @@ button, input { font: inherit; color: inherit; }
   margin: 1.2em auto;
   border: 1px solid var(--border);
 }
+.body .markdown video {
+  display: block;
+  max-width: 100%;
+  max-height: 80vh;
+  margin: 1.2em auto;
+  border-radius: 6px;
+  background: #000;
+}
+.body .markdown audio {
+  display: block;
+  width: 100%;
+  margin: 1.2em 0;
+}
 
 .body .markdown code {
   font-family: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
