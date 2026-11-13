@@ -46,6 +46,9 @@ struct SettingsView: View {
                 } footer: {
                     Text(notificationFooter)
                 }
+                Section("App icon") {
+                    AppIconPicker()
+                }
                 Section {
                     Button("Forget this Mac", role: .destructive) { confirmForget = true }
                 } footer: {
