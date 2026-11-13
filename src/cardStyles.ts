@@ -60,7 +60,7 @@ mark { background: var(--accent-soft); color: inherit; }
   background: var(--fg); color: var(--bg); font-size: 12px; font-weight: 700;
 }
 
-.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 8px 0; }
+.kv { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 4px 14px; margin: 8px 0; }
 .kv dt { color: var(--muted); font-size: 13px; }
 .kv dd { margin: 0; }
 
