@@ -1,0 +1,144 @@
+import SwiftUI
+
+/// Every artifact agents submitted, newest first, grouped by day. Search and
+/// the project filter run over what's loaded.
+struct FeedView: View {
+    @Environment(AppModel.self) private var model
+    @State private var entries: [FeedEntry] = []
+    @State private var pinned: [FeedEntry] = []
+    @State private var loaded = false
+    @State private var error: String?
+    @State private var query = ""
+    @State private var project: String?
+    @State private var open: FeedEntry?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let error {
+                    Label(error, systemImage: "wifi.exclamationmark")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondaryText)
+                }
+                if !filteredPinned.isEmpty {
+                    Section("Pinned") { ForEach(filteredPinned) { row($0) } }
+                }
+                ForEach(days, id: \.title) { day in
+                    Section(day.title) { ForEach(day.entries) { row($0) } }
+                }
+                if loaded && days.isEmpty && filteredPinned.isEmpty && error == nil {
+                    ContentUnavailableView.search(text: query)
+                        .listRowBackground(Color.clear)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Artifacts")
+            .searchable(text: $query)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Project", selection: $project) {
+                            Text("All projects").tag(String?.none)
+                            ForEach(projects, id: \.self) { Text($0).tag(String?.some($0)) }
+                        }
+                    } label: {
+                        Label(project ?? "All projects", systemImage: "line.3.horizontal.decrease")
+                    }
+                }
+            }
+            .overlay { if !loaded && error == nil { ProgressView() } }
+            .task { await load() }
+            .refreshable { await load() }
+            .fullScreenCover(item: $open) { ArtifactView(entry: $0) }
+        }
+    }
+
+    private func row(_ entry: FeedEntry) -> some View {
+        Button { open = entry } label: {
+            HStack(spacing: 12) {
+                TypeTile(type: entry.type)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.title).font(.headline).foregroundStyle(.primary)
+                    Text("\(entry.projectName) · \(entry.submittedAt.shortAge)")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.tertiaryText)
+                }
+            }
+            .padding(.vertical, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        // Titles in the label colour, not the tint: a list of green titles read as links.
+        .buttonStyle(.plain)
+    }
+
+    private func load() async {
+        guard let client = model.client else { return }
+        do {
+            let page = try await client.feed()
+            entries = page.entries
+            pinned = page.pinned ?? []
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+        loaded = true
+    }
+
+    private func matches(_ entry: FeedEntry) -> Bool {
+        (project == nil || entry.projectName == project) &&
+            (query.isEmpty || entry.title.localizedCaseInsensitiveContains(query) || entry.tags.contains { $0.localizedCaseInsensitiveContains(query) })
+    }
+
+    private var filteredPinned: [FeedEntry] { pinned.filter(matches) }
+
+    private var projects: [String] {
+        Array(Set((pinned + entries).map(\.projectName))).sorted()
+    }
+
+    private var days: [(title: String, entries: [FeedEntry])] {
+        let calendar = Calendar.current
+        let groups = Dictionary(grouping: entries.filter(matches)) { calendar.startOfDay(for: $0.submittedAt) }
+        return groups.keys.sorted(by: >).map { day in
+            let title = calendar.isDateInToday(day) ? "Today"
+                : calendar.isDateInYesterday(day) ? "Yesterday"
+                : day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+            return (title, groups[day]!.sorted { $0.submittedAt > $1.submittedAt })
+        }
+    }
+}
+
+/// What kind of file an artifact is, at a glance.
+struct TypeTile: View {
+    let type: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.title3)
+            .foregroundStyle(tint)
+            .frame(width: 44, height: 44)
+            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            .accessibilityHidden(true)
+    }
+
+    private var symbol: String {
+        switch type {
+        case "html": "chevron.left.forwardslash.chevron.right"
+        case "video": "play.fill"
+        case "audio": "waveform"
+        case "png", "jpg", "webp": "photo"
+        case "pdf": "doc.richtext"
+        case "markdown", "text", "agentuse": "doc.text"
+        default: "doc"
+        }
+    }
+
+    private var tint: Color {
+        switch type {
+        case "html": Theme.accent
+        case "video", "audio": .red
+        case "png", "jpg", "webp": .purple
+        default: .blue
+        }
+    }
+}

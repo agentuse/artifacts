@@ -1,0 +1,120 @@
+import SwiftUI
+import WebKit
+
+/// A handback's card visual: the sanitized page from /api/handbacks/:id/card,
+/// with scripts off, no stored data, and its own height so the handback
+/// scrolls as one page. Links open in Safari, never inside the card.
+struct CardWebView: UIViewRepresentable {
+    let url: URL
+    @Binding var height: CGFloat
+    /// Set once the page has loaded (or failed), so the panel can show a spinner until then.
+    @Binding var loaded: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(height: $height, loaded: $loaded) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.isScrollEnabled = false
+        view.scrollView.backgroundColor = .clear
+        view.navigationDelegate = context.coordinator
+        context.coordinator.observe(view)
+        view.load(URLRequest(url: url))
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        if view.url != url, !view.isLoading { view.load(URLRequest(url: url)) }
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        private var height: Binding<CGFloat>
+        private var loaded: Binding<Bool>
+        private var observation: NSKeyValueObservation?
+
+        init(height: Binding<CGFloat>, loaded: Binding<Bool>) {
+            self.height = height
+            self.loaded = loaded
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded.wrappedValue = true }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { loaded.wrappedValue = true }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { loaded.wrappedValue = true }
+
+        func observe(_ view: WKWebView) {
+            // With scripts off the page can't report its height; the scroll
+            // view's content size is the page's laid-out size.
+            observation = view.scrollView.observe(\.contentSize, options: [.new]) { [weak self] scroll, _ in
+                let next = ceil(scroll.contentSize.height)
+                DispatchQueue.main.async {
+                    guard let self, next > 0, abs(self.height.wrappedValue - next) > 0.5 else { return }
+                    self.height.wrappedValue = next
+                }
+            }
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            if action.navigationType == .linkActivated, let url = action.request.url {
+                await UIApplication.shared.open(url)
+                return .cancel
+            }
+            return .allow
+        }
+    }
+}
+
+/// An artifact opened full screen: the stored file the viewer serves, which
+/// for HTML is already sanitized and carries its CSP. Navigation stays inside
+/// this artifact's stored files; any other link opens in Safari.
+struct ArtifactWebView: UIViewRepresentable {
+    let url: URL
+    var onTap: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(scope: url, onTap: onTap) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.allowsInlineMediaPlayback = true
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        view.allowsBackForwardNavigationGestures = false
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
+        tap.delegate = context.coordinator
+        view.addGestureRecognizer(tap)
+        view.load(URLRequest(url: url))
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.onTap = onTap
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, UIGestureRecognizerDelegate {
+        let scope: URL
+        var onTap: () -> Void
+
+        init(scope: URL, onTap: @escaping () -> Void) {
+            self.scope = scope
+            self.onTap = onTap
+        }
+
+        @objc func tapped() { onTap() }
+
+        // The page keeps its own taps (links, buttons); this one only watches.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard let url = action.request.url else { return .cancel }
+            if url.host() == scope.host(), url.path().hasPrefix(scope.path()) { return .allow }
+            if action.navigationType == .linkActivated, ["http", "https", "mailto"].contains(url.scheme ?? "") {
+                await UIApplication.shared.open(url)
+            }
+            return .cancel
+        }
+    }
+}

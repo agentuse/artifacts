@@ -1,0 +1,61 @@
+# The Artifacts iPhone app. Generate the Xcode project with `xcodegen` in this
+# folder; Artifacts.xcodeproj is a build artifact and is not committed.
+name: Artifacts
+options:
+  bundleIdPrefix: io.agentuse
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    DEVELOPMENT_TEAM: ""
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Artifacts:
+    type: application
+    platform: iOS
+    sources:
+      - App/Sources
+      - App/Resources
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Artifacts
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+        # The viewer is reached over Tailscale (https on *.ts.net). Local
+        # networking lets a simulator talk to http://127.0.0.1:7878 too.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.agentuse.artifacts
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+  ArtifactsTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: Artifacts
+schemes:
+  Artifacts:
+    build:
+      targets:
+        Artifacts: all
+        ArtifactsTests: [test]
+    test:
+      targets:
+        - ArtifactsTests

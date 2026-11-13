@@ -1,0 +1,121 @@
+import Foundation
+
+/// Talks to the Artifacts viewer on the user's Mac, over Tailscale, exactly as
+/// the browser does. Tailscale is the login: there is no token. Writes carry the
+/// headers the viewer's request gate expects from its own page (an `Origin` of
+/// the viewer itself, `x-artifacts-share`, a JSON body), because that gate keeps
+/// out other websites, not other devices on the tailnet.
+struct APIClient {
+    let base: URL
+
+    enum Failure: LocalizedError {
+        case unreachable(String)
+        case server(Int, String)
+
+        var errorDescription: String? {
+            switch self {
+            case .unreachable(let host):
+                "Can't reach \(host). Tailscale may be off on this iPhone, or the Mac is asleep."
+            case .server(let code, let message):
+                message.isEmpty ? "The Mac answered \(code)." : message
+            }
+        }
+    }
+
+    /// Accepts what a person types: "artifacts-m5.example.ts.net", a full URL,
+    /// or "127.0.0.1:7878" in a simulator. Plain hosts get https; loopback gets http.
+    static func baseURL(from input: String) -> URL? {
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if !text.contains("://") {
+            let loopback = text.hasPrefix("127.") || text.hasPrefix("localhost")
+            text = (loopback ? "http://" : "https://") + text
+        }
+        guard var parts = URLComponents(string: text), let host = parts.host, !host.isEmpty else { return nil }
+        // Only the origin: a pasted inbox or artifact link still connects.
+        parts.path = ""
+        parts.query = nil
+        parts.fragment = nil
+        return parts.url
+    }
+
+    var hostLabel: String { base.host() ?? base.absoluteString }
+
+    func url(_ path: String) -> URL {
+        URL(string: path, relativeTo: base)!.absoluteURL
+    }
+
+    /// Returns nil when the server says nothing changed since `etag`.
+    func handbacks(etag: String?) async throws -> (handbacks: [Handback], etag: String?)? {
+        var request = URLRequest(url: url("/api/handbacks?all=1"))
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+        let (data, response) = try await send(request)
+        if response.statusCode == 304 { return nil }
+        let list = try JSONDecoder.api.decode(HandbackList.self, from: data)
+        return (list.handbacks, response.value(forHTTPHeaderField: "Etag"))
+    }
+
+    func feed() async throws -> FeedPage {
+        var request = URLRequest(url: url("/api/feed?limit=60"))
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, _) = try await send(request)
+        return try JSONDecoder.api.decode(FeedPage.self, from: data)
+    }
+
+    func reply(to handback: Handback, ask: HandbackAsk, optionId: String?, text: String?) async throws {
+        var body: [String: String] = ["askId": ask.id]
+        if let optionId { body["optionId"] = optionId }
+        if let text, !text.isEmpty { body["text"] = text }
+        var request = URLRequest(url: url("/api/handbacks/\(handback.id)/replies"))
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "x-artifacts-share")
+        request.setValue(origin, forHTTPHeaderField: "Origin")
+        _ = try await send(request)
+    }
+
+    func text(of entry: FeedEntry) async throws -> String {
+        let (data, _) = try await send(URLRequest(url: storeURL(entry)))
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The handback's card visual as a sandboxed page with the built-in styles.
+    func cardURL(_ handback: Handback) -> URL { url("/api/handbacks/\(handback.id)/card") }
+
+    /// The stored file itself, sanitized by the viewer for HTML.
+    func storeURL(_ entry: FeedEntry) -> URL { url("/api/store/\(entry.id)/") }
+
+    /// The viewer's own page for this artifact: what Share hands out.
+    func permalink(_ entry: FeedEntry) -> URL {
+        let project = entry.projectId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? entry.projectId
+        let slug = entry.slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? entry.slug
+        return url("/p/\(project)/\(slug)")
+    }
+
+    private var origin: String {
+        var parts = URLComponents()
+        parts.scheme = base.scheme
+        parts.host = base.host()
+        parts.port = base.port
+        return parts.string ?? base.absoluteString
+    }
+
+    private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        var request = request
+        request.timeoutInterval = 15
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch let error as URLError where error.code != .cancelled {
+            throw Failure.unreachable(hostLabel)
+        }
+        guard let http = response as? HTTPURLResponse else { throw Failure.unreachable(hostLabel) }
+        guard (200..<300).contains(http.statusCode) || http.statusCode == 304 else {
+            throw Failure.server(http.statusCode, String(decoding: data, as: UTF8.self))
+        }
+        return (data, http)
+    }
+}

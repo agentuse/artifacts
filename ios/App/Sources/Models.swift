@@ -1,0 +1,167 @@
+import Foundation
+
+/// The viewer's API shapes, mirrored from viewer/src/types.ts. Decoding is
+/// lenient where the server may add fields later: unknown keys are ignored.
+
+enum HandbackStatus: String, Decodable {
+    case decide, test, access, failed, fyi, done
+
+    var label: String {
+        switch self {
+        case .decide: "Decide"
+        case .test: "Test"
+        case .access: "Needs access"
+        case .failed: "Failed"
+        case .fyi: "FYI"
+        case .done: "Done"
+        }
+    }
+
+    /// Waiting on the user, while the handback is still open.
+    var needsYou: Bool { self == .decide || self == .test || self == .access }
+}
+
+struct HandbackOption: Decodable, Identifiable, Hashable {
+    let id: String
+    let label: String
+    let detail: String?
+    let recommended: Bool?
+}
+
+struct HandbackAsk: Decodable, Identifiable, Hashable {
+    enum Kind: String, Decodable { case choice, steps, access, text }
+    let id: String
+    let kind: Kind
+    let question: String
+    let options: [HandbackOption]
+    let steps: [String]
+    let need: String?
+
+    enum CodingKeys: String, CodingKey { case id, kind, question, options, steps, need }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        question = try c.decode(String.self, forKey: .question)
+        options = try c.decodeIfPresent([HandbackOption].self, forKey: .options) ?? []
+        steps = try c.decodeIfPresent([String].self, forKey: .steps) ?? []
+        need = try c.decodeIfPresent(String.self, forKey: .need)
+    }
+}
+
+struct HandbackReply: Decodable, Identifiable, Hashable {
+    let id: String
+    let askId: String
+    let optionId: String?
+    let text: String?
+    let createdAt: Date
+    let deliveredAt: Date?
+    let readAt: Date?
+
+    var deliveryLabel: String {
+        if readAt != nil { return "The agent read it" }
+        if deliveredAt != nil { return "Sent to the agent" }
+        return "Waiting to reach the agent"
+    }
+}
+
+struct HandbackLink: Decodable, Hashable {
+    let label: String
+    let url: URL
+}
+
+struct Handback: Decodable, Identifiable, Hashable {
+    enum State: String, Decodable { case open, answered, superseded }
+
+    let id: String
+    let projectId: String
+    let projectName: String
+    let createdAt: Date
+    let status: HandbackStatus
+    let title: String
+    let summary: String
+    let did: [String]
+    let asks: [HandbackAsk]
+    let links: [HandbackLink]
+    let agent: String?
+    let hasHtml: Bool?
+    let visualEntry: FeedEntry?
+    let replies: [HandbackReply]
+    let state: State
+
+    var needsYou: Bool { state == .open && status.needsYou }
+
+    func reply(for ask: HandbackAsk) -> HandbackReply? {
+        replies.last { $0.askId == ask.id }
+    }
+
+    var unansweredAsks: [HandbackAsk] {
+        asks.filter { ask in !replies.contains { $0.askId == ask.id } }
+    }
+
+    /// "project · agent", with the agent's name spelled one way.
+    var origin: String {
+        [projectName, AgentName.display(agent)].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+enum AgentName {
+    /// Agents report themselves as "claude-code", "Claude Code", "codex"…:
+    /// show one name each, and keep any label after it.
+    static func display(_ agent: String?) -> String? {
+        guard let agent = agent?.trimmingCharacters(in: .whitespaces), !agent.isEmpty else { return nil }
+        let lower = agent.lowercased()
+        for (prefix, name) in [("claude-code", "Claude Code"), ("claude code", "Claude Code"), ("claude_code", "Claude Code"), ("codex", "Codex"), ("claude", "Claude Code")]
+        where lower.hasPrefix(prefix) {
+            let rest = agent.dropFirst(prefix.count)
+            if let next = rest.first, next.isLetter || next.isNumber { continue }
+            return name + rest
+        }
+        return agent
+    }
+}
+
+struct FeedEntry: Decodable, Identifiable, Hashable {
+    let id: String
+    let projectId: String
+    let projectName: String
+    let slug: String
+    let rev: Int
+    let title: String
+    let tags: [String]
+    let type: String
+    let entry: String
+    let submittedAt: Date
+}
+
+struct FeedPage: Decodable {
+    let entries: [FeedEntry]
+    let pinned: [FeedEntry]?
+}
+
+struct HandbackList: Decodable {
+    let handbacks: [Handback]
+}
+
+extension JSONDecoder {
+    /// The server writes ISO 8601 with milliseconds.
+    static let api: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let text = try decoder.singleValueContainer().decode(String.self)
+            if let date = ISO8601.withFraction.date(from: text) ?? ISO8601.plain.date(from: text) { return date }
+            throw DecodingError.dataCorruptedError(in: try decoder.singleValueContainer(), debugDescription: "Not an ISO 8601 date: \(text)")
+        }
+        return decoder
+    }()
+}
+
+private enum ISO8601 {
+    static let withFraction: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    static let plain = ISO8601DateFormatter()
+}
