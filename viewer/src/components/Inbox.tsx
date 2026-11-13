@@ -63,8 +63,11 @@ function useInboxKeys(enabled: boolean, onMove: (step: number) => void, detail: 
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
-      // A focused button or link already acts on Enter; typing needs its keys.
-      if (target?.closest("input, textarea, button, a, summary, [contenteditable]")) return;
+      // Typing needs every key. A focused row, button or link keeps Enter for
+      // itself, but j/k and 1–4 still work, so the list can be driven from it.
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      // A list row is the exception: it is already open, so Enter sends from it.
+      if (e.key === "Enter" && target?.closest("button, a, summary") && !target.closest(".ib-row")) return;
       const root = detail.current;
       if (e.key === "j") onMove(1);
       else if (e.key === "k") onMove(-1);
@@ -122,7 +125,12 @@ export function Inbox(props: {
     if (!open) return;
     detailRef.current?.scrollTo({ top: 0 });
     if (!wide) window.scrollTo({ top: 0 });
-    else document.getElementById(`hb-row-${open.id}`)?.scrollIntoView({ block: "nearest" });
+    else {
+      const row = document.getElementById(`hb-row-${open.id}`);
+      // Focus follows j/k when it was in the list, so Tab and Enter act on the new row.
+      if (document.activeElement?.closest(".ib-list")) row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "nearest" });
+    }
   }, [open?.id, wide]);
 
   const row = (h: Handback) => (
