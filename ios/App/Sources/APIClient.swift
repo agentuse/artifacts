@@ -121,6 +121,9 @@ struct APIClient {
     /// The handback's card visual as a sandboxed page with the built-in styles.
     func cardURL(_ handback: Handback) -> URL { url("/api/handbacks/\(handback.id)/card") }
 
+    /// One attached screenshot or recording, streamed with byte ranges.
+    func mediaURL(_ handback: Handback, _ index: Int) -> URL { url("/api/handbacks/\(handback.id)/media/\(index)") }
+
     /// The stored file itself, sanitized by the viewer for HTML.
     func storeURL(_ entry: FeedEntry) -> URL { url("/api/store/\(entry.id)/") }
 

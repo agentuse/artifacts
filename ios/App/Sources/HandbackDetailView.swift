@@ -24,6 +24,10 @@ struct HandbackDetailView: View {
                         .font(.footnote)
                         .foregroundStyle(Theme.tertiaryText)
                 }
+                // The result itself leads, above the question.
+                if !(handback.media ?? []).isEmpty, let client = model.client {
+                    Panel { MediaGallery(handback: handback, client: client) }
+                }
                 if !handback.asks.isEmpty {
                     Panel {
                         ForEach(Array(handback.asks.enumerated()), id: \.element.id) { offset, ask in

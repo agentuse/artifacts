@@ -71,6 +71,14 @@ struct HandbackLink: Decodable, Hashable {
     let url: URL
 }
 
+/// A screenshot or recording the agent attached: usually the result itself.
+struct HandbackMedia: Decodable, Hashable {
+    enum Kind: String, Decodable { case image, video }
+    let name: String
+    let type: Kind
+    let bytes: Int
+}
+
 struct Handback: Decodable, Identifiable, Hashable {
     enum State: String, Decodable { case open, answered, superseded, dismissed }
 
@@ -87,6 +95,7 @@ struct Handback: Decodable, Identifiable, Hashable {
     let agent: String?
     let hasHtml: Bool?
     let visualEntry: FeedEntry?
+    let media: [HandbackMedia]?
     let replies: [HandbackReply]
     let state: State
 
