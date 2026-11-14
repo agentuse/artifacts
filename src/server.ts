@@ -15,7 +15,7 @@ import {
   readFeedEntries,
   type FeedEntry,
 } from "./feed.js";
-import { readHandbackHtml, findHandback, addHandbackReply, handbacksStamp, readHandbacks, setHandbackDismissed, type Handback } from "./handbacks.js";
+import { readHandbackHtml, findHandback, addHandbackReply, handbacksStamp, readHandbacks, setHandbackDismissed, handbackMediaFile, mediaMime, type Handback } from "./handbacks.js";
 import { sanitizeCardHtml } from "./cardHtml.js";
 import { cardPage } from "./cardStyles.js";
 import { addDevice, apnsConfig, deliverPendingPushes, parseDeviceInput, removeDevice } from "./push.js";
@@ -479,6 +479,21 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       "cache-control": "no-cache",
     });
     res.end(sanitizeCardHtml(html));
+    return;
+  }
+  // Screenshots and recordings attached to a handback. Streamed with byte
+  // ranges, because Safari won't play a video without them. A handback is never
+  // edited, so its media is immutable.
+  const handbackMedia = /^\/api\/handbacks\/(hb_[a-f0-9]+)\/media\/(\d+)$/.exec(pathname);
+  if (handbackMedia && req.method === "GET") {
+    const handback = findHandback(handbackMedia[1]!);
+    const file = handback ? handbackMediaFile(handback, Number(handbackMedia[2])) : undefined;
+    const mime = file ? mediaMime(file) : undefined;
+    if (!file || !mime) {
+      send(res, 404, "That handback has no such media.");
+      return;
+    }
+    sendFile(req, res, file, { "content-type": mime, "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff" }, { csp: "default-src 'none'" });
     return;
   }
   // The same card as a page, for the iPhone app's web view. `sandbox` in the

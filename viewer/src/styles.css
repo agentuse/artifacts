@@ -1845,3 +1845,20 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
 .hb-note { margin: 0; font-size: 12px; }
 .hb-links { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
 .hb-links a.btn { text-decoration: none; color: inherit; }
+
+/* Attached screenshots and recordings: the result itself, so they lead the visual. */
+.ib-media { display: flex; flex-direction: column; gap: 12px; }
+.ib-media-video { width: 100%; max-height: 480px; border-radius: 12px; background: #000; }
+.ib-media-strip { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x proximity; }
+.ib-media-thumb { flex: none; height: 260px; padding: 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--pane-bg); cursor: zoom-in; scroll-snap-align: start; }
+.ib-media-thumb img { display: block; height: 100%; width: auto; max-width: 70vw; object-fit: contain; }
+.ib-lightbox {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  background: rgba(0, 0, 0, 0.95);
+}
+.ib-lightbox img { max-width: 100%; max-height: calc(100% - 64px); object-fit: contain; border-radius: 8px; }
+.ib-lightbox-bar { display: flex; align-items: center; gap: 8px; color: #fff; }
+.ib-lightbox-name { font-size: 14px; opacity: 0.85; max-width: 50vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-lightbox-btn { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0 12px; border: none; border-radius: 10px; background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }

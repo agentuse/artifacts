@@ -75,17 +75,24 @@ export function createMcpServer(version: string): McpServer {
             "remote images or CDNs: images must be data: URLs or inline SVG.",
         ),
         htmlPath: z.string().optional().describe("path to a file with the card HTML, instead of html"),
+        media: z.array(z.string()).optional().describe(
+          "paths to screenshots or recordings the work produced (png, jpg, webp, gif, mp4, mov, webm; up to 8). " +
+            "Shown first on the card. When the work made images or video, attach them: they are the visual.",
+        ),
         attach: z.string().optional().describe("path to an .html/.md file or a directory with index.html, attached as a full report"),
         visual: z.string().optional().describe("old name for attach"),
         agent: z.string().optional().describe("which agent you are: claude-code, codex, pi"),
       },
     },
-    async ({ visual, attach, htmlPath, ...input }) => {
+    async ({ visual, attach, htmlPath, media, ...input }) => {
       try {
         if (htmlPath && input.html) throw new CliError("INVALID_INPUT", "handback: pass html or htmlPath, not both");
         const html = htmlPath ? fs.readFileSync(path.resolve(htmlPath), "utf8") : input.html;
         const report = attach ?? visual;
-        const handback = await postHandback({ ...input, ...(html ? { html } : {}) }, { visual: report ? path.resolve(report) : undefined });
+        const handback = await postHandback({ ...input, ...(html ? { html } : {}) }, {
+          visual: report ? path.resolve(report) : undefined,
+          media: media?.map((m) => path.resolve(m)),
+        });
         const port = isServerRunning()?.port ?? DEFAULT_PORT;
         const url = handback.visual ? viewerLatestUrl({ port }, handback.projectId, handback.visual.slug) : undefined;
         const inboxUrl = viewerHandbackUrl({ port }, handback.id);

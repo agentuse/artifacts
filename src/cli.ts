@@ -213,9 +213,10 @@ export async function runCli(argv: string[]): Promise<void> {
     )
     .argument("[file]", "JSON file with the handback; omit or use - to read stdin")
     .option("--html <file>", "static HTML for the card (≤50KB), instead of an html field in the JSON")
+    .option("--media <paths...>", "screenshots or recordings the work produced (png, jpg, webp, gif, mp4, mov, webm; up to 8), shown first on the card")
     .option("--attach <path>", "HTML/markdown file or directory to attach as a full report")
     .option("--visual <path>", "old name for --attach")
-    .action(async (file: string | undefined, opts: { html?: string; attach?: string; visual?: string }) => {
+    .action(async (file: string | undefined, opts: { html?: string; media?: string[]; attach?: string; visual?: string }) => {
       const global = program.opts<GlobalOpts>();
       try {
         const raw = file && file !== "-" ? fs.readFileSync(file, "utf8") : fs.readFileSync(0, "utf8");
@@ -234,7 +235,7 @@ export async function runCli(argv: string[]): Promise<void> {
           }
           input = { ...input, html: fs.readFileSync(opts.html, "utf8") };
         }
-        const handback = await postHandback(input, { visual: opts.attach ?? opts.visual });
+        const handback = await postHandback(input, { visual: opts.attach ?? opts.visual, media: opts.media });
         const url = handback.visual
           ? viewerLatestUrl({ port: currentPort() }, handback.projectId, handback.visual.slug)
           : undefined;
@@ -243,6 +244,7 @@ export async function runCli(argv: string[]): Promise<void> {
           human(`✓ handback ${handback.id} (${handback.status}): ${handback.title}`);
           human(`  Inbox: ${inboxUrl}`);
           if (url) human(`  Report: ${url}`);
+          if (handback.media?.length) human(`  Media: ${handback.media.length} file${handback.media.length === 1 ? "" : "s"} on the card`);
           human(`  End your reply to the user with the Inbox link.`);
           if (handback.asks.length) human(`  When the user answers you'll be told; read it with: artifacts replies ${handback.id}`);
         });

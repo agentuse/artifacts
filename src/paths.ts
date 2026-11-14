@@ -31,6 +31,10 @@ export function devicesPath(): string {
 export function pushStatePath(): string {
   return path.join(rootDir(), "push-state.json");
 }
+/** Screenshots and recordings attached to one handback, numbered in the order given. */
+export function handbackMediaDir(id: string): string {
+  return path.join(rootDir(), "handback-media", id);
+}
 /** Append-only pin log. A pin outlives any one revision, so it isn't feed state. */
 export function pinsPath(): string {
   return path.join(rootDir(), "pins.jsonl");

@@ -5,7 +5,7 @@ import { MAX_CARD_HTML_BYTES } from "./cardHtml.js";
 import { CliError } from "./errors.js";
 import { appendJsonLine } from "./feed.js";
 import { captureOrigin, type AgentOrigin } from "./notify.js";
-import { handbackHtmlPath, handbacksPath } from "./paths.js";
+import { handbackHtmlPath, handbackMediaDir, handbacksPath } from "./paths.js";
 import { resolveProject } from "./project.js";
 import { submitArtifact } from "./store.js";
 
@@ -73,6 +73,17 @@ export interface HandbackReply {
   readAt?: string;
 }
 
+/**
+ * A screenshot or recording the agent attached: usually the actual output the
+ * user wants to see (App Store screens, a demo video), so cards show these first.
+ */
+export interface HandbackMedia {
+  /** The file name as given, for captions and downloads. */
+  name: string;
+  type: "image" | "video";
+  bytes: number;
+}
+
 export interface Handback extends Omit<HandbackInput, "html"> {
   id: string;
   projectId: string;
@@ -82,6 +93,8 @@ export interface Handback extends Omit<HandbackInput, "html"> {
   visual?: { entryId: string; slug: string };
   /** The card has HTML at handbackHtmlPath(id). */
   hasHtml?: boolean;
+  /** Served from /api/handbacks/:id/media/:index, in this order. */
+  media?: HandbackMedia[];
   origin?: AgentOrigin;
   supersededAt?: string;
   /** The user put it aside without answering (handled elsewhere, or nothing to say). */
@@ -275,6 +288,65 @@ function writeHandbackHtml(id: string, html: string): void {
   fs.renameSync(tmp, file);
 }
 
+const MEDIA_TYPES: Record<string, { type: HandbackMedia["type"]; mime: string }> = {
+  ".png": { type: "image", mime: "image/png" },
+  ".jpg": { type: "image", mime: "image/jpeg" },
+  ".jpeg": { type: "image", mime: "image/jpeg" },
+  ".webp": { type: "image", mime: "image/webp" },
+  ".gif": { type: "image", mime: "image/gif" },
+  ".mp4": { type: "video", mime: "video/mp4" },
+  ".m4v": { type: "video", mime: "video/mp4" },
+  ".mov": { type: "video", mime: "video/quicktime" },
+  ".webm": { type: "video", mime: "video/webm" },
+};
+export const MAX_MEDIA_FILES = 8;
+const MAX_MEDIA_BYTES = 500 * 1024 * 1024;
+
+/** What a stored media file is served as, from its extension. */
+export function mediaMime(name: string): string | undefined {
+  return MEDIA_TYPES[path.extname(name).toLowerCase()]?.mime;
+}
+
+/** Checked before anything is written, so a bad file fails the whole handback. */
+function checkMedia(paths: string[]): { source: string; name: string; type: HandbackMedia["type"]; bytes: number }[] {
+  if (paths.length > MAX_MEDIA_FILES) {
+    throw new CliError("INVALID_INPUT", `handback: ${paths.length} media files; the limit is ${MAX_MEDIA_FILES}. Pick the ones that show the result.`);
+  }
+  let total = 0;
+  return paths.map((source) => {
+    const kind = MEDIA_TYPES[path.extname(source).toLowerCase()];
+    if (!kind) throw new CliError("INVALID_INPUT", `handback: ${source} isn't an image or video the card can show (png, jpg, webp, gif, mp4, mov, webm).`);
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(source);
+    } catch {
+      throw new CliError("INVALID_INPUT", `handback: can't read ${source}.`);
+    }
+    if (!stat.isFile()) throw new CliError("INVALID_INPUT", `handback: ${source} isn't a file.`);
+    total += stat.size;
+    if (total > MAX_MEDIA_BYTES) throw new CliError("INVALID_INPUT", "handback: media files add up to more than 500MB; attach fewer or shorter ones.");
+    return { source, name: path.basename(source), type: kind.type, bytes: stat.size };
+  });
+}
+
+/** Copied into a temp folder and renamed into place, like an artifact bundle. */
+function copyMedia(id: string, files: ReturnType<typeof checkMedia>): HandbackMedia[] {
+  const dir = handbackMediaDir(id);
+  const tmp = `${dir}.tmp.${process.pid}`;
+  fs.mkdirSync(tmp, { recursive: true });
+  files.forEach((f, i) => fs.copyFileSync(f.source, path.join(tmp, `${i}${path.extname(f.name).toLowerCase()}`)));
+  fs.renameSync(tmp, dir);
+  return files.map(({ name, type, bytes }) => ({ name, type, bytes }));
+}
+
+/** The stored file for one attached media item, or undefined. */
+export function handbackMediaFile(handback: Pick<Handback, "id" | "media">, index: number): string | undefined {
+  const item = handback.media?.[index];
+  if (!item) return undefined;
+  const file = path.join(handbackMediaDir(handback.id), `${index}${path.extname(item.name).toLowerCase()}`);
+  return fs.existsSync(file) ? file : undefined;
+}
+
 export function handbacksStamp(): string {
   const file = handbacksPath();
   try {
@@ -364,6 +436,8 @@ function append(line: HandbackLine): void {
 export interface PostHandbackOptions {
   /** A file or directory to submit as the attached report. */
   visual?: string;
+  /** Screenshots and recordings to show on the card, in order. */
+  media?: string[];
   /** Directory that names the project; defaults to the process cwd. */
   cwd?: string;
 }
@@ -381,10 +455,12 @@ export async function postHandback(rawInput: unknown, opts: PostHandbackOptions 
   const visual = opts.visual
     ? (await submitArtifact({ target: opts.visual, title: input.title, tags: ["handback"], cwd })).entry
     : undefined;
+  const mediaFiles = checkMedia(opts.media ?? []);
   const origin = captureOrigin();
   const id = `hb_${randomBytes(8).toString("hex")}`;
-  // Written before the log line, so a card never points at HTML that isn't there.
+  // Written before the log line, so a card never points at HTML or media that isn't there.
   if (html) writeHandbackHtml(id, html);
+  const media = mediaFiles.length ? copyMedia(id, mediaFiles) : undefined;
   const stored: StoredHandback = {
     id,
     projectId: project.projectId,
@@ -393,6 +469,7 @@ export async function postHandback(rawInput: unknown, opts: PostHandbackOptions 
     ...input,
     ...(visual ? { visual: { entryId: visual.id, slug: visual.slug } } : {}),
     ...(html ? { hasHtml: true } : {}),
+    ...(media ? { media } : {}),
     ...(origin ? { origin } : {}),
   };
   if (origin) {

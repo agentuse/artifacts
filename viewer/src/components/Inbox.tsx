@@ -35,6 +35,16 @@ function agentName(agent: string | undefined): string | undefined {
   return name + (match[2] ?? "");
 }
 
+/** "6 images, 1 video": what's on the card, for the row. */
+function mediaCount(h: Handback): string {
+  const media = h.media ?? [];
+  const images = media.filter((m) => m.type === "image").length;
+  const videos = media.length - images;
+  return [images ? `${images} image${images === 1 ? "" : "s"}` : "", videos ? `${videos} video${videos === 1 ? "" : "s"}` : ""]
+    .filter(Boolean)
+    .join(", ");
+}
+
 function origin(h: Handback): string {
   return [h.projectName, agentName(h.agent)].filter(Boolean).join(" · ");
 }
@@ -325,7 +335,7 @@ function InboxRow(props: { handback: Handback; selected: boolean; onSelect: () =
             </span>
           </span>
         )}
-        {waiting && <span className="ib-meta">{origin(h)}</span>}
+        {waiting && <span className="ib-meta">{[origin(h), mediaCount(h)].filter(Boolean).join(" · ")}</span>}
       </span>
     </a>
   );
@@ -359,6 +369,9 @@ function HandbackDetail(props: {
 }) {
   const h = props.handback;
   const report = h.visualEntry;
+  const media = h.media ?? [];
+  // Media is the result itself, so it gets its own full-width panel above the
+  // question; the card HTML and report stay beside it as supporting detail.
   const hasVisual = h.hasHtml || !!report;
   const waiting = needsYou(h);
   const statusClass = waiting ? "" : h.status === "failed" ? " ib-chip-bad" : " ib-chip-quiet";
@@ -392,6 +405,12 @@ function HandbackDetail(props: {
           <p>You dismissed this. The agent wasn't told; you can still answer it.</p>
           <button type="button" className="btn" onClick={() => props.onDismiss(false)}>Back to Needs you</button>
         </div>
+      )}
+
+      {media.length > 0 && (
+        <section className="ib-panel" aria-label="Screenshots and recordings">
+          <MediaGallery handbackId={h.id} media={media} />
+        </section>
       )}
 
       {(h.asks.length > 0 || hasVisual) && (
@@ -547,6 +566,71 @@ function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackRepl
         </p>
       )}
       {error && <p className="hb-error">{error}</p>}
+    </div>
+  );
+}
+
+/**
+ * The screenshots and recordings the agent attached: usually the result
+ * itself, so they lead the visual. Images open full size; videos play inline.
+ */
+function MediaGallery(props: { handbackId: string; media: NonNullable<Handback["media"]> }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const src = (i: number) => `/api/handbacks/${encodeURIComponent(props.handbackId)}/media/${i}`;
+  const indexed = props.media.map((m, i) => ({ ...m, i }));
+  const images = indexed.filter((m) => m.type === "image");
+  const videos = indexed.filter((m) => m.type === "video");
+  const step = (by: number) => {
+    if (open === null) return;
+    const at = images.findIndex((m) => m.i === open);
+    const next = images[(at + by + images.length) % images.length];
+    if (next) setOpen(next.i);
+  };
+
+  useEffect(() => {
+    if (open === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(null);
+      else if (e.key === "ArrowRight") step(1);
+      else if (e.key === "ArrowLeft") step(-1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  return (
+    <div className="ib-media">
+      {videos.map((m) => (
+        <video key={m.i} className="ib-media-video" src={src(m.i)} controls playsInline muted preload="metadata" aria-label={m.name} />
+      ))}
+      {images.length > 0 && (
+        <div className="ib-media-strip" role="list">
+          {images.map((m) => (
+            <button key={m.i} type="button" role="listitem" className="ib-media-thumb" onClick={() => setOpen(m.i)} aria-label={`Open ${m.name}`}>
+              <img src={src(m.i)} alt={m.name} loading="lazy" />
+            </button>
+          ))}
+        </div>
+      )}
+      {open !== null && (
+        <div className="ib-lightbox" role="dialog" aria-modal="true" aria-label={props.media[open]?.name} onClick={() => setOpen(null)}>
+          <img src={src(open)} alt={props.media[open]?.name} onClick={(e) => e.stopPropagation()} />
+          <div className="ib-lightbox-bar" onClick={(e) => e.stopPropagation()}>
+            {images.length > 1 && (
+              <button type="button" className="ib-lightbox-btn" onClick={() => step(-1)} aria-label="Previous image">
+                <ChevronLeft size={22} aria-hidden="true" />
+              </button>
+            )}
+            <span className="ib-lightbox-name">{props.media[open]?.name}</span>
+            {images.length > 1 && (
+              <button type="button" className="ib-lightbox-btn" onClick={() => step(1)} aria-label="Next image">
+                <ChevronRight size={22} aria-hidden="true" />
+              </button>
+            )}
+            <button type="button" className="ib-lightbox-btn" onClick={() => setOpen(null)}>Close</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
