@@ -7,6 +7,7 @@ struct InboxView: View {
     @Environment(AppModel.self) private var model
     @State private var selection: String?
     @State private var showAllDone = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
     private static let doneShown = 5
 
     var body: some View {
@@ -41,12 +42,24 @@ struct InboxView: View {
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             if !Task.isCancelled { model.undoDismiss = nil }
         }
+        // Where the list and the handback sit side by side (iPad, the open
+        // Duo), never leave the handback side blank: open the first one
+        // waiting, as the web Inbox does on desktop. On a phone the list stays.
+        .onChange(of: openFirstKey, initial: true) { _, _ in
+            guard sizeClass == .regular, selection == nil, model.openRequest == nil, let first = order.first else { return }
+            selection = first.id
+        }
         // A tapped notification opens its handback.
         .onChange(of: model.openRequest, initial: true) { _, id in
             guard let id else { return }
             selection = id
             model.openRequest = nil
         }
+    }
+
+    /// Changes when it's worth checking for an empty handback side again.
+    private var openFirstKey: String {
+        "\(sizeClass == .regular)|\(selection ?? "")|\(order.first?.id ?? "")"
     }
 
     private func dismiss(_ handback: Handback) {
