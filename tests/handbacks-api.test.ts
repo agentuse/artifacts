@@ -77,6 +77,20 @@ describe("handback routes", () => {
     expect((await fetch(`${base}/api/handbacks/${stored.id}/html`)).status).toBe(404);
   });
 
+  it("dismisses a handback only through the gate", async () => {
+    const posted = await postHandback({
+      status: "decide", title: "Pick", summary: "s",
+      asks: [{ kind: "choice", id: "q", question: "Which?", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }],
+    });
+    const url = `${base}/api/handbacks/${posted.id}/dismiss`;
+    expect((await fetch(url, { method: "POST", body: JSON.stringify({ dismissed: true }) })).status).toBe(403);
+    const ok = await fetch(url, { method: "POST", headers: allowed, body: JSON.stringify({ dismissed: true }) });
+    expect(await ok.json()).toEqual({ state: "dismissed" });
+    const listed = await (await fetch(`${base}/api/handbacks`)).json();
+    expect(listed.handbacks.find((h: { id: string }) => h.id === posted.id)).toMatchObject({ state: "dismissed" });
+    expect((await fetch(url, { method: "POST", headers: allowed, body: JSON.stringify({ dismissed: "yes" }) })).status).toBe(400);
+  });
+
   it("registers an iPhone for push only through the gate", async () => {
     const body = JSON.stringify({ token: "b".repeat(64), environment: "development", name: "Duo" });
     expect((await fetch(`${base}/api/devices`, { method: "POST", body })).status).toBe(403);

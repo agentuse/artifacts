@@ -15,7 +15,7 @@ import {
   readFeedEntries,
   type FeedEntry,
 } from "./feed.js";
-import { readHandbackHtml, findHandback, addHandbackReply, handbacksStamp, readHandbacks, type Handback } from "./handbacks.js";
+import { readHandbackHtml, findHandback, addHandbackReply, handbacksStamp, readHandbacks, setHandbackDismissed, type Handback } from "./handbacks.js";
 import { sanitizeCardHtml } from "./cardHtml.js";
 import { cardPage } from "./cardStyles.js";
 import { addDevice, apnsConfig, deliverPendingPushes, parseDeviceInput, removeDevice } from "./push.js";
@@ -517,6 +517,25 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
         removeDevice(parseDeviceInput(body).token);
         sendJson(res, { removed: true }, { "cache-control": "no-store" });
       }
+    } catch (e) {
+      send(res, e instanceof CliError && e.code === "INVALID_INPUT" ? 400 : 500, (e as Error).message);
+    }
+    return;
+  }
+
+  // Dismissing changes what waits on the user everywhere they look, so it is
+  // gated like a reply; unlike a reply, it never wakes the agent.
+  const handbackDismiss = /^\/api\/handbacks\/(hb_[a-f0-9]+)\/dismiss$/.exec(pathname);
+  if (handbackDismiss && req.method === "POST") {
+    if (!allowShareRequest(req)) {
+      send(res, 403, "Dismissing requires a request from the viewer.");
+      return;
+    }
+    try {
+      const { dismissed } = await readJsonBody(req);
+      if (typeof dismissed !== "boolean") throw new CliError("INVALID_INPUT", "`dismissed` must be true or false.");
+      const handback = setHandbackDismissed(handbackDismiss[1]!, dismissed);
+      sendJson(res, { state: handback.state }, { "cache-control": "no-store" });
     } catch (e) {
       send(res, e instanceof CliError && e.code === "INVALID_INPUT" ? 400 : 500, (e as Error).message);
     }

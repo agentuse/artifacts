@@ -84,16 +84,19 @@ export interface Handback extends Omit<HandbackInput, "html"> {
   hasHtml?: boolean;
   origin?: AgentOrigin;
   supersededAt?: string;
+  /** The user put it aside without answering (handled elsewhere, or nothing to say). */
+  dismissedAt?: string;
   replies: HandbackReply[];
-  state: "open" | "answered" | "superseded";
+  state: "open" | "answered" | "superseded" | "dismissed";
 }
 
-type StoredHandback = Omit<Handback, "replies" | "state" | "supersededAt">;
+type StoredHandback = Omit<Handback, "replies" | "state" | "supersededAt" | "dismissedAt">;
 
 type HandbackLine =
   | ({ type: "handback" } & StoredHandback)
   | ({ type: "reply" } & Omit<HandbackReply, "deliveredAt" | "readAt">)
   | { type: "superseded"; id: string; at: string }
+  | { type: "dismissed" | "restored"; id: string; at: string }
   | { type: "delivered" | "read"; id: string; at: string };
 
 const LIMITS = {
@@ -292,6 +295,8 @@ function parseLine(raw: string): HandbackLine | undefined {
       case "reply":
         return typeof line.id === "string" && typeof line.handbackId === "string" && typeof line.askId === "string" ? line : undefined;
       case "superseded":
+      case "dismissed":
+      case "restored":
       case "delivered":
       case "read":
         return typeof line.id === "string" && typeof line.at === "string" ? line : undefined;
@@ -316,6 +321,7 @@ function readLines(): HandbackLine[] {
 function stateOf(h: Omit<Handback, "state">): Handback["state"] {
   if (h.supersededAt) return "superseded";
   if (h.asks.length && h.asks.every((ask) => h.replies.some((r) => r.askId === ask.id))) return "answered";
+  if (h.dismissedAt) return "dismissed";
   return "open";
 }
 
@@ -336,6 +342,9 @@ export function readHandbacks(): Handback[] {
     } else if (line.type === "superseded") {
       const handback = byId.get(line.id);
       if (handback) handback.supersededAt = line.at;
+    } else if (line.type === "dismissed" || line.type === "restored") {
+      const handback = byId.get(line.id);
+      if (handback) handback.dismissedAt = line.type === "dismissed" ? line.at : undefined;
     } else {
       const reply = replies.get(line.id);
       if (reply) reply[line.type === "delivered" ? "deliveredAt" : "readAt"] = line.at;
@@ -396,6 +405,24 @@ export async function postHandback(rawInput: unknown, opts: PostHandbackOptions 
   }
   append({ type: "handback", ...stored });
   return { ...stored, replies: [], state: "open" };
+}
+
+/**
+ * Puts a waiting handback aside without answering, or brings it back. The
+ * agent is not told: the user dismisses one they answered in the terminal or
+ * that needs no answer, and waking the agent for that would only interrupt it.
+ */
+export function setHandbackDismissed(handbackId: string, dismissed: boolean): Handback {
+  const handback = findHandback(handbackId);
+  if (!handback) throw new CliError("INVALID_INPUT", "That handback doesn't exist.");
+  if (dismissed && handback.state !== "open") {
+    throw new CliError("INVALID_INPUT", "Only a handback still waiting on you can be dismissed.");
+  }
+  if (!dismissed && handback.state !== "dismissed") {
+    throw new CliError("INVALID_INPUT", "That handback isn't dismissed.");
+  }
+  append({ type: dismissed ? "dismissed" : "restored", id: handbackId, at: new Date().toISOString() });
+  return findHandback(handbackId)!;
 }
 
 /** The user's answer to one ask. Options are checked against what the agent offered. */

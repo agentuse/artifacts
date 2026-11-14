@@ -131,5 +131,7 @@ export interface Handback {
   /** The visual's feed entry, so the card can preview it. Missing once it's deleted. */
   visualEntry?: FeedEntry;
   replies: HandbackReply[];
-  state: "open" | "answered" | "superseded";
+  /** Put aside by the user without an answer. */
+  dismissedAt?: string;
+  state: "open" | "answered" | "superseded" | "dismissed";
 }

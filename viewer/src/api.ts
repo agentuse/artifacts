@@ -158,6 +158,11 @@ export function postHandbackReply(id: string, reply: { askId: string; optionId?:
   return postJson(`/api/handbacks/${encodeURIComponent(id)}/replies`, reply);
 }
 
+/** Put a waiting handback aside (or bring it back) without telling the agent. */
+export function setHandbackDismissed(id: string, dismissed: boolean): Promise<{ state: string }> {
+  return postJson(`/api/handbacks/${encodeURIComponent(id)}/dismiss`, { dismissed });
+}
+
 export function resolveComment(id: string): Promise<Comment> {
   return postJson(`/api/comments/${encodeURIComponent(id)}/resolve`, {});
 }

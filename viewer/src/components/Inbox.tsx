@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileText, Send } from "lucide-react";
-import { postHandbackReply } from "../api";
+import { postHandbackReply, setHandbackDismissed } from "../api";
 import { ArtifactPreview } from "./Render";
 import { CardHtml } from "./CardHtml";
 import { RelativeTime } from "./RelativeTime";
@@ -144,6 +144,34 @@ export function Inbox(props: {
   const loaded = props.handbacks !== null;
   const missing = loaded && !!props.focusId && !linked;
 
+  // Dismiss moves on to the next thing waiting (the list, on a phone) and
+  // offers Undo for a few seconds, so a mis-tap costs nothing.
+  const [undo, setUndo] = useState<{ id: string; title: string } | null>(null);
+  const [dismissError, setDismissError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const timer = window.setTimeout(() => setUndo(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [undo]);
+  const dismiss = async (h: Handback, dismissed: boolean) => {
+    setDismissError(null);
+    try {
+      await setHandbackDismissed(h.id, dismissed);
+    } catch (e) {
+      setDismissError((e as Error).message);
+      return;
+    }
+    props.onReplied();
+    if (!dismissed) {
+      setUndo(null);
+      return;
+    }
+    setUndo({ id: h.id, title: h.title });
+    const next = waiting.find((w) => w.id !== h.id);
+    if (wide && next) props.onSelect(next.id, true);
+    else props.onSelect(undefined);
+  };
+
   return (
     <div className={"ib" + (props.focusId ? " ib-has-open" : "")}>
       <header className="ib-head">
@@ -212,10 +240,27 @@ export function Inbox(props: {
               keys={wide}
               onOpenReport={props.onOpenReport}
               onReplied={props.onReplied}
+              onDismiss={(dismissed) => void dismiss(open, dismissed)}
+              dismissError={dismissError}
             />
           )}
         </main>
       </div>
+
+      {undo && (
+        <div className="ib-toast" role="status">
+          <span>Dismissed “{undo.title}”</span>
+          <button
+            type="button"
+            onClick={() => {
+              const target = all.find((h) => h.id === undo.id);
+              if (target) void dismiss(target, false);
+            }}
+          >
+            Undo
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -236,6 +281,7 @@ function InboxRow(props: { handback: Handback; selected: boolean; onSelect: () =
     return (
       <a id={`hb-row-${h.id}`} href={href} className={className + " ib-row-done"} onClick={onClick} aria-current={props.selected || undefined}>
         {h.status === "failed" && <span className="ib-chip ib-chip-bad">Failed</span>}
+        {h.state === "dismissed" && <span className="ib-chip ib-chip-quiet">Dismissed</span>}
         <span className="ib-title">{h.title}</span>
         <RelativeTime iso={h.createdAt} className="ib-age" short />
       </a>
@@ -308,6 +354,8 @@ function HandbackDetail(props: {
   keys: boolean;
   onOpenReport: (h: Handback) => void;
   onReplied: () => void;
+  onDismiss: (dismissed: boolean) => void;
+  dismissError: string | null;
 }) {
   const h = props.handback;
   const report = h.visualEntry;
@@ -339,6 +387,12 @@ function HandbackDetail(props: {
       </div>
 
       {h.state === "superseded" && <p className="ib-note">Replaced by a newer handback from this agent.</p>}
+      {h.state === "dismissed" && (
+        <div className="ib-dismiss">
+          <p>You dismissed this. The agent wasn't told; you can still answer it.</p>
+          <button type="button" className="btn" onClick={() => props.onDismiss(false)}>Back to Needs you</button>
+        </div>
+      )}
 
       {(h.asks.length > 0 || hasVisual) && (
         <div className={"ib-hb-grid" + (h.asks.length && hasVisual ? " two" : "")}>
@@ -369,6 +423,14 @@ function HandbackDetail(props: {
           )}
         </div>
       )}
+
+      {waiting && (
+        <div className="ib-dismiss">
+          <p>Answered it in the terminal, or nothing to say?</p>
+          <button type="button" className="btn" onClick={() => props.onDismiss(true)}>Dismiss</button>
+        </div>
+      )}
+      {props.dismissError && <p className="hb-error">{props.dismissError}</p>}
 
       {h.did.length > 0 && (
         <details className="ib-panel ib-did">
