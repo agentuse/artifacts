@@ -45,6 +45,20 @@ final class AppModel {
         apply(first)
     }
 
+    /// The handback just dismissed, offered back for a few seconds.
+    var undoDismiss: Handback?
+
+    func setDismissed(_ handback: Handback, _ dismissed: Bool) async {
+        guard let client else { return }
+        do {
+            try await client.setDismissed(handback, dismissed)
+            undoDismiss = dismissed ? handback : nil
+            await refresh()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     // MARK: Push
 
     func registerPush(token: String) async {

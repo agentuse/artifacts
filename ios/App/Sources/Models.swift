@@ -72,7 +72,7 @@ struct HandbackLink: Decodable, Hashable {
 }
 
 struct Handback: Decodable, Identifiable, Hashable {
-    enum State: String, Decodable { case open, answered, superseded }
+    enum State: String, Decodable { case open, answered, superseded, dismissed }
 
     let id: String
     let projectId: String

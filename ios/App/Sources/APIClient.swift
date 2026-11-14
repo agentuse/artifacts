@@ -71,6 +71,17 @@ struct APIClient {
         _ = try await write("/api/handbacks/\(handback.id)/replies", body)
     }
 
+    /// Puts a waiting handback aside, or brings it back. The agent isn't told.
+    func setDismissed(_ handback: Handback, _ dismissed: Bool) async throws {
+        var request = URLRequest(url: url("/api/handbacks/\(handback.id)/dismiss"))
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["dismissed": dismissed])
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "x-artifacts-share")
+        request.setValue(origin, forHTTPHeaderField: "Origin")
+        _ = try await send(request)
+    }
+
     /// Tells the Mac where to push. Returns whether the Mac has its APNs key.
     func registerDevice(token: String) async throws -> Bool {
         #if DEBUG

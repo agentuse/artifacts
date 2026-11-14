@@ -17,12 +17,29 @@ struct InboxView: View {
                 .navigationTitle("Inbox")
         } detail: {
             if let id = selection, let handback = model.handback(id: id) {
-                HandbackDetailView(handback: handback, order: order, select: { selection = $0 })
+                HandbackDetailView(handback: handback, order: order, select: { selection = $0 }, close: { selection = nil })
                     // A fresh view per handback: its card height and answer form don't carry over.
                     .id(handback.id)
             } else {
                 ContentUnavailableView("Pick a handback", systemImage: "tray", description: Text("What an agent needs from you opens here."))
             }
+        }
+        .overlay(alignment: .bottom) {
+            if let undone = model.undoDismiss {
+                UndoToast(title: undone.title) {
+                    Task { await model.setDismissed(undone, false) }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.undoDismiss?.id)
+        // Undo is offered for a few seconds, then the toast goes.
+        .task(id: model.undoDismiss?.id) {
+            guard model.undoDismiss != nil else { return }
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            if !Task.isCancelled { model.undoDismiss = nil }
         }
         // A tapped notification opens its handback.
         .onChange(of: model.openRequest, initial: true) { _, id in
@@ -30,6 +47,11 @@ struct InboxView: View {
             selection = id
             model.openRequest = nil
         }
+    }
+
+    private func dismiss(_ handback: Handback) {
+        if selection == handback.id { selection = nil }
+        Task { await model.setDismissed(handback, true) }
     }
 
     private var doneRows: [Handback] {
@@ -54,7 +76,14 @@ struct InboxView: View {
             }
             if !model.waiting.isEmpty {
                 Section("Needs you · \(model.waiting.count)") {
-                    ForEach(model.waiting) { InboxRow(handback: $0).tag($0.id) }
+                    ForEach(model.waiting) { handback in
+                        InboxRow(handback: handback).tag(handback.id)
+                            // Answered in the terminal, or nothing to say: out of the way, agent not told.
+                            .swipeActions(edge: .trailing) {
+                                Button("Dismiss") { dismiss(handback) }
+                                    .tint(.gray)
+                            }
+                    }
                 }
             }
             if !model.answered.isEmpty {
@@ -64,7 +93,15 @@ struct InboxView: View {
             }
             if !model.done.isEmpty {
                 Section("Done · \(model.done.count)") {
-                    ForEach(doneRows) { InboxRow(handback: $0).tag($0.id) }
+                    ForEach(doneRows) { handback in
+                        InboxRow(handback: handback).tag(handback.id)
+                            .swipeActions(edge: .trailing) {
+                                if handback.state == .dismissed {
+                                    Button("Back to Needs you") { Task { await model.setDismissed(handback, false) } }
+                                        .tint(Theme.accent)
+                                }
+                            }
+                    }
                     if model.done.count > Self.doneShown {
                         Button(showAllDone ? "Show fewer" : "Show \(model.done.count - Self.doneShown) more") {
                             showAllDone.toggle()
@@ -119,6 +156,14 @@ struct InboxRow: View {
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if handback.status == .failed { StatusChip(status: .failed) }
+                if handback.state == .dismissed {
+                    Text("Dismissed")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .foregroundStyle(Theme.secondaryText)
+                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 6))
+                }
                 Text(handback.title)
                     .foregroundStyle(Theme.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,5 +200,29 @@ struct InboxRow: View {
         if let label { text = text + Text(label).bold().foregroundStyle(.primary) }
         if let note = reply.text, !note.isEmpty { text = text + Text(label == nil ? "“\(note)”" : " · “\(note)”") }
         return text + Text(" · \(reply.deliveryLabel.lowercased())")
+    }
+}
+
+struct UndoToast: View {
+    let title: String
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("Dismissed “\(title)”")
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Undo", action: undo)
+                .font(.headline)
+                .frame(minHeight: 44)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 12)
+        .padding(.vertical, 4)
+        .foregroundStyle(Color(.systemBackground))
+        .tint(Color(light: 0x5CE08F, dark: 0x00804A))
+        .background(Color.primary, in: RoundedRectangle(cornerRadius: 14))
+        .frame(maxWidth: 560)
+        .accessibilityElement(children: .contain)
     }
 }

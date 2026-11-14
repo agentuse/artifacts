@@ -6,6 +6,8 @@ struct HandbackDetailView: View {
     let handback: Handback
     let order: [Handback]
     let select: (String) -> Void
+    /// Back to the list: used when a dismiss leaves nothing waiting.
+    let close: () -> Void
     @Environment(AppModel.self) private var model
     @State private var cardHeight: CGFloat = 120
     @State private var cardLoaded = false
@@ -29,6 +31,30 @@ struct HandbackDetailView: View {
                             AskView(handback: handback, ask: ask, reply: handback.reply(for: ask))
                         }
                     }
+                }
+                if handback.needsYou {
+                    HStack(spacing: 12) {
+                        Text("Answered it in the terminal, or nothing to say?")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondaryText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Dismiss") { dismiss() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                    }
+                    .padding(.horizontal, 4)
+                }
+                if handback.state == .dismissed {
+                    HStack(spacing: 12) {
+                        Text("You dismissed this. The agent wasn't told; you can still answer it.")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondaryText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Back to Needs you") { Task { await model.setDismissed(handback, false) } }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                    }
+                    .padding(.horizontal, 4)
                 }
                 if handback.hasHtml == true || handback.visualEntry != nil {
                     Panel {
@@ -128,6 +154,15 @@ struct HandbackDetailView: View {
                 .foregroundStyle(Theme.secondaryText)
         }
         .padding(.horizontal, 4)
+    }
+
+    /// Out of Needs you, on to the next thing waiting (back to the list if none).
+    private func dismiss() {
+        let next = order.first { $0.id != handback.id && $0.needsYou }
+        Task {
+            await model.setDismissed(handback, true)
+            if let next { select(next.id) } else { close() }
+        }
     }
 
     private func step(_ by: Int) {
