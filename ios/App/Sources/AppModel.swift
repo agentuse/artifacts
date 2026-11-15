@@ -109,9 +109,9 @@ final class AppModel {
         }
     }
 
-    func reply(to handback: Handback, ask: HandbackAsk, optionId: String?, text: String?) async throws {
+    func reply(to handback: Handback, ask: HandbackAsk, optionId: String?, text: String?, steps: [StepResult]? = nil) async throws {
         guard let client else { return }
-        try await client.reply(to: handback, ask: ask, optionId: optionId, text: text)
+        try await client.reply(to: handback, ask: ask, optionId: optionId, text: text, steps: steps)
         await refresh()
     }
 

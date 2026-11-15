@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// One handback: what the agent did, what it asks, and its visual. Up and down
-/// step through the list without going back to it.
+/// One handback, read like a chat reply: who sent it, the title, its
+/// screenshots and components, the question as cards or a checklist, and your
+/// answer as your own bubble. Up and down step through the list.
 struct HandbackDetailView: View {
     let handback: Handback
     let order: [Handback]
@@ -12,8 +13,10 @@ struct HandbackDetailView: View {
     @State private var cardHeight: CGFloat = 120
     @State private var cardLoaded = false
     @State private var report: FeedEntry?
+    @State private var viewing: ViewingMedia?
 
     private var index: Int? { order.firstIndex { $0.id == handback.id } }
+    private var images: [Int] { (handback.media ?? []).indices.filter { handback.media![$0].type == .image } }
 
     var body: some View {
         ScrollView {
@@ -24,103 +27,76 @@ struct HandbackDetailView: View {
                         .font(.footnote)
                         .foregroundStyle(Theme.tertiaryText)
                 }
-                // The result itself leads, above the question.
-                if !(handback.media ?? []).isEmpty, let client = model.client {
-                    Panel { MediaGallery(handback: handback, client: client) }
-                }
-                if !handback.asks.isEmpty {
-                    Panel {
-                        ForEach(Array(handback.asks.enumerated()), id: \.element.id) { offset, ask in
-                            if offset > 0 { Divider() }
-                            AskView(handback: handback, ask: ask, reply: handback.reply(for: ask))
-                        }
-                    }
-                }
-                if handback.needsYou {
-                    HStack(spacing: 12) {
-                        Text("Answered it in the terminal, or nothing to say?")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.secondaryText)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Dismiss") { dismiss() }
-                            .buttonStyle(.bordered)
-                            .controlSize(.large)
-                    }
-                    .padding(.horizontal, 4)
-                }
                 if handback.state == .dismissed {
-                    HStack(spacing: 12) {
-                        Text("You dismissed this. The agent wasn't told; you can still answer it.")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.secondaryText)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Back to Needs you") { Task { await model.setDismissed(handback, false) } }
-                            .buttonStyle(.bordered)
-                            .controlSize(.large)
+                    quietAction("You dismissed this. The agent wasn't told; you can still answer it.", button: "Back to Needs you") {
+                        Task { await model.setDismissed(handback, false) }
                     }
-                    .padding(.horizontal, 4)
                 }
-                if handback.hasHtml == true || handback.visualEntry != nil {
-                    Panel {
-                        Text("Visual")
-                            .font(.footnote.weight(.semibold))
-                            .textCase(.uppercase)
-                            .foregroundStyle(Theme.tertiaryText)
-                        if handback.hasHtml == true, let client = model.client {
-                            CardWebView(url: client.cardURL(handback), height: $cardHeight, loaded: $cardLoaded)
-                                .frame(height: cardHeight)
-                                .opacity(cardLoaded ? 1 : 0)
-                                .overlay { if !cardLoaded { ProgressView() } }
-                                .accessibilityLabel("The agent's visual")
-                        }
-                        if let entry = handback.visualEntry {
-                            Button {
-                                report = entry
-                            } label: {
-                                Label("Open report: \(entry.title)", systemImage: "doc.text")
-                                    .font(.body.weight(.medium))
-                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            }
-                        }
+                if let client = model.client {
+                    // The result itself leads: media no component shows in place.
+                    if !handback.looseMedia.isEmpty {
+                        MediaMosaic(handback: handback, client: client, indexes: handback.looseMedia, open: open)
                     }
+                    Text(handback.summary)
+                        .font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(Array((handback.blocks ?? []).enumerated()), id: \.offset) { _, block in
+                        BlockView(block: block, handback: handback, client: client, open: open)
+                    }
+                    if handback.hasHtml == true {
+                        CardWebView(url: client.cardURL(handback), height: $cardHeight, loaded: $cardLoaded)
+                            .frame(height: cardHeight)
+                            .opacity(cardLoaded ? 1 : 0)
+                            .overlay { if !cardLoaded { ProgressView() } }
+                            .padding(12)
+                            .overlay(RoundedRectangle(cornerRadius: BlockStyle.radius).strokeBorder(BlockStyle.line))
+                            .accessibilityLabel("The agent's visual")
+                    }
+                }
+                if let entry = handback.visualEntry {
+                    Button { report = entry } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "doc.text")
+                                .frame(width: 36, height: 36)
+                                .background(BlockStyle.soft, in: RoundedRectangle(cornerRadius: 10))
+                            Text("Open report: \(entry.title)").font(.body.weight(.semibold)).multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.tertiaryText)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .frame(minHeight: 60)
+                        .overlay(RoundedRectangle(cornerRadius: BlockStyle.radius).strokeBorder(BlockStyle.line))
+                    }
+                    .buttonStyle(.plain)
                 }
                 if !handback.did.isEmpty {
-                    Panel {
-                        DisclosureGroup("What it did · \(handback.did.count)") {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ForEach(handback.did, id: \.self) { line in
-                                    Label {
-                                        Text(line)
-                                    } icon: {
-                                        Image(systemName: "checkmark").foregroundStyle(Theme.accent)
-                                    }
-                                    .font(.subheadline)
-                                }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("What it did").font(.headline)
+                        ForEach(handback.did, id: \.self) { line in
+                            Label {
+                                Text(line).fixedSize(horizontal: false, vertical: true)
+                            } icon: {
+                                Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(BlockStyle.good)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 8)
+                            .font(.subheadline)
                         }
-                        .font(.headline)
-                        .tint(.primary)
                     }
                 }
-                if !handback.links.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(handback.links, id: \.url) { link in
-                            Link(destination: link.url) {
-                                Label(link.label, systemImage: "arrow.up.right.square")
-                                    .frame(minHeight: 44)
-                            }
-                        }
-                    }
+                ForEach(handback.links, id: \.url) { LinkCard(link: $0) }
+                ForEach(handback.asks) { ask in
+                    AskView(handback: handback, ask: ask, reply: handback.reply(for: ask), open: open)
+                }
+                if handback.needsYou {
+                    quietAction("Answered it in the terminal, or nothing to say?", button: "Dismiss") { dismiss() }
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 32)
             .frame(maxWidth: 720, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color(.systemBackground))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -128,6 +104,8 @@ struct HandbackDetailView: View {
                     Text("\(index + 1) of \(order.count)")
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(Theme.secondaryText)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
                 Button { step(-1) } label: { Image(systemName: "chevron.up") }
                     .disabled((index ?? 0) <= 0)
@@ -140,24 +118,50 @@ struct HandbackDetailView: View {
         .fullScreenCover(item: $report) { entry in
             ArtifactView(entry: entry)
         }
+        .fullScreenCover(item: $viewing) { start in
+            if let client = model.client {
+                FullScreenImages(handback: handback, client: client, indexes: images, start: start.index)
+            }
+        }
+    }
+
+    private func open(_ i: Int) {
+        if handback.media?[safe: i]?.type == .image { viewing = ViewingMedia(index: i) }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                StatusChip(status: handback.status, muted: !handback.needsYou)
-                Text("\(handback.origin) · \(handback.createdAt.shortAge)")
-                    .font(.footnote)
+                let agent = AgentName.display(handback.agent)
+                Text(String((agent ?? handback.projectName).prefix(1)).uppercased())
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(agent?.hasPrefix("Codex") == true ? Color(.systemBackground) : .white)
+                    .frame(width: 24, height: 24)
+                    .background(agent?.hasPrefix("Codex") == true ? Color.primary : Color(light: 0xD97757, dark: 0xD97757), in: Circle())
+                    .accessibilityHidden(true)
+                if let agent { Text(agent).font(.subheadline.weight(.semibold)) }
+                Text("\(handback.projectName) · \(handback.createdAt.shortAge)")
+                    .font(.subheadline)
                     .foregroundStyle(Theme.tertiaryText)
+                    .lineLimit(1)
+                StatusChip(status: handback.status, muted: !handback.needsYou)
             }
             Text(handback.title)
                 .font(.title2.bold())
                 .fixedSize(horizontal: false, vertical: true)
-            Text(handback.summary)
-                .font(.body)
-                .foregroundStyle(Theme.secondaryText)
         }
-        .padding(.horizontal, 4)
+    }
+
+    private func quietAction(_ text: String, button: String, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(Theme.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(button, action: action)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+        }
     }
 
     /// Out of Needs you, on to the next thing waiting (back to the list if none).
@@ -175,110 +179,142 @@ struct HandbackDetailView: View {
     }
 }
 
-/// White on the grouped grey, as the web Inbox's B2 panels.
-struct Panel<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) { content }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-    }
-}
-
-/// One question. Tapping an option only selects it, so a note can go with it;
-/// Send sends both. Once answered, the answer and its delivery replace the form.
+/// One question: options as cards, a steps ask as a checklist marked Works or
+/// Broken per step. Picking only selects, so a note can go with it; Send
+/// answers. Once answered, your answer shows as your own bubble.
 struct AskView: View {
     let handback: Handback
     let ask: HandbackAsk
     let reply: HandbackReply?
+    let open: (Int) -> Void
     @Environment(AppModel.self) private var model
     @State private var selected: String?
+    @State private var marks: [StepResult?] = []
     @State private var note = ""
     @State private var sending = false
     @State private var error: String?
 
+    private static let defaultStepIds: Set<String> = ["passed", "failed"]
     private var answerable: Bool { handback.state != .superseded && reply == nil }
-    private var canSend: Bool { !sending && (selected != nil || !note.trimmingCharacters(in: .whitespaces).isEmpty) }
+    private var checklist: Bool { ask.kind == .steps }
+    /// The default Passed/Failed are what the checklist itself answers.
+    private var derived: Bool { checklist && ask.options.allSatisfy { Self.defaultStepIds.contains($0.id) } }
+    private var options: [HandbackOption] { ask.kind == .text || derived ? [] : ask.options }
+    private var shownMarks: [StepResult?] { reply?.steps.map { $0.map(Optional.some) } ?? marks }
+    private var allMarked: Bool { marks.count == ask.steps.count && marks.allSatisfy { $0 != nil } }
+    private var canSend: Bool {
+        guard !sending else { return false }
+        return checklist ? allMarked : selected != nil || !note.trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(ask.question)
-                .font(.headline)
-                .fixedSize(horizontal: false, vertical: true)
-            if ask.kind == .steps {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(ask.steps.enumerated()), id: \.offset) { i, step in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("\(i + 1).").monospacedDigit().foregroundStyle(Theme.secondaryText)
-                            Text(step).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-                .font(.callout)
+        VStack(alignment: .leading, spacing: 10) {
+            if !checklist {
+                Text(ask.question)
+                    .font(.title3.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if ask.kind == .access, let need = ask.need {
                 Text(need)
                     .font(.callout.monospaced())
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                    .background(BlockStyle.soft, in: RoundedRectangle(cornerRadius: 12))
             }
-            if let reply {
-                answered(reply)
-            } else if answerable {
-                form
+            if checklist { checklistView }
+            if !options.isEmpty {
+                VStack(spacing: 8) {
+                    ForEach(options) { option in
+                        OptionCard(
+                            handback: handback,
+                            option: option,
+                            chosen: (reply?.optionId ?? selected) == option.id,
+                            enabled: answerable && !sending,
+                            pick: { selected = selected == option.id ? nil : option.id },
+                            open: open
+                        )
+                    }
+                }
             }
+            if answerable { composer }
+            if let reply { answered(reply) }
             if let error {
                 Text(error).font(.footnote).foregroundStyle(Theme.badText)
             }
         }
+        .padding(.top, 6)
+        .onAppear { if marks.count != ask.steps.count { marks = ask.steps.map { _ in nil } } }
     }
 
-    private var form: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !ask.options.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
-                    ForEach(ask.options) { option in
-                        OptionButton(option: option, chosen: selected == option.id, anyChosen: selected != nil) {
-                            selected = selected == option.id ? nil : option.id
-                        }
-                    }
+    private var checklistView: some View {
+        let done = shownMarks.compactMap { $0 }.count
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(ask.question).font(.headline)
+                Spacer()
+                Text("\(done) of \(ask.steps.count)").font(.footnote.monospacedDigit()).foregroundStyle(Theme.tertiaryText)
+            }
+            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
+            ProgressView(value: Double(done), total: Double(max(1, ask.steps.count)))
+                .tint(BlockStyle.good)
+                .padding(.horizontal, 14).padding(.bottom, 4)
+                .accessibilityHidden(true)
+            ForEach(Array(ask.steps.enumerated()), id: \.offset) { i, step in
+                if i > 0 { Divider().overlay(BlockStyle.soft2) }
+                StepRow(number: i + 1, text: step, mark: shownMarks[safe: i] ?? nil, editable: answerable && !sending) { result in
+                    guard marks.indices.contains(i) else { return }
+                    marks[i] = marks[i] == result ? nil : result
                 }
             }
-            HStack(spacing: 10) {
-                TextField(ask.options.isEmpty ? "Reply to the agent…" : "Add a note…", text: $note, axis: .vertical)
-                    .lineLimit(1...4)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 13)
-                    .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.control, lineWidth: 1.5))
-                    .disabled(sending)
-                Button(action: send) {
-                    if sending { ProgressView() } else { Text("Send").font(.headline) }
+        }
+        .padding(.bottom, 4)
+        .background(BlockStyle.soft, in: RoundedRectangle(cornerRadius: BlockStyle.radius))
+    }
+
+    private var composer: some View {
+        HStack(spacing: 8) {
+            TextField(checklist ? "What broke? (optional)" : options.isEmpty ? "Reply to the agent" : "Add a note (optional)", text: $note, axis: .vertical)
+                .lineLimit(1...4)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 13)
+                .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(BlockStyle.line))
+                .disabled(sending)
+            Button(action: send) {
+                Group {
+                    if sending { ProgressView() }
+                    else if checklist { Text("Send results").font(.body.weight(.semibold)).padding(.horizontal, 8) }
+                    else { Image(systemName: "arrow.up").font(.body.weight(.bold)) }
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: 12))
-                .controlSize(.large)
-                .disabled(!canSend)
+                .frame(minWidth: 48, minHeight: 48)
+                .foregroundStyle(canSend ? Color(.systemBackground) : Theme.tertiaryText)
+                .background(canSend ? Color.primary : BlockStyle.soft2, in: Capsule())
             }
+            .buttonStyle(.plain)
+            .disabled(!canSend)
+            .accessibilityLabel(checklist ? "Send results" : "Send")
         }
     }
 
     private func answered(_ reply: HandbackReply) -> some View {
         let label = reply.optionId.flatMap { id in ask.options.first { $0.id == id }?.label }
-        return HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "checkmark").font(.body.weight(.bold)).foregroundStyle(Theme.answeredText)
+        let broken = (reply.steps ?? []).enumerated().filter { $0.element == .broken }.map { String($0.offset + 1) }
+        return VStack(alignment: .trailing, spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
-                if let label { Text(label).font(.headline).foregroundStyle(Theme.answeredText) }
+                if checklist, reply.steps != nil {
+                    Text(broken.isEmpty ? "Everything works" : "Step \(broken.joined(separator: ", ")) broken").font(.body.weight(.semibold))
+                } else if let label {
+                    Text(label).font(.body.weight(.semibold))
+                }
                 if let text = reply.text, !text.isEmpty { Text(text).font(.body) }
-                Text(reply.deliveryLabel).font(.subheadline).foregroundStyle(Theme.secondaryText)
             }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(BlockStyle.soft, in: RoundedRectangle(cornerRadius: 20))
+            Text(reply.deliveryLabel).font(.footnote).foregroundStyle(Theme.tertiaryText)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.answeredBackground, in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, 48)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("You answered")
     }
 
     private func send() {
@@ -286,13 +322,18 @@ struct AskView: View {
         sending = true
         error = nil
         let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let steps = checklist ? marks.compactMap { $0 } : nil
+        let optionId: String? = derived
+            ? (steps?.contains(.broken) == true ? "failed" : "passed")
+            : selected
+        let valid = optionId.flatMap { id in ask.options.contains { $0.id == id } ? id : nil }
         Task {
             do {
-                try await model.reply(to: handback, ask: ask, optionId: selected, text: text.isEmpty ? nil : text)
+                try await model.reply(to: handback, ask: ask, optionId: valid, text: text.isEmpty ? nil : text, steps: steps)
                 note = ""
                 selected = nil
             } catch {
-                // Whatever was typed stays in the field to send again.
+                // Whatever was typed and marked stays, to send again.
                 self.error = error.localizedDescription
             }
             sending = false
@@ -300,39 +341,134 @@ struct AskView: View {
     }
 }
 
-struct OptionButton: View {
-    let option: HandbackOption
-    let chosen: Bool
-    let anyChosen: Bool
-    let action: () -> Void
+struct StepRow: View {
+    let number: Int
+    let text: String
+    let mark: StepResult?
+    let editable: Bool
+    let set: (StepResult) -> Void
 
     var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 2) {
-                if option.recommended == true {
-                    Text("agent's pick")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(chosen ? Color(.systemBackground).opacity(0.8) : Theme.accent)
-                }
-                Text(option.label).font(.headline)
-                if let detail = option.detail {
-                    Text(detail).font(.footnote).foregroundStyle(chosen ? Color(.systemBackground).opacity(0.8) : Theme.secondaryText)
+        HStack(alignment: .top, spacing: 10) {
+            ZStack {
+                Circle().strokeBorder(mark == nil ? Theme.control : .clear, lineWidth: 2)
+                    .background(Circle().fill(mark == .works ? BlockStyle.good : mark == .broken ? BlockStyle.bad : .clear))
+                if let mark {
+                    Image(systemName: mark == .works ? "checkmark" : "xmark").font(.caption2.weight(.heavy)).foregroundStyle(.white)
+                } else {
+                    Text("\(number)").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiaryText)
                 }
             }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .foregroundStyle(chosen ? Color(.systemBackground) : Color.primary)
-            .background(background, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(border, lineWidth: chosen || showPick ? 2 : 1.5))
+            .frame(width: 24, height: 24)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(text)
+                    .font(.body)
+                    .foregroundStyle(mark == .works ? Theme.tertiaryText : Color.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if editable {
+                    HStack(spacing: 8) {
+                        pill("Works", .works, BlockStyle.good)
+                        pill("Broken", .broken, BlockStyle.bad)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Step \(number): \(text)\(mark.map { $0 == .works ? ", works" : ", broken" } ?? "")")
     }
 
-    /// The agent's pick stands out until you choose something yourself.
-    private var showPick: Bool { option.recommended == true && !anyChosen }
-    private var background: Color { chosen ? Color.primary : (showPick ? Theme.accent.opacity(0.1) : Color(.systemBackground)) }
-    private var border: Color { chosen ? Color.primary : (showPick ? Theme.accent : Theme.control) }
+    private func pill(_ title: String, _ result: StepResult, _ tint: Color) -> some View {
+        let on = mark == result
+        return Button { set(result) } label: {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 36)
+                .foregroundStyle(on ? .white : Color.primary)
+                .background(on ? tint : Color(.systemBackground), in: Capsule())
+                .overlay(Capsule().strokeBorder(on ? .clear : BlockStyle.line))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), step \(number)")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+struct OptionCard: View {
+    let handback: Handback
+    let option: HandbackOption
+    let chosen: Bool
+    let enabled: Bool
+    let pick: () -> Void
+    let open: (Int) -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            Button(action: pick) {
+                HStack(alignment: .top, spacing: 12) {
+                    ZStack {
+                        Circle().strokeBorder(chosen ? Color.primary : Theme.control, lineWidth: 2)
+                        if chosen {
+                            Circle().fill(Color.primary)
+                            Circle().fill(Color(.systemBackground)).frame(width: 8, height: 8)
+                        }
+                    }
+                    .frame(width: 22, height: 22)
+                    .padding(.top, 1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text(option.label).font(.body.weight(.semibold))
+                            if option.recommended == true { RecommendedTag() }
+                        }
+                        if let detail = option.detail {
+                            Text(detail).font(.subheadline).foregroundStyle(Theme.tertiaryText)
+                        }
+                        ForEach(option.pros ?? [], id: \.self) { reason("+", $0, BlockStyle.good) }
+                        ForEach(option.cons ?? [], id: \.self) { reason("−", $0, BlockStyle.bad) }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+            if let m = option.media, handback.media?[safe: m]?.type == .image, let client = model.client {
+                Button { open(m) } label: {
+                    AsyncImage(url: client.mediaURL(handback, m)) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill() } else { BlockStyle.soft2 }
+                    }
+                    .frame(width: 96)
+                    .frame(maxHeight: .infinity)
+                    .clipped()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open image for \(option.label)")
+            }
+        }
+        .background(chosen ? Color(.systemBackground) : BlockStyle.soft)
+        .clipShape(RoundedRectangle(cornerRadius: BlockStyle.radius))
+        .overlay(RoundedRectangle(cornerRadius: BlockStyle.radius).strokeBorder(chosen ? Color.primary : .clear, lineWidth: 2))
+        .opacity(!enabled && !chosen ? 0.55 : 1)
+    }
+
+    private func reason(_ mark: String, _ text: String, _ tint: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(mark).font(.subheadline.weight(.bold)).foregroundStyle(tint).accessibilityLabel(mark == "+" ? "For" : "Against")
+            Text(text).font(.subheadline).foregroundStyle(Theme.tertiaryText)
+        }
+    }
+}
+
+extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }

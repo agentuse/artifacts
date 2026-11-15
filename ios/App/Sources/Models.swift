@@ -25,6 +25,10 @@ struct HandbackOption: Decodable, Identifiable, Hashable {
     let id: String
     let label: String
     let detail: String?
+    let pros: [String]?
+    let cons: [String]?
+    /// Thumbnail: index into the handback's media.
+    let media: Int?
     let recommended: Bool?
 }
 
@@ -55,6 +59,8 @@ struct HandbackReply: Decodable, Identifiable, Hashable {
     let askId: String
     let optionId: String?
     let text: String?
+    /// A checklist answered step by step.
+    let steps: [StepResult]?
     let createdAt: Date
     let deliveredAt: Date?
     let readAt: Date?
@@ -65,6 +71,8 @@ struct HandbackReply: Decodable, Identifiable, Hashable {
         return "Waiting to reach the agent"
     }
 }
+
+enum StepResult: String, Codable, Hashable { case works, broken }
 
 struct HandbackLink: Decodable, Hashable {
     let label: String
@@ -96,6 +104,8 @@ struct Handback: Decodable, Identifiable, Hashable {
     let hasHtml: Bool?
     let visualEntry: FeedEntry?
     let media: [HandbackMedia]?
+    /// Components to draw. A type this build doesn't know is skipped, not fatal.
+    let blocks: [HandbackBlock]?
     let replies: [HandbackReply]
     let state: State
 

@@ -64,10 +64,11 @@ struct APIClient {
         return try JSONDecoder.api.decode(FeedPage.self, from: data)
     }
 
-    func reply(to handback: Handback, ask: HandbackAsk, optionId: String?, text: String?) async throws {
-        var body: [String: String] = ["askId": ask.id]
+    func reply(to handback: Handback, ask: HandbackAsk, optionId: String?, text: String?, steps: [StepResult]? = nil) async throws {
+        var body: [String: Any] = ["askId": ask.id]
         if let optionId { body["optionId"] = optionId }
         if let text, !text.isEmpty { body["text"] = text }
+        if let steps { body["steps"] = steps.map(\.rawValue) }
         _ = try await write("/api/handbacks/\(handback.id)/replies", body)
     }
 
@@ -103,7 +104,7 @@ struct APIClient {
         _ = try await write("/api/devices/remove", ["token": token, "environment": environment])
     }
 
-    private func write(_ path: String, _ body: [String: String]) async throws -> Data {
+    private func write(_ path: String, _ body: [String: Any]) async throws -> Data {
         var request = URLRequest(url: url(path))
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
