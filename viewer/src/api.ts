@@ -1,4 +1,4 @@
-import type { Comment, CommentQuote, EntryDetail, FeedEntry, FeedPage, Handback, HandbackReply } from "./types";
+import type { Comment, CommentQuote, EntryDetail, FeedEntry, FeedPage, Handback, HandbackReply, StepResult } from "./types";
 
 export interface FeedFilter {
   projectId?: string;
@@ -154,7 +154,7 @@ export async function fetchHandbacks(etag?: string | null): Promise<{ handbacks:
   return { handbacks: ((await res.json()) as { handbacks: Handback[] }).handbacks, etag: res.headers.get("etag") };
 }
 
-export function postHandbackReply(id: string, reply: { askId: string; optionId?: string; text?: string }): Promise<HandbackReply> {
+export function postHandbackReply(id: string, reply: { askId: string; optionId?: string; text?: string; steps?: StepResult[] }): Promise<HandbackReply> {
   return postJson(`/api/handbacks/${encodeURIComponent(id)}/replies`, reply);
 }
 

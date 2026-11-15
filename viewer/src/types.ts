@@ -94,6 +94,10 @@ export interface HandbackOption {
   id: string;
   label: string;
   detail?: string;
+  pros?: string[];
+  cons?: string[];
+  /** Thumbnail: index into the handback's media. */
+  media?: number;
   recommended?: boolean;
 }
 
@@ -108,10 +112,28 @@ export interface HandbackReply {
   askId: string;
   optionId?: string;
   text?: string;
+  /** A checklist answered step by step. */
+  steps?: StepResult[];
   createdAt: string;
   deliveredAt?: string;
   readAt?: string;
 }
+
+export type StepResult = "works" | "broken";
+
+type Tone = "good" | "bad" | "warn";
+
+/** A component the Inbox draws. Media fields index into the handback's media. See src/handbackBlocks.ts. */
+export type HandbackBlock =
+  | { type: "text"; title?: string; body: string }
+  | { type: "gallery"; media: number[]; caption?: string }
+  | { type: "compare"; before: number; after: number; caption?: string }
+  | { type: "stats"; items: { value: string; label: string; was?: string; change?: string; tone?: Tone }[] }
+  | { type: "bars"; title?: string; items: { label: string; value: number; display?: string; highlight?: boolean }[] }
+  | { type: "items"; items: { title: string; text?: string; media?: number; recommended?: boolean }[] }
+  | { type: "facts"; items: { label: string; value: string }[] }
+  | { type: "timeline"; title?: string; items: { text: string; when?: string }[] }
+  | { type: "callout"; tone: Tone | "info"; title: string; text?: string };
 
 export interface Handback {
   id: string;
@@ -130,6 +152,7 @@ export interface Handback {
   media?: Array<{ name: string; type: "image" | "video"; bytes: number }>;
   /** The card carries its own HTML, fetched from /api/handbacks/:id/html. */
   hasHtml?: boolean;
+  blocks?: HandbackBlock[];
   /** The visual's feed entry, so the card can preview it. Missing once it's deleted. */
   visualEntry?: FeedEntry;
   replies: HandbackReply[];

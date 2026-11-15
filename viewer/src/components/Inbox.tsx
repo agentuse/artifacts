@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileText, Send } from "lucide-react";
-import { postHandbackReply, setHandbackDismissed } from "../api";
+import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileText } from "lucide-react";
+import { setHandbackDismissed } from "../api";
 import { ArtifactPreview } from "./Render";
 import { CardHtml } from "./CardHtml";
+import { Ask, Blocks, Lightbox, Mosaic, mediaShownElsewhere, replyState } from "./HandbackParts";
 import { RelativeTime } from "./RelativeTime";
-import type { Handback, HandbackAsk, HandbackReply, HandbackStatus } from "../types";
+import type { Handback, HandbackStatus } from "../types";
 
 const NEEDS_YOU: ReadonlySet<HandbackStatus> = new Set(["decide", "test", "access"]);
 const STATUS_LABEL: Record<HandbackStatus, string> = {
@@ -47,12 +48,6 @@ function mediaCount(h: Handback): string {
 
 function origin(h: Handback): string {
   return [h.projectName, agentName(h.agent)].filter(Boolean).join(" · ");
-}
-
-function replyState(reply: HandbackReply): string {
-  if (reply.readAt) return "The agent read it";
-  if (reply.deliveredAt) return "Sent to the agent";
-  return "Waiting to reach the agent";
 }
 
 function useWide(): boolean {
@@ -370,12 +365,16 @@ function HandbackDetail(props: {
   const h = props.handback;
   const report = h.visualEntry;
   const media = h.media ?? [];
-  // Media is the result itself, so it gets its own full-width panel above the
-  // question; the card HTML and report stay beside it as supporting detail.
-  const hasVisual = h.hasHtml || !!report;
+  // Media a component shows in place isn't repeated; the rest leads, because
+  // the screenshots are usually the result itself.
+  const elsewhere = mediaShownElsewhere(h);
+  const loose = media.map((_, i) => i).filter((i) => !elsewhere.has(i));
+  const images = media.map((m, i) => (m.type === "image" ? i : -1)).filter((i) => i >= 0);
+  const [lightbox, setLightbox] = useState<number | null>(null);
   const waiting = needsYou(h);
   const statusClass = waiting ? "" : h.status === "failed" ? " ib-chip-bad" : " ib-chip-quiet";
   const pager = <Pager position={props.position} onPrev={props.onPrev} onNext={props.onNext} keys={props.keys} />;
+  const agent = agentName(h.agent);
 
   return (
     <article className="ib-hb" aria-labelledby={`hb-title-${h.id}`}>
@@ -386,251 +385,94 @@ function HandbackDetail(props: {
         </button>
         {pager}
       </div>
+      <div className="ib-hb-pager-wide">{pager}</div>
 
-      <div className="ib-hb-head">
-        <div className="ib-hb-titles">
+      <div className="ib-hb-col">
+        <header className="ib-hb-head">
           <div className="ib-hb-meta">
+            <span className={"ib-av" + (agent?.startsWith("Codex") ? " codex" : "")} aria-hidden="true">{(agent ?? h.projectName ?? "?").slice(0, 1).toUpperCase()}</span>
+            {agent && <b>{agent}</b>}
+            <span>{h.projectName} · <RelativeTime iso={h.createdAt} /></span>
             <span className={"ib-chip" + statusClass}>{STATUS_LABEL[h.status]}</span>
-            <span className="ib-meta">{origin(h)} · <RelativeTime iso={h.createdAt} /></span>
           </div>
           <h2 id={`hb-title-${h.id}`} className="ib-hb-title">{h.title}</h2>
-          <p className="ib-hb-summary">{h.summary}</p>
-        </div>
-        <div className="ib-hb-pager-wide">{pager}</div>
+        </header>
+
+        {h.state === "superseded" && <p className="ib-note">Replaced by a newer handback from this agent.</p>}
+        {h.state === "dismissed" && (
+          <div className="ib-dismiss">
+            <p>You dismissed this. The agent wasn't told; you can still answer it.</p>
+            <button type="button" className="btn" onClick={() => props.onDismiss(false)}>Back to Needs you</button>
+          </div>
+        )}
+
+        {loose.length > 0 && <Mosaic handback={h} media={loose} onOpen={setLightbox} />}
+        <p className="ib-hb-summary">{h.summary}</p>
+        <Blocks handback={h} onOpen={setLightbox} />
+
+        {h.hasHtml && <CardHtml handbackId={h.id} />}
+        {report && (
+          <button type="button" className="hb-visual" onClick={() => props.onOpenReport(h)} aria-label={`Open report: ${report.title}`}>
+            <span className={"hb-visual-body " + report.type}>
+              <ArtifactPreview entry={report} width={720} />
+            </span>
+            <span className="hb-visual-foot">
+              <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
+              <span>Open report</span>
+              <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
+            </span>
+          </button>
+        )}
+
+        {h.did.length > 0 && (
+          <section className="ib-did">
+            <h3 className="hbx-h">What it did</h3>
+            <ul className="hb-did">
+              {h.did.map((line, i) => <li key={i}><Check size={14} strokeWidth={2.25} aria-hidden="true" />{line}</li>)}
+            </ul>
+          </section>
+        )}
+
+        {h.links.length > 0 && (
+          <div className="hbx-links">
+            {h.links.map((link) => (
+              <a key={link.url} className="hbx-link" href={link.url} target="_blank" rel="noreferrer noopener">
+                <span className="hbx-link-i" aria-hidden="true"><ArrowUpRight size={18} strokeWidth={2} /></span>
+                <span className="hbx-link-t"><b>{link.label}</b><span>{hostOf(link.url)}</span></span>
+                <ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" />
+              </a>
+            ))}
+          </div>
+        )}
+
+        {h.asks.map((ask) => (
+          <Ask key={ask.id} handback={h} ask={ask} reply={h.replies.filter((r) => r.askId === ask.id).at(-1)} onReplied={props.onReplied} onOpen={setLightbox} />
+        ))}
+
+        {waiting && (
+          <div className="ib-dismiss">
+            <p>Answered it in the terminal, or nothing to say?</p>
+            <button type="button" className="btn" onClick={() => props.onDismiss(true)}>Dismiss</button>
+          </div>
+        )}
+        {props.dismissError && <p className="hb-error">{props.dismissError}</p>}
+
+        {props.keys && (
+          <p className="ib-keys">
+            <kbd>j</kbd><kbd>k</kbd> next and previous
+            {waiting && <> · <kbd>1</kbd>–<kbd>4</kbd> pick an option · <kbd>Enter</kbd> send</>}
+          </p>
+        )}
       </div>
-
-      {h.state === "superseded" && <p className="ib-note">Replaced by a newer handback from this agent.</p>}
-      {h.state === "dismissed" && (
-        <div className="ib-dismiss">
-          <p>You dismissed this. The agent wasn't told; you can still answer it.</p>
-          <button type="button" className="btn" onClick={() => props.onDismiss(false)}>Back to Needs you</button>
-        </div>
-      )}
-
-      {media.length > 0 && (
-        <section className="ib-panel" aria-label="Screenshots and recordings">
-          <MediaGallery handbackId={h.id} media={media} />
-        </section>
-      )}
-
-      {(h.asks.length > 0 || hasVisual) && (
-        <div className={"ib-hb-grid" + (h.asks.length && hasVisual ? " two" : "")}>
-          {h.asks.length > 0 && (
-            <section className="ib-panel ib-asks" aria-label="Questions">
-              {h.asks.map((ask) => (
-                <Ask key={ask.id} handback={h} ask={ask} reply={h.replies.filter((r) => r.askId === ask.id).at(-1)} onReplied={props.onReplied} />
-              ))}
-            </section>
-          )}
-          {hasVisual && (
-            <section className="ib-panel ib-visual" aria-label="Agent's visual">
-              <span className="ib-label">Visual</span>
-              {h.hasHtml && <CardHtml handbackId={h.id} />}
-              {report && (
-                <button type="button" className="hb-visual" onClick={() => props.onOpenReport(h)} aria-label={`Open report: ${report.title}`}>
-                  <span className={"hb-visual-body " + report.type}>
-                    <ArtifactPreview entry={report} width={720} />
-                  </span>
-                  <span className="hb-visual-foot">
-                    <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
-                    <span>Open report</span>
-                    <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
-                  </span>
-                </button>
-              )}
-            </section>
-          )}
-        </div>
-      )}
-
-      {waiting && (
-        <div className="ib-dismiss">
-          <p>Answered it in the terminal, or nothing to say?</p>
-          <button type="button" className="btn" onClick={() => props.onDismiss(true)}>Dismiss</button>
-        </div>
-      )}
-      {props.dismissError && <p className="hb-error">{props.dismissError}</p>}
-
-      {h.did.length > 0 && (
-        <details className="ib-panel ib-did">
-          <summary>What it did · {h.did.length}</summary>
-          <ul className="hb-did">
-            {h.did.map((line, i) => <li key={i}><Check size={14} strokeWidth={2.25} aria-hidden="true" />{line}</li>)}
-          </ul>
-        </details>
-      )}
-
-      {h.links.length > 0 && (
-        <div className="hb-links">
-          {h.links.map((link) => (
-            <a key={link.url} className="btn" href={link.url} target="_blank" rel="noreferrer noopener">{link.label}</a>
-          ))}
-        </div>
-      )}
-
-      {props.keys && (
-        <p className="ib-keys">
-          <kbd>j</kbd><kbd>k</kbd> next and previous
-          {waiting && <> · <kbd>1</kbd>–<kbd>4</kbd> pick an option · <kbd>Enter</kbd> send</>}
-        </p>
-      )}
+      {lightbox !== null && <Lightbox handback={h} images={images} open={lightbox} onOpen={setLightbox} />}
     </article>
   );
 }
 
-function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackReply; onReplied: () => void }) {
-  const { handback, ask, reply } = props;
-  const [text, setText] = useState("");
-  // Tapping an option only selects it, so a note can go with it. Sending on tap
-  // left no way to add one: the card was answered before the note was typed.
-  const [selected, setSelected] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const answerable = handback.state !== "superseded" && !reply;
-  const options = ask.kind === "text" ? [] : ask.options;
-  const chosen = reply?.optionId ? options.find((o) => o.id === reply.optionId) : undefined;
-  const marked = chosen?.id ?? selected;
-  const canSend = !busy && (selected !== null || text.trim() !== "");
-
-  const send = async (answer: { optionId?: string; text?: string }) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await postHandbackReply(handback.id, { askId: ask.id, ...answer });
-      setText("");
-      setSelected(null);
-      props.onReplied();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className={"hb-ask" + (answerable ? " open" : "")}>
-      <p className="hb-question">{ask.question}</p>
-      {ask.kind === "steps" && (
-        <ol className="hb-steps">{ask.steps.map((step, i) => <li key={i}>{step}</li>)}</ol>
-      )}
-      {ask.kind === "access" && <p className="hb-need mono">{ask.need}</p>}
-      {options.length > 0 && (
-        <div className={"hb-options" + (marked ? " has-mark" : "")}>
-          {options.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              className={"hb-option" + (o.recommended ? " pick" : "") + (marked === o.id ? " chosen" : "")}
-              disabled={!answerable || busy}
-              aria-pressed={marked === o.id}
-              onClick={() => setSelected(selected === o.id ? null : o.id)}
-            >
-              {o.recommended && <span className="mono hb-pick">agent's pick</span>}
-              <span className="hb-option-label">{o.label}</span>
-              {o.detail && <span className="hb-option-detail">{o.detail}</span>}
-            </button>
-          ))}
-        </div>
-      )}
-      {answerable && (
-        <form
-          className="hb-reply"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (canSend) void send({ ...(selected ? { optionId: selected } : {}), ...(text.trim() ? { text } : {}) });
-          }}
-        >
-          <label className="sr-only" htmlFor={`reply-${handback.id}-${ask.id}`}>Reply to the agent</label>
-          <input
-            id={`reply-${handback.id}-${ask.id}`}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={options.length ? "Add a note…" : "Reply to the agent…"}
-            disabled={busy}
-          />
-          <button type="submit" className="btn hb-send" disabled={!canSend}>
-            <Send size={16} strokeWidth={1.75} aria-hidden="true" />
-            Send
-          </button>
-        </form>
-      )}
-      {reply && (
-        <p className="hb-answered">
-          <Check size={14} strokeWidth={2} aria-hidden="true" />
-          <span>
-            {chosen ? <strong>{chosen.label}</strong> : null}
-            {chosen && reply.text ? " · " : null}
-            {reply.text}
-            <span className="mono secondary"> · {replyState(reply)}</span>
-          </span>
-        </p>
-      )}
-      {error && <p className="hb-error">{error}</p>}
-    </div>
-  );
-}
-
-/**
- * The screenshots and recordings the agent attached: usually the result
- * itself, so they lead the visual. Images open full size; videos play inline.
- */
-function MediaGallery(props: { handbackId: string; media: NonNullable<Handback["media"]> }) {
-  const [open, setOpen] = useState<number | null>(null);
-  const src = (i: number) => `/api/handbacks/${encodeURIComponent(props.handbackId)}/media/${i}`;
-  const indexed = props.media.map((m, i) => ({ ...m, i }));
-  const images = indexed.filter((m) => m.type === "image");
-  const videos = indexed.filter((m) => m.type === "video");
-  const step = (by: number) => {
-    if (open === null) return;
-    const at = images.findIndex((m) => m.i === open);
-    const next = images[(at + by + images.length) % images.length];
-    if (next) setOpen(next.i);
-  };
-
-  useEffect(() => {
-    if (open === null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(null);
-      else if (e.key === "ArrowRight") step(1);
-      else if (e.key === "ArrowLeft") step(-1);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
-
-  return (
-    <div className="ib-media">
-      {videos.map((m) => (
-        <video key={m.i} className="ib-media-video" src={src(m.i)} controls playsInline muted preload="metadata" aria-label={m.name} />
-      ))}
-      {images.length > 0 && (
-        <div className="ib-media-strip" role="list">
-          {images.map((m) => (
-            <button key={m.i} type="button" role="listitem" className="ib-media-thumb" onClick={() => setOpen(m.i)} aria-label={`Open ${m.name}`}>
-              <img src={src(m.i)} alt={m.name} loading="lazy" />
-            </button>
-          ))}
-        </div>
-      )}
-      {open !== null && (
-        <div className="ib-lightbox" role="dialog" aria-modal="true" aria-label={props.media[open]?.name} onClick={() => setOpen(null)}>
-          <img src={src(open)} alt={props.media[open]?.name} onClick={(e) => e.stopPropagation()} />
-          <div className="ib-lightbox-bar" onClick={(e) => e.stopPropagation()}>
-            {images.length > 1 && (
-              <button type="button" className="ib-lightbox-btn" onClick={() => step(-1)} aria-label="Previous image">
-                <ChevronLeft size={22} aria-hidden="true" />
-              </button>
-            )}
-            <span className="ib-lightbox-name">{props.media[open]?.name}</span>
-            {images.length > 1 && (
-              <button type="button" className="ib-lightbox-btn" onClick={() => step(1)} aria-label="Next image">
-                <ChevronRight size={22} aria-hidden="true" />
-              </button>
-            )}
-            <button type="button" className="ib-lightbox-btn" onClick={() => setOpen(null)}>Close</button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
 }

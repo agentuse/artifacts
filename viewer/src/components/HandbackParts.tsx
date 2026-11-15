@@ -1,0 +1,421 @@
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, ArrowUp, Check, ChevronLeft, ChevronRight, CircleCheck, Info, MoveHorizontal, OctagonAlert, X } from "lucide-react";
+import { postHandbackReply } from "../api";
+import type { Handback, HandbackAsk, HandbackBlock, HandbackOption, HandbackReply, StepResult } from "../types";
+
+/**
+ * The parts a handback is drawn from: the agent's components (blocks), its
+ * screenshots, and the question as choice cards or a test checklist. Same
+ * shapes as the iPhone app's, after GPT-6's Intelligent UI: the agent picks
+ * the component, the Inbox draws it.
+ */
+
+export function mediaSrc(handbackId: string, index: number): string {
+  return `/api/handbacks/${encodeURIComponent(handbackId)}/media/${index}`;
+}
+
+/** Media a block or option shows in its own place, so the top gallery doesn't repeat it. */
+export function mediaShownElsewhere(h: Handback): Set<number> {
+  const used = new Set<number>();
+  for (const b of h.blocks ?? []) {
+    if (b.type === "gallery") b.media.forEach((m) => used.add(m));
+    else if (b.type === "compare") used.add(b.before).add(b.after);
+    else if (b.type === "items") b.items.forEach((it) => it.media !== undefined && used.add(it.media));
+  }
+  for (const ask of h.asks) {
+    if (ask.kind !== "text") ask.options.forEach((o) => o.media !== undefined && used.add(o.media));
+  }
+  return used;
+}
+
+/** Full-screen images, paged with the arrow keys. */
+export function Lightbox(props: { handback: Handback; images: number[]; open: number; onOpen: (i: number | null) => void }) {
+  const { handback, images, open } = props;
+  const name = handback.media?.[open]?.name ?? "";
+  const step = (by: number) => {
+    const at = images.indexOf(open);
+    const next = images[(at + by + images.length) % images.length];
+    if (next !== undefined) props.onOpen(next);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") props.onOpen(null);
+      else if (e.key === "ArrowRight") step(1);
+      else if (e.key === "ArrowLeft") step(-1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  return (
+    <div className="ib-lightbox" role="dialog" aria-modal="true" aria-label={name} onClick={() => props.onOpen(null)}>
+      <img src={mediaSrc(handback.id, open)} alt={name} onClick={(e) => e.stopPropagation()} />
+      <div className="ib-lightbox-bar" onClick={(e) => e.stopPropagation()}>
+        {images.length > 1 && (
+          <button type="button" className="ib-lightbox-btn" onClick={() => step(-1)} aria-label="Previous image">
+            <ChevronLeft size={22} aria-hidden="true" />
+          </button>
+        )}
+        <span className="ib-lightbox-name">{name}</span>
+        {images.length > 1 && (
+          <button type="button" className="ib-lightbox-btn" onClick={() => step(1)} aria-label="Next image">
+            <ChevronRight size={22} aria-hidden="true" />
+          </button>
+        )}
+        <button type="button" className="ib-lightbox-btn" onClick={() => props.onOpen(null)}>Close</button>
+      </div>
+    </div>
+  );
+}
+
+/** Videos play inline; images sit in a mosaic (one wide, two side by side, three as one big and two stacked). */
+export function Mosaic(props: { handback: Handback; media: number[]; onOpen: (i: number) => void; caption?: string }) {
+  const all = props.handback.media ?? [];
+  const items = props.media.filter((i) => all[i]);
+  const videos = items.filter((i) => all[i]!.type === "video");
+  const images = items.filter((i) => all[i]!.type === "image");
+  const shown = images.slice(0, 3);
+  const more = images.length - shown.length;
+  return (
+    <figure className="hbx-figure">
+      {videos.map((i) => (
+        <video key={i} className="hbx-video" src={mediaSrc(props.handback.id, i)} controls playsInline muted preload="metadata" aria-label={all[i]!.name} />
+      ))}
+      {shown.length > 0 && (
+        <div className={`hbx-mosaic n${shown.length}`}>
+          {shown.map((i, k) => (
+            <button key={i} type="button" className="hbx-tile" onClick={() => props.onOpen(i)} aria-label={`Open ${all[i]!.name}`}>
+              <img src={mediaSrc(props.handback.id, i)} alt={all[i]!.name} loading="lazy" />
+              {more > 0 && k === shown.length - 1 && <span className="hbx-more">+{more}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      {props.caption && <figcaption className="hbx-cap">{props.caption}</figcaption>}
+    </figure>
+  );
+}
+
+/** Two images of the same screen, with a handle to drag between them. */
+function CompareSlider(props: { handback: Handback; before: number; after: number; caption?: string }) {
+  const [at, setAt] = useState(50);
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef(false);
+  const move = (x: number) => {
+    const r = box.current?.getBoundingClientRect();
+    if (r) setAt(Math.min(100, Math.max(0, ((x - r.left) / r.width) * 100)));
+  };
+  const name = (i: number) => props.handback.media?.[i]?.name ?? "";
+  return (
+    <figure className="hbx-figure">
+      <div
+        ref={box}
+        className="hbx-compare"
+        onPointerDown={(e) => { drag.current = true; e.currentTarget.setPointerCapture(e.pointerId); move(e.clientX); }}
+        onPointerMove={(e) => drag.current && move(e.clientX)}
+        onPointerUp={() => { drag.current = false; }}
+      >
+        <img src={mediaSrc(props.handback.id, props.before)} alt={`Before: ${name(props.before)}`} draggable={false} />
+        <img className="hbx-after" src={mediaSrc(props.handback.id, props.after)} alt={`After: ${name(props.after)}`} draggable={false} style={{ clipPath: `inset(0 ${100 - at}% 0 0)` }} />
+        <span className="hbx-line" style={{ left: `${at}%` }} />
+        <input
+          className="hbx-handle"
+          type="range"
+          min={0}
+          max={100}
+          value={Math.round(at)}
+          onChange={(e) => setAt(Number(e.target.value))}
+          aria-label="Compare after and before"
+          style={{ left: `${at}%` }}
+        />
+        <span className="hbx-knob" style={{ left: `${at}%` }} aria-hidden="true"><MoveHorizontal size={16} strokeWidth={2.25} /></span>
+        <span className="hbx-tag l">After</span>
+        <span className="hbx-tag r">Before</span>
+      </div>
+      <figcaption className="hbx-cap">{props.caption ? `${props.caption} · ` : ""}Drag to compare.</figcaption>
+    </figure>
+  );
+}
+
+const CALLOUT_ICON = { info: Info, good: CircleCheck, warn: AlertTriangle, bad: OctagonAlert } as const;
+
+function Block(props: { handback: Handback; block: HandbackBlock; onOpen: (i: number) => void }) {
+  const { block: b, handback: h } = props;
+  switch (b.type) {
+    case "text":
+      return (
+        <section className="hbx-text">
+          {b.title && <h3 className="hbx-h">{b.title}</h3>}
+          {b.body.split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}
+        </section>
+      );
+    case "gallery":
+      return <Mosaic handback={h} media={b.media} caption={b.caption} onOpen={props.onOpen} />;
+    case "compare":
+      return <CompareSlider handback={h} before={b.before} after={b.after} caption={b.caption} />;
+    case "stats":
+      return (
+        <div className={`hbx-stats n${b.items.length}`}>
+          {b.items.map((s, i) => (
+            <div key={i} className="hbx-stat">
+              <div className="hbx-stat-n">
+                {s.was && <s aria-label={`was ${s.was}`}>{s.was}</s>}
+                <span>{s.value}</span>
+                {s.change && <em className={s.tone ?? ""}>{s.change}</em>}
+              </div>
+              <div className="hbx-stat-k">{s.label}</div>
+            </div>
+          ))}
+        </div>
+      );
+    case "bars": {
+      const max = Math.max(...b.items.map((it) => it.value), 0) || 1;
+      return (
+        <section>
+          {b.title && <h3 className="hbx-h">{b.title}</h3>}
+          <div className="hbx-bars" role="list">
+            {b.items.map((it, i) => (
+              <div key={i} className={"hbx-bar" + (it.highlight ? " hl" : "")} role="listitem">
+                <span className="hbx-bar-l">{it.label}</span>
+                <span className="hbx-track" aria-hidden="true"><span style={{ width: `${Math.max(2, (it.value / max) * 100)}%` }} /></span>
+                <span className="hbx-bar-v">{it.display ?? it.value.toLocaleString()}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+    }
+    case "items":
+      return (
+        <div className="hbx-items" role="list">
+          {b.items.map((it, i) => (
+            <div key={i} className="hbx-item" role="listitem">
+              {it.media !== undefined && h.media?.[it.media] && (
+                <button type="button" className="hbx-item-img" onClick={() => props.onOpen(it.media!)} aria-label={`Open ${it.title}`}>
+                  <img src={mediaSrc(h.id, it.media)} alt="" loading="lazy" />
+                </button>
+              )}
+              <b>{it.title}</b>
+              {it.text && <span>{it.text}</span>}
+              {it.recommended && <span className="hbx-rec">Recommended</span>}
+            </div>
+          ))}
+        </div>
+      );
+    case "facts":
+      return (
+        <dl className="hbx-facts">
+          {b.items.map((it, i) => <div key={i}><dt>{it.label}</dt><dd>{it.value}</dd></div>)}
+        </dl>
+      );
+    case "timeline":
+      return (
+        <section>
+          {b.title && <h3 className="hbx-h">{b.title}</h3>}
+          <ol className="hbx-timeline">
+            {b.items.map((it, i) => <li key={i}>{it.text}{it.when && <small>{it.when}</small>}</li>)}
+          </ol>
+        </section>
+      );
+    case "callout": {
+      const Icon = CALLOUT_ICON[b.tone];
+      return (
+        <div className={`hbx-callout ${b.tone}`} role={b.tone === "bad" || b.tone === "warn" ? "note" : undefined}>
+          <Icon size={20} strokeWidth={2} aria-hidden="true" />
+          <div><b>{b.title}</b>{b.text && <span>{b.text}</span>}</div>
+        </div>
+      );
+    }
+  }
+}
+
+export function Blocks(props: { handback: Handback; onOpen: (i: number) => void }) {
+  const blocks = props.handback.blocks ?? [];
+  if (!blocks.length) return null;
+  return <>{blocks.map((b, i) => <Block key={i} handback={props.handback} block={b} onOpen={props.onOpen} />)}</>;
+}
+
+/** "Waiting to reach the agent" and so on, under your answer. */
+export function replyState(reply: HandbackReply): string {
+  if (reply.readAt) return "The agent read it";
+  if (reply.deliveredAt) return "Sent to the agent";
+  return "Waiting to reach the agent";
+}
+
+function OptionCard(props: { handback: Handback; option: HandbackOption; marked: boolean; disabled: boolean; onPick: () => void; onOpen: (i: number) => void }) {
+  const { option: o, handback: h } = props;
+  const thumb = o.media !== undefined && h.media?.[o.media]?.type === "image" ? o.media : undefined;
+  return (
+    <div className={"hbx-card" + (props.marked ? " chosen" : "")}>
+      <button
+        type="button"
+        className="hb-option hbx-card-btn"
+        aria-pressed={props.marked}
+        disabled={props.disabled}
+        onClick={props.onPick}
+      >
+        <span className="hbx-radio" aria-hidden="true" />
+        <span className="hbx-card-tx">
+          <span className="hbx-card-h">
+            <span className="hb-option-label">{o.label}</span>
+            {o.recommended && <span className="hbx-rec">Recommended</span>}
+          </span>
+          {o.detail && <span className="hbx-card-d">{o.detail}</span>}
+          {(o.pros?.length || o.cons?.length) ? (
+            <span className="hbx-pc">
+              {o.pros?.map((p, i) => <span key={`p${i}`} className="p"><i aria-label="For">+</i>{p}</span>)}
+              {o.cons?.map((c, i) => <span key={`c${i}`} className="m"><i aria-label="Against">−</i>{c}</span>)}
+            </span>
+          ) : null}
+        </span>
+      </button>
+      {thumb !== undefined && (
+        <button type="button" className="hbx-card-thumb" onClick={() => props.onOpen(thumb)} aria-label={`Open ${h.media![thumb]!.name}`}>
+          <img src={mediaSrc(h.id, thumb)} alt="" loading="lazy" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+const DEFAULT_STEP_IDS = ["passed", "failed"];
+
+/**
+ * One question: options as cards, a steps ask as a checklist marked step by
+ * step. Picking only selects, so a note can go with it; Send answers.
+ */
+export function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackReply; onReplied: () => void; onOpen: (i: number) => void }) {
+  const { handback, ask, reply } = props;
+  const [text, setText] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [marks, setMarks] = useState<(StepResult | null)[]>(() => (ask.kind === "steps" ? ask.steps.map(() => null) : []));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const answerable = handback.state !== "superseded" && !reply;
+  // The default Passed/Failed are what the checklist itself answers; anything
+  // else the agent offered is still a choice to make.
+  const checklist = ask.kind === "steps";
+  const derived = checklist && ask.options.every((o) => DEFAULT_STEP_IDS.includes(o.id));
+  const options = ask.kind === "text" || derived ? [] : ask.options;
+  const chosen = reply?.optionId && ask.kind !== "text" ? ask.options.find((o) => o.id === reply.optionId) : undefined;
+  const marked = chosen?.id ?? selected;
+  const shownMarks: (StepResult | null)[] = reply?.steps ?? marks;
+  const allMarked = checklist && marks.every((m) => m !== null);
+  const canSend = !busy && (checklist ? allMarked : selected !== null || text.trim() !== "");
+
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    const optionId = checklist && derived
+      ? (marks.includes("broken") ? "failed" : "passed")
+      : selected ?? undefined;
+    try {
+      await postHandbackReply(handback.id, {
+        askId: ask.id,
+        ...(optionId && (ask.kind === "text" || ask.options.some((o) => o.id === optionId)) ? { optionId } : {}),
+        ...(text.trim() ? { text } : {}),
+        ...(checklist ? { steps: marks as StepResult[] } : {}),
+      });
+      setText("");
+      setSelected(null);
+      props.onReplied();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const done = shownMarks.filter((m) => m !== null).length;
+  const broken = shownMarks.map((m, i) => (m === "broken" ? i + 1 : 0)).filter(Boolean);
+
+  return (
+    <section className={"hb-ask hbx-ask" + (answerable ? " open" : "")} aria-label={ask.question}>
+      {!checklist && <h3 className="hbx-q">{ask.question}</h3>}
+      {ask.kind === "access" && <p className="hb-need mono">{ask.need}</p>}
+      {checklist && (
+        <div className="hbx-check">
+          <div className="hbx-check-hd">
+            <b>{ask.question}</b>
+            <span>{done} of {ask.steps.length}</span>
+          </div>
+          <div className="hbx-prog" aria-hidden="true"><i style={{ width: `${(done / ask.steps.length) * 100}%` }} /></div>
+          <ol>
+            {ask.steps.map((step, i) => {
+              const m = shownMarks[i];
+              return (
+                <li key={i} className={m ?? ""}>
+                  <span className="hbx-step-n" aria-hidden="true">{m === "works" ? <Check size={13} strokeWidth={3} /> : m === "broken" ? <X size={13} strokeWidth={3} /> : i + 1}</span>
+                  <span className="hbx-step-s">{step}</span>
+                  {answerable && (
+                    <span className="hbx-step-acts" role="group" aria-label={`Step ${i + 1}`}>
+                      {(["works", "broken"] as const).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          className={r + (m === r ? " on" : "")}
+                          aria-pressed={m === r}
+                          disabled={busy}
+                          onClick={() => setMarks((prev) => prev.map((x, j) => (j === i ? (x === r ? null : r) : x)))}
+                        >
+                          {r === "works" ? "Works" : "Broken"}
+                        </button>
+                      ))}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+      {options.length > 0 && (
+        <div className="hbx-cards">
+          {options.map((o) => (
+            <OptionCard
+              key={o.id}
+              handback={handback}
+              option={o}
+              marked={marked === o.id}
+              disabled={!answerable || busy}
+              onPick={() => setSelected(selected === o.id ? null : o.id)}
+              onOpen={props.onOpen}
+            />
+          ))}
+        </div>
+      )}
+      {answerable && (
+        <form
+          className="hbx-reply"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (canSend) void send();
+          }}
+        >
+          <label className="sr-only" htmlFor={`reply-${handback.id}-${ask.id}`}>Note for the agent</label>
+          <input
+            id={`reply-${handback.id}-${ask.id}`}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={checklist ? "What broke? (optional)" : options.length ? "Add a note (optional)" : "Reply to the agent"}
+            disabled={busy}
+          />
+          <button type="submit" className="hb-send hbx-send" disabled={!canSend} aria-label={checklist ? "Send results" : "Send"}>
+            {checklist ? "Send results" : <ArrowUp size={18} strokeWidth={2.5} aria-hidden="true" />}
+          </button>
+        </form>
+      )}
+      {reply && (
+        <div className="hbx-you">
+          <div className="hbx-bubble">
+            {chosen && (!derived || !reply.steps) && <b>{chosen.label}</b>}
+            {checklist && reply.steps && (
+              <b>{broken.length ? `Step ${broken.join(", ")} broken` : "Everything works"}</b>
+            )}
+            {reply.text && <span>{reply.text}</span>}
+          </div>
+          <span className="hbx-sent">{replyState(reply)}</span>
+        </div>
+      )}
+      {error && <p className="hb-error">{error}</p>}
+    </section>
+  );
+}
