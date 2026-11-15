@@ -5,6 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { viewerHandbackUrl, viewerLatestUrl } from "./artifacts.js";
 import { CliError } from "./errors.js";
+import { BLOCKS_GUIDE } from "./handbackBlocks.js";
 import { postHandback, takeReplies } from "./handbacks.js";
 import { captureOrigin } from "./notify.js";
 import { resolveProject } from "./project.js";
@@ -23,6 +24,9 @@ const option = z.object({
   id: z.string().optional().describe("short id, lowercase; default o1, o2…"),
   label: z.string().describe("button text, ≤24 characters"),
   detail: z.string().optional().describe("one line under the label, ≤80"),
+  pros: z.array(z.string()).optional().describe("≤3 short reasons for, ≤60 each"),
+  cons: z.array(z.string()).optional().describe("≤3 short reasons against, ≤60 each"),
+  media: z.number().int().optional().describe("thumbnail for this option: index into media"),
   recommended: z.boolean().optional().describe("your pick; at most one"),
 });
 
@@ -38,10 +42,11 @@ const ask = z.object({
 const HANDBACK_DESCRIPTION =
   "Hand the thread back to the user when you finish or need them. It reaches their phone, so keep it short: " +
   "status (decide, test, access, failed, fyi, done), title ≤60, summary ≤140 (the notification text: what you did and what you need), " +
-  "did (≤5 lines), and for decide/test/access at least one ask. For decide, test and failed, give the card a visual " +
-  "in html: static semantic HTML shown under the question with built-in styles (see the html field for the classes): " +
-  "the options side by side, before and after, or a small diagram. The user reads that, not your terminal. Text only " +
-  "is fine for done and fyi. Use attach for a longer or scripted report. A new handback replaces your previous open one. " +
+  "did (≤5 lines), and for decide/test/access at least one ask. Attach the screenshots or recordings the work produced " +
+  "in media. Then compose the card from blocks (stats, compare slider, bars, callout…, see the blocks field): the user " +
+  "reads that, not your terminal. Options are drawn as cards, so give each a detail or pros/cons instead of repeating " +
+  "them in a block; a steps ask becomes a checklist the user marks step by step. Text only is fine for done and fyi. " +
+  "Use attach for a longer or scripted report. A new handback replaces your previous open one. " +
   "When the user answers, a message in your terminal tells you to call handback_replies.";
 
 function result(value: unknown): { content: { type: "text"; text: string }[] } {
@@ -68,8 +73,9 @@ export function createMcpServer(version: string): McpServer {
         did: z.array(z.string()).optional(),
         asks: z.array(ask).optional(),
         links: z.array(z.object({ label: z.string(), url: z.string() })).optional(),
+        blocks: z.array(z.record(z.string(), z.unknown())).optional().describe(BLOCKS_GUIDE),
         html: z.string().optional().describe(
-          "static HTML for the card, shown under the question (≤50KB). Built-in styles; classes: " +
+          "older way to add a visual, prefer blocks: static HTML for the card, shown under the question (≤50KB). Built-in styles; classes: " +
             "compare (children side by side, add pick to one), before / after, ok / warn / bad pills, " +
             "steps (an ol), kv (a dl), diagram (box / arrow children; add col to stack). No scripts, " +
             "remote images or CDNs: images must be data: URLs or inline SVG.",

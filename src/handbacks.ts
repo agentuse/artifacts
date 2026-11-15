@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { MAX_CARD_HTML_BYTES } from "./cardHtml.js";
+import { parseHandbackBlocks, writeHandbackBlocks } from "./handbackBlocks.js";
 import { CliError } from "./errors.js";
 import { appendJsonLine } from "./feed.js";
 import { captureOrigin, type AgentOrigin } from "./notify.js";
@@ -28,6 +29,11 @@ export interface HandbackOption {
   id: string;
   label: string;
   detail?: string;
+  /** Short reasons for and against, shown on the option's card. */
+  pros?: string[];
+  cons?: string[];
+  /** A thumbnail: index into the handback's media. */
+  media?: number;
   /** The agent's pick. At most one per ask. */
   recommended?: boolean;
 }
@@ -58,7 +64,15 @@ export interface HandbackInput {
    * way in.
    */
   html?: string;
+  /**
+   * Components to draw (stats, a before/after slider…), checked against the
+   * media once it is known. Stored in its own file like the HTML.
+   */
+  blocks?: unknown;
 }
+
+/** One test step as the user marked it. */
+export type StepResult = "works" | "broken";
 
 export interface HandbackReply {
   id: string;
@@ -66,6 +80,8 @@ export interface HandbackReply {
   askId: string;
   optionId?: string;
   text?: string;
+  /** On a steps ask: each step as marked, in order. */
+  steps?: StepResult[];
   createdAt: string;
   /** The agent's pane accepted a pointer to this reply. */
   deliveredAt?: string;
@@ -84,7 +100,7 @@ export interface HandbackMedia {
   bytes: number;
 }
 
-export interface Handback extends Omit<HandbackInput, "html"> {
+export interface Handback extends Omit<HandbackInput, "html" | "blocks"> {
   id: string;
   projectId: string;
   projectName: string;
@@ -93,6 +109,8 @@ export interface Handback extends Omit<HandbackInput, "html"> {
   visual?: { entryId: string; slug: string };
   /** The card has HTML at handbackHtmlPath(id). */
   hasHtml?: boolean;
+  /** The card has components at handbackBlocksPath(id). */
+  hasBlocks?: boolean;
   /** Served from /api/handbacks/:id/media/:index, in this order. */
   media?: HandbackMedia[];
   origin?: AgentOrigin;
@@ -127,6 +145,8 @@ const LIMITS = {
   need: 200,
   links: 5,
   linkLabel: 40,
+  reasons: 3,
+  reason: 60,
   reply: 2000,
   agent: 32,
 } as const;
@@ -186,10 +206,20 @@ function parseOptions(raw: unknown, field: string, fallback?: HandbackOption[]):
     if (seen.has(id)) bad(`${field} repeats the id "${id}"`);
     seen.add(id);
     const detail = text(o.detail, `${field}[${i}].detail`, LIMITS.detail, { optional: true });
+    const reasons = (key: "pros" | "cons") =>
+      list(o[key], `${field}[${i}].${key}`, LIMITS.reasons).map((r, j) => text(r, `${field}[${i}].${key}[${j}]`, LIMITS.reason)!);
+    const pros = reasons("pros");
+    const cons = reasons("cons");
+    if (o.media !== undefined && (typeof o.media !== "number" || !Number.isInteger(o.media) || o.media < 0)) {
+      bad(`${field}[${i}].media must be a media index: 0 for the first --media file`);
+    }
     return {
       id,
       label: text(o.label, `${field}[${i}].label`, LIMITS.label)!,
       ...(detail ? { detail } : {}),
+      ...(pros.length ? { pros } : {}),
+      ...(cons.length ? { cons } : {}),
+      ...(typeof o.media === "number" ? { media: o.media } : {}),
       ...(o.recommended === true ? { recommended: true } : {}),
     };
   });
@@ -257,6 +287,7 @@ export function parseHandbackInput(raw: unknown): HandbackInput {
     links,
     ...(agent ? { agent } : {}),
     ...(html ? { html } : {}),
+    ...(h.blocks !== undefined ? { blocks: h.blocks } : {}),
   };
 }
 
@@ -448,7 +479,7 @@ export interface PostHandbackOptions {
  * to answer.
  */
 export async function postHandback(rawInput: unknown, opts: PostHandbackOptions = {}): Promise<Handback> {
-  const { html, ...input } = parseHandbackInput(rawInput);
+  const { html, blocks: rawBlocks, ...input } = parseHandbackInput(rawInput);
   const cwd = opts.cwd ?? process.cwd();
   const project = resolveProject(cwd);
   // Filed under the handback's project, not wherever the agent wrote the file (often a scratch dir).
@@ -456,10 +487,20 @@ export async function postHandback(rawInput: unknown, opts: PostHandbackOptions 
     ? (await submitArtifact({ target: opts.visual, title: input.title, tags: ["handback"], cwd })).entry
     : undefined;
   const mediaFiles = checkMedia(opts.media ?? []);
+  const blocks = parseHandbackBlocks(rawBlocks, mediaFiles.length);
+  for (const ask of input.asks) {
+    if (ask.kind === "text") continue;
+    for (const o of ask.options) {
+      if (o.media !== undefined && o.media >= mediaFiles.length) {
+        throw new CliError("INVALID_INPUT", `handback: the option "${o.label}" points at media ${o.media}, but the handback has ${mediaFiles.length} media file${mediaFiles.length === 1 ? "" : "s"}. Attach it with --media; 0 is the first.`);
+      }
+    }
+  }
   const origin = captureOrigin();
   const id = `hb_${randomBytes(8).toString("hex")}`;
   // Written before the log line, so a card never points at HTML or media that isn't there.
   if (html) writeHandbackHtml(id, html);
+  if (blocks) writeHandbackBlocks(id, blocks);
   const media = mediaFiles.length ? copyMedia(id, mediaFiles) : undefined;
   const stored: StoredHandback = {
     id,
@@ -469,6 +510,7 @@ export async function postHandback(rawInput: unknown, opts: PostHandbackOptions 
     ...input,
     ...(visual ? { visual: { entryId: visual.id, slug: visual.slug } } : {}),
     ...(html ? { hasHtml: true } : {}),
+    ...(blocks ? { hasBlocks: true } : {}),
     ...(media ? { media } : {}),
     ...(origin ? { origin } : {}),
   };
@@ -503,7 +545,7 @@ export function setHandbackDismissed(handbackId: string, dismissed: boolean): Ha
 }
 
 /** The user's answer to one ask. Options are checked against what the agent offered. */
-export function addHandbackReply(handbackId: string, raw: { askId?: unknown; optionId?: unknown; text?: unknown }): HandbackReply {
+export function addHandbackReply(handbackId: string, raw: { askId?: unknown; optionId?: unknown; text?: unknown; steps?: unknown }): HandbackReply {
   const handback = findHandback(handbackId);
   if (!handback) throw new CliError("INVALID_INPUT", "That handback doesn't exist.");
   if (handback.state === "superseded") {
@@ -517,13 +559,22 @@ export function addHandbackReply(handbackId: string, raw: { askId?: unknown; opt
   }
   const replyText = typeof raw.text === "string" ? stripControls(raw.text).trim() : "";
   if ([...replyText].length > LIMITS.reply) throw new CliError("INVALID_INPUT", `That reply is too long. The limit is ${LIMITS.reply} characters.`);
-  if (!optionId && !replyText) throw new CliError("INVALID_INPUT", "Pick an option or write a reply first.");
+  let steps: StepResult[] | undefined;
+  if (raw.steps !== undefined && raw.steps !== null) {
+    if (ask.kind !== "steps") throw new CliError("INVALID_INPUT", "Only a test checklist takes step results.");
+    if (!Array.isArray(raw.steps) || raw.steps.length !== ask.steps.length || !raw.steps.every((r) => r === "works" || r === "broken")) {
+      throw new CliError("INVALID_INPUT", `Mark each of the ${ask.steps.length} steps as works or broken.`);
+    }
+    steps = raw.steps as StepResult[];
+  }
+  if (!optionId && !replyText && !steps) throw new CliError("INVALID_INPUT", "Pick an option or write a reply first.");
   const reply: HandbackReply = {
     id: `rp_${randomBytes(8).toString("hex")}`,
     handbackId,
     askId: ask.id,
     ...(optionId ? { optionId } : {}),
     ...(replyText ? { text: replyText } : {}),
+    ...(steps ? { steps } : {}),
     createdAt: new Date().toISOString(),
   };
   append({ type: "reply", ...reply });
@@ -539,6 +590,8 @@ export function markRepliesDelivered(ids: string[]): void {
 export interface ReadReply extends HandbackReply {
   question: string;
   option?: string;
+  /** Each test step with how the user marked it. */
+  checked?: { step: string; result: StepResult }[];
 }
 
 /**
@@ -559,8 +612,11 @@ export function takeReplies(scope: { handbackId?: string; sessionId?: string; pr
       if (reply.readAt) continue;
       const ask = h.asks.find((a) => a.id === reply.askId);
       const option = ask && ask.kind !== "text" ? ask.options.find((o) => o.id === reply.optionId)?.label : undefined;
+      const checked = ask?.kind === "steps" && reply.steps
+        ? reply.steps.map((result, i) => ({ step: ask.steps[i] ?? `Step ${i + 1}`, result }))
+        : undefined;
       append({ type: "read", id: reply.id, at });
-      out.push({ ...reply, readAt: at, question: ask?.question ?? "", ...(option ? { option } : {}) });
+      out.push({ ...reply, readAt: at, question: ask?.question ?? "", ...(option ? { option } : {}), ...(checked ? { checked } : {}) });
     }
   }
   return out;

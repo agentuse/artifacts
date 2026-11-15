@@ -286,6 +286,7 @@ export async function runCli(argv: string[]): Promise<void> {
           for (const r of replies) {
             human(`  ${r.handbackId} · ${r.question}`);
             if (r.option) human(`    Chose: ${r.option}`);
+            for (const c of r.checked ?? []) human(`    ${c.result === "works" ? "Works " : "BROKEN"}  ${c.step}`);
             if (r.text) for (const line of r.text.split("\n")) human(`    ${line}`);
           }
         });

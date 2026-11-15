@@ -23,6 +23,10 @@ export function handbacksPath(): string {
 export function handbackHtmlPath(id: string): string {
   return path.join(rootDir(), "handback-html", `${id}.html`);
 }
+/** One file per handback that carries components (blocks); kept out of the log for size, like the HTML. */
+export function handbackBlocksPath(id: string): string {
+  return path.join(rootDir(), "handback-blocks", `${id}.json`);
+}
 /** Append-only log of iPhones that asked for push notifications. The last line per token wins. */
 export function devicesPath(): string {
   return path.join(rootDir(), "devices.jsonl");

@@ -15,6 +15,7 @@ import {
   readFeedEntries,
   type FeedEntry,
 } from "./feed.js";
+import { readHandbackBlocks, type HandbackBlock } from "./handbackBlocks.js";
 import { readHandbackHtml, findHandback, addHandbackReply, handbacksStamp, readHandbacks, setHandbackDismissed, handbackMediaFile, mediaMime, type Handback } from "./handbacks.js";
 import { sanitizeCardHtml } from "./cardHtml.js";
 import { cardPage } from "./cardStyles.js";
@@ -247,10 +248,11 @@ function publicEntry(entry: FeedEntry): Omit<FeedEntry, "origin"> {
 function publicHandback(
   handback: Handback,
   entries: ReadonlyMap<string, FeedEntry>,
-): Omit<Handback, "origin"> & { visualEntry?: Omit<FeedEntry, "origin"> } {
+): Omit<Handback, "origin"> & { visualEntry?: Omit<FeedEntry, "origin">; blocks?: HandbackBlock[] } {
   const { origin: _origin, ...rest } = handback;
   const visual = handback.visual ? entries.get(handback.visual.entryId) : undefined;
-  return visual ? { ...rest, visualEntry: publicEntry(visual) } : rest;
+  const blocks = readHandbackBlocks(handback);
+  return { ...rest, ...(visual ? { visualEntry: publicEntry(visual) } : {}), ...(blocks ? { blocks } : {}) };
 }
 
 const MAX_JSON_BODY_BYTES = 64 * 1024;
@@ -564,8 +566,8 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       return;
     }
     try {
-      const { askId, optionId, text } = await readJsonBody(req);
-      sendJson(res, addHandbackReply(handbackReply[1]!, { askId, optionId, text }), { "cache-control": "no-store" });
+      const { askId, optionId, text, steps } = await readJsonBody(req);
+      sendJson(res, addHandbackReply(handbackReply[1]!, { askId, optionId, text, steps }), { "cache-control": "no-store" });
       kickCommentDelivery();
     } catch (e) {
       send(res, e instanceof CliError && e.code === "INVALID_INPUT" ? 400 : 500, (e as Error).message);
