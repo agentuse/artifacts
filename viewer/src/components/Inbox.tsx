@@ -21,6 +21,19 @@ const DONE_SHOWN = 5;
 /** Where the list and the open handback sit side by side. Matches the CSS. */
 const WIDE = "(min-width: 800px)";
 
+const SET_ASIDE: Record<NonNullable<Handback["handledElsewhere"]> | "user", { chip: string; note: string }> = {
+  user: { chip: "Dismissed", note: "You dismissed this. The agent wasn't told; you can still answer it." },
+  agent_resumed: {
+    chip: "Answered in terminal",
+    note: "The agent went back to work after posting this, so it was answered in the terminal. You can still answer it here.",
+  },
+  agent_closed: { chip: "Agent closed", note: "The agent that posted this has closed, so an answer here won't reach it." },
+};
+
+function setAside(h: Handback) {
+  return SET_ASIDE[h.handledElsewhere ?? "user"];
+}
+
 /** Open and waiting on the user: what the Inbox button counts. */
 export function needsYou(handback: Handback): boolean {
   return handback.state === "open" && NEEDS_YOU.has(handback.status);
@@ -286,7 +299,7 @@ function InboxRow(props: { handback: Handback; selected: boolean; onSelect: () =
     return (
       <a id={`hb-row-${h.id}`} href={href} className={className + " ib-row-done"} onClick={onClick} aria-current={props.selected || undefined}>
         {h.status === "failed" && <span className="ib-chip ib-chip-bad">Failed</span>}
-        {h.state === "dismissed" && <span className="ib-chip ib-chip-quiet">Dismissed</span>}
+        {h.state === "dismissed" && <span className="ib-chip ib-chip-quiet">{setAside(h).chip}</span>}
         <span className="ib-title">{h.title}</span>
         <RelativeTime iso={h.createdAt} className="ib-age" short />
       </a>
@@ -401,7 +414,7 @@ function HandbackDetail(props: {
         {h.state === "superseded" && <p className="ib-note">Replaced by a newer handback from this agent.</p>}
         {h.state === "dismissed" && (
           <div className="ib-dismiss">
-            <p>You dismissed this. The agent wasn't told; you can still answer it.</p>
+            <p>{setAside(h).note}</p>
             <button type="button" className="btn" onClick={() => props.onDismiss(false)}>Back to Needs you</button>
           </div>
         )}

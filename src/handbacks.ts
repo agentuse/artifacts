@@ -117,17 +117,29 @@ export interface Handback extends Omit<HandbackInput, "html" | "blocks"> {
   supersededAt?: string;
   /** The user put it aside without answering (handled elsewhere, or nothing to say). */
   dismissedAt?: string;
+  /** Set when the server put it aside, from what Herdr showed of the agent, not the user. */
+  handledElsewhere?: HandledElsewhere;
+  /** The user brought it back to Needs you; the server leaves it there from then on. */
+  restoredAt?: string;
   replies: HandbackReply[];
   state: "open" | "answered" | "superseded" | "dismissed";
 }
 
-type StoredHandback = Omit<Handback, "replies" | "state" | "supersededAt" | "dismissedAt">;
+/**
+ * Why a handback left Needs you without an Inbox answer: the agent's pane is
+ * closed or runs another session (nobody left to answer), or the agent went
+ * back to work after resting, which means it was answered in the terminal.
+ */
+export type HandledElsewhere = "agent_closed" | "agent_resumed";
+
+type StoredHandback = Omit<Handback, "replies" | "state" | "supersededAt" | "dismissedAt" | "handledElsewhere" | "restoredAt">;
 
 type HandbackLine =
   | ({ type: "handback" } & StoredHandback)
   | ({ type: "reply" } & Omit<HandbackReply, "deliveredAt" | "readAt">)
   | { type: "superseded"; id: string; at: string }
-  | { type: "dismissed" | "restored"; id: string; at: string }
+  | { type: "dismissed"; id: string; at: string; reason?: HandledElsewhere }
+  | { type: "restored"; id: string; at: string }
   | { type: "delivered" | "read"; id: string; at: string };
 
 const LIMITS = {
@@ -445,9 +457,19 @@ export function readHandbacks(): Handback[] {
     } else if (line.type === "superseded") {
       const handback = byId.get(line.id);
       if (handback) handback.supersededAt = line.at;
-    } else if (line.type === "dismissed" || line.type === "restored") {
+    } else if (line.type === "dismissed") {
       const handback = byId.get(line.id);
-      if (handback) handback.dismissedAt = line.type === "dismissed" ? line.at : undefined;
+      if (handback) {
+        handback.dismissedAt = line.at;
+        handback.handledElsewhere = line.reason;
+      }
+    } else if (line.type === "restored") {
+      const handback = byId.get(line.id);
+      if (handback) {
+        handback.dismissedAt = undefined;
+        handback.handledElsewhere = undefined;
+        handback.restoredAt = line.at;
+      }
     } else {
       const reply = replies.get(line.id);
       if (reply) reply[line.type === "delivered" ? "deliveredAt" : "readAt"] = line.at;
@@ -542,6 +564,18 @@ export function setHandbackDismissed(handbackId: string, dismissed: boolean): Ha
   }
   append({ type: dismissed ? "dismissed" : "restored", id: handbackId, at: new Date().toISOString() });
   return findHandback(handbackId)!;
+}
+
+/**
+ * The server's own dismiss, for a handback the user plainly dealt with outside
+ * the Inbox. Never after the user restored it: that is the user saying it
+ * still needs them. Returns whether it moved.
+ */
+export function settleHandback(handbackId: string, reason: HandledElsewhere): boolean {
+  const handback = findHandback(handbackId);
+  if (!handback || handback.state !== "open" || handback.restoredAt) return false;
+  append({ type: "dismissed", id: handbackId, at: new Date().toISOString(), reason });
+  return true;
 }
 
 /** The user's answer to one ask. Options are checked against what the agent offered. */

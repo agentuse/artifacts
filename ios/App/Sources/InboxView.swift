@@ -170,7 +170,7 @@ struct InboxRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if handback.status == .failed { StatusChip(status: .failed) }
                 if handback.state == .dismissed {
-                    Text("Dismissed")
+                    Text(handback.setAside.chip)
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)

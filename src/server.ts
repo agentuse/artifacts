@@ -20,7 +20,7 @@ import { readHandbackHtml, findHandback, addHandbackReply, handbacksStamp, readH
 import { sanitizeCardHtml } from "./cardHtml.js";
 import { cardPage } from "./cardStyles.js";
 import { addDevice, apnsConfig, deliverPendingPushes, parseDeviceInput, removeDevice } from "./push.js";
-import { deliverPendingComments, deliverPendingReplies } from "./notify.js";
+import { deliverPendingComments, deliverPendingReplies, settleHandledHandbacks } from "./notify.js";
 import { rootDir, servePidPath } from "./paths.js";
 import { buildSafeSrcdoc, META_CSP } from "./sanitize.js";
 import { PREVIEW_WIDTHS, previewPath, resolveBundleFile } from "./store.js";
@@ -955,6 +955,7 @@ function kickCommentDelivery(): void {
   Promise.all([
     deliverPendingComments().catch((e: unknown) => console.error(`Could not notify agents about comments: ${(e as Error).message}`)),
     deliverPendingReplies().catch((e: unknown) => console.error(`Could not notify agents about replies: ${(e as Error).message}`)),
+    settleHandledHandbacks().catch((e: unknown) => console.error(`Could not check agents of waiting handbacks: ${(e as Error).message}`)),
   ])
     .finally(() => {
       deliveryRunning = false;

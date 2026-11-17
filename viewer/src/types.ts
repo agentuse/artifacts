@@ -156,7 +156,9 @@ export interface Handback {
   /** The visual's feed entry, so the card can preview it. Missing once it's deleted. */
   visualEntry?: FeedEntry;
   replies: HandbackReply[];
-  /** Put aside by the user without an answer. */
+  /** Put aside without an answer, by the user or, with handledElsewhere, by the server. */
   dismissedAt?: string;
+  /** Why the server put it aside: the agent closed, or it went back to work (answered in the terminal). */
+  handledElsewhere?: "agent_closed" | "agent_resumed";
   state: "open" | "answered" | "superseded" | "dismissed";
 }

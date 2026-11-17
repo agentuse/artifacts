@@ -28,7 +28,7 @@ struct HandbackDetailView: View {
                         .foregroundStyle(Theme.tertiaryText)
                 }
                 if handback.state == .dismissed {
-                    quietAction("You dismissed this. The agent wasn't told; you can still answer it.", button: "Back to Needs you") {
+                    quietAction(handback.setAside.note, button: "Back to Needs you") {
                         Task { await model.setDismissed(handback, false) }
                     }
                 }

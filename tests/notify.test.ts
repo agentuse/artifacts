@@ -3,8 +3,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addComment, readComments, resolveComments } from "../src/comments.js";
 import { appendFeedEntry, type FeedEntry } from "../src/feed.js";
-import { addHandbackReply, postHandback, readHandbacks } from "../src/handbacks.js";
-import { captureOrigin, deliverPendingComments, deliverPendingReplies, notificationText, replyNotificationText, type AgentOrigin } from "../src/notify.js";
+import { addHandbackReply, findHandback, postHandback, readHandbacks, setHandbackDismissed } from "../src/handbacks.js";
+import { captureOrigin, deliverPendingComments, deliverPendingReplies, notificationText, replyNotificationText, settleHandledHandbacks, type AgentOrigin } from "../src/notify.js";
 import { rmStorageRoot, tempProjectDir, tempStorageRoot } from "./helpers.js";
 
 /**
@@ -234,5 +234,77 @@ describe("handback reply delivery", () => {
     addHandbackReply(posted.id, { askId: "q", optionId: "b" });
     expect(await deliverPendingReplies()).toBe(0);
     expect(prompts(log)).toHaveLength(0);
+  });
+});
+
+describe("settling handbacks answered in the terminal", () => {
+  let root: string;
+  let dir: string;
+  const handback = {
+    status: "decide", title: "Pick one", summary: "Two ways to go",
+    asks: [{ kind: "choice", id: "q", question: "Which?", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }],
+  };
+  const agentAt = (session: string, status: string) =>
+    JSON.stringify({ result: { agent: { agent_session: { value: session }, agent_status: status } } });
+  const setAgent = (get: string) => fs.writeFileSync(path.join(dir, "get.txt"), get);
+  beforeEach(async () => {
+    root = tempStorageRoot();
+    dir = tempProjectDir();
+    fakeHerdr(dir, agentAt("sess-1", "working"));
+    process.env.HERDR_ENV = "1";
+    process.env.HERDR_PANE_ID = "w1:p2";
+  });
+  afterEach(() => {
+    delete process.env.HERDR_ENV;
+    delete process.env.HERDR_PANE_ID;
+    delete process.env.HERDR_BIN_PATH;
+    rmStorageRoot(root);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("leaves it while the agent is still finishing, and settles once it rested and went back to work", async () => {
+    const posted = await postHandback(handback, { cwd: dir });
+    expect(await settleHandledHandbacks()).toBe(0);
+    setAgent(agentAt("sess-1", "idle"));
+    expect(await settleHandledHandbacks()).toBe(0);
+    expect(findHandback(posted.id)?.state).toBe("open");
+    setAgent(agentAt("sess-1", "working"));
+    expect(await settleHandledHandbacks()).toBe(1);
+    expect(findHandback(posted.id)).toMatchObject({ state: "dismissed", handledElsewhere: "agent_resumed" });
+  });
+
+  it("settles when the pane is gone or runs another session", async () => {
+    const posted = await postHandback(handback, { cwd: dir });
+    setAgent("GONE");
+    expect(await settleHandledHandbacks()).toBe(1);
+    expect(findHandback(posted.id)?.handledElsewhere).toBe("agent_closed");
+
+    process.env.HERDR_PANE_ID = "w1:p3";
+    fs.writeFileSync(path.join(dir, "get.txt"), agentAt("sess-2", "idle"));
+    const other = await postHandback(handback, { cwd: dir });
+    setAgent(agentAt("sess-3", "idle"));
+    expect(await settleHandledHandbacks()).toBe(1);
+    expect(findHandback(other.id)?.handledElsewhere).toBe("agent_closed");
+  });
+
+  it("never settles one the user brought back, and still takes an answer after settling", async () => {
+    const posted = await postHandback(handback, { cwd: dir });
+    setAgent("GONE");
+    await settleHandledHandbacks();
+    setHandbackDismissed(posted.id, false);
+    expect(await settleHandledHandbacks()).toBe(0);
+    expect(findHandback(posted.id)).toMatchObject({ state: "open", handledElsewhere: undefined });
+
+    const again = await postHandback({ ...handback, title: "Another" }, { cwd: dir });
+    await settleHandledHandbacks();
+    addHandbackReply(again.id, { askId: "q", optionId: "a" });
+    expect(findHandback(again.id)?.state).toBe("answered");
+  });
+
+  it("does nothing when Herdr itself fails", async () => {
+    const posted = await postHandback(handback, { cwd: dir });
+    process.env.HERDR_BIN_PATH = path.join(dir, "missing");
+    expect(await settleHandledHandbacks()).toBe(0);
+    expect(findHandback(posted.id)?.state).toBe("open");
   });
 });

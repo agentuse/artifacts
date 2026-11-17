@@ -108,8 +108,22 @@ struct Handback: Decodable, Identifiable, Hashable {
     let blocks: [HandbackBlock]?
     let replies: [HandbackReply]
     let state: State
+    /// Set when the server put it aside: "agent_closed" or "agent_resumed" (answered in the terminal).
+    let handledElsewhere: String?
 
     var needsYou: Bool { state == .open && status.needsYou }
+
+    /// How a dismissed handback is labelled, and the line under its title.
+    var setAside: (chip: String, note: String) {
+        switch handledElsewhere {
+        case "agent_resumed":
+            ("Answered in terminal", "The agent went back to work after posting this, so it was answered in the terminal. You can still answer it here.")
+        case "agent_closed":
+            ("Agent closed", "The agent that posted this has closed, so an answer here won't reach it.")
+        default:
+            ("Dismissed", "You dismissed this. The agent wasn't told; you can still answer it.")
+        }
+    }
 
     func reply(for ask: HandbackAsk) -> HandbackReply? {
         replies.last { $0.askId == ask.id }

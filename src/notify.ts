@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { markCommentsNotified, readComments, type Comment } from "./comments.js";
 import { feedEntryRevisions, readFeedEntries } from "./feed.js";
-import { markRepliesDelivered, readHandbacks } from "./handbacks.js";
+import { markRepliesDelivered, readHandbacks, settleHandback, type HandledElsewhere } from "./handbacks.js";
 
 /**
  * How to reach the agent that submitted a revision. Herdr is the only kind so
@@ -139,6 +139,65 @@ export async function deliverPendingReplies(now = Date.now()): Promise<number> {
     delivered += pending.length;
   }
   return delivered;
+}
+
+/** Herdr's states for an agent waiting at its prompt. */
+const RESTING = new Set(["idle", "done"]);
+/** Open handbacks whose agent has been seen resting since it posted. Lost on restart, which only delays a settle. */
+const restingSince = new Set<string>();
+
+function agentIn(stdout: string): { session?: string; status?: string } | undefined {
+  try {
+    const agent = (JSON.parse(stdout) as { result?: { agent?: { agent_session?: { value?: unknown }; agent_status?: unknown } } }).result?.agent;
+    if (!agent) return undefined;
+    const session = agent.agent_session?.value;
+    return {
+      session: typeof session === "string" ? session : undefined,
+      status: typeof agent.agent_status === "string" ? agent.agent_status : undefined,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Takes waiting handbacks out of Needs you once the user has plainly dealt with
+ * them in the terminal, so the Inbox doesn't fill with questions already
+ * answered there. Two signals, both read from Herdr:
+ * - the pane is closed or runs another session: nobody is left to answer;
+ * - the agent rested at its prompt after posting and is now working again:
+ *   only the user starts it again, so it was answered directly.
+ * The user can bring one back; after that it is never settled again.
+ */
+export async function settleHandledHandbacks(): Promise<number> {
+  let settled = 0;
+  const lookups = new Map<string, ReturnType<typeof runHerdr>>();
+  for (const handback of readHandbacks()) {
+    const origin = handback.origin;
+    if (handback.state !== "open" || !handback.asks.length || handback.restoredAt || origin?.kind !== "herdr" || !SAFE_PANE.test(origin.paneId)) {
+      restingSince.delete(handback.id);
+      continue;
+    }
+    const key = `${origin.socket ?? ""}\0${origin.paneId}`;
+    if (!lookups.has(key)) lookups.set(key, runHerdr(origin, ["agent", "get", origin.paneId]));
+    const current = await lookups.get(key)!;
+    let reason: HandledElsewhere | undefined;
+    if (!current.ok) {
+      // Any other failure (Herdr down, a timeout) proves nothing about the agent.
+      if (current.code === "agent_not_found") reason = "agent_closed";
+    } else {
+      const agent = agentIn(current.stdout);
+      if (!agent) continue;
+      if (agent.session !== origin.sessionId) reason = "agent_closed";
+      else if (agent.status && RESTING.has(agent.status)) restingSince.add(handback.id);
+      else if (agent.status === "working" && restingSince.has(handback.id)) reason = "agent_resumed";
+    }
+    if (reason && settleHandback(handback.id, reason)) {
+      restingSince.delete(handback.id);
+      settled += 1;
+    }
+  }
+  return settled;
 }
 
 /**
