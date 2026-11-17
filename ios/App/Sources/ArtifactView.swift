@@ -9,6 +9,7 @@ struct ArtifactView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var barsHidden = false
     @State private var text: String?
+    @State private var document: MarkdownDocument?
     @State private var error: String?
 
     private var isText: Bool { ["markdown", "text", "agentuse"].contains(entry.type) }
@@ -54,8 +55,10 @@ struct ArtifactView: View {
             if isText {
                 ScrollView {
                     Group {
-                        if let text {
-                            Text(markdown(text))
+                        if let document {
+                            MarkdownView(document: document)
+                        } else if let text {
+                            Text(text)
                                 .textSelection(.enabled)
                         } else if let error {
                             Text(error).foregroundStyle(Theme.secondaryText)
@@ -69,7 +72,15 @@ struct ArtifactView: View {
                 }
                 .onTapGesture { barsHidden.toggle() }
                 .task {
-                    do { text = try await client.text(of: entry) } catch { self.error = error.localizedDescription }
+                    do {
+                        let source = try await client.text(of: entry)
+                        if entry.type == "markdown" {
+                            let base = client.storeURL(entry).appending(path: entry.entry)
+                            document = await Task.detached { MarkdownDocument(source: source, base: base) }.value
+                        } else {
+                            text = source
+                        }
+                    } catch { self.error = error.localizedDescription }
                 }
             } else {
                 ArtifactWebView(url: client.storeURL(entry)) { barsHidden.toggle() }
@@ -77,10 +88,4 @@ struct ArtifactView: View {
         }
     }
 
-    /// Markdown with paragraphs kept, as the viewer shows it; plain text as is.
-    private func markdown(_ source: String) -> AttributedString {
-        guard entry.type == "markdown" else { return AttributedString(source) }
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: source, options: options)) ?? AttributedString(source)
-    }
 }

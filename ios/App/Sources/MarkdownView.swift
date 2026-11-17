@@ -1,0 +1,302 @@
+import AVKit
+import SwiftUI
+
+/// A markdown artifact drawn natively, close to what the web viewer shows:
+/// frontmatter as a panel, headings, paragraphs, nested lists, quotes, code,
+/// tables and images or videos from the bundle. Apple's own parser does the
+/// markdown; this only lays out the blocks it reports.
+struct MarkdownDocument {
+    struct Field: Hashable { let key: String; let value: String }
+
+    struct Block: Identifiable {
+        enum Kind {
+            case heading(Int, AttributedString)
+            case paragraph(AttributedString, marker: String?)
+            case code(String, language: String?)
+            case media(URL, alt: String)
+            case table(header: [AttributedString], rows: [[AttributedString]])
+            case rule
+        }
+        let id: Int
+        let kind: Kind
+        var depth = 0
+        var quote = 0
+        /// A list item after the first in its list: drawn closer to the one above.
+        var tight = false
+    }
+
+    let fields: [Field]
+    let blocks: [Block]
+
+    /// `base` is the entry file's URL, so relative images and links resolve inside the bundle.
+    init(source: String, base: URL) {
+        let (fields, body) = Self.frontmatter(source)
+        self.fields = fields
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible)
+        let parsed = (try? AttributedString(markdown: Self.keepLineBreaks(body), options: options, baseURL: base)) ?? AttributedString(body)
+        blocks = Self.blocks(parsed)
+    }
+
+    // MARK: Parsing
+
+    private static func blocks(_ parsed: AttributedString) -> [Block] {
+        var blocks: [Block] = []
+        var seenItems = Set<Int>()
+        var table: (id: Int, header: [AttributedString], rows: [[AttributedString]], depth: Int, quote: Int)?
+        func add(_ kind: Block.Kind, depth: Int = 0, quote: Int = 0, tight: Bool = false) {
+            blocks.append(Block(id: blocks.count, kind: kind, depth: depth, quote: quote, tight: tight))
+        }
+        func flushTable() {
+            if let t = table { add(.table(header: t.header, rows: t.rows), depth: t.depth, quote: t.quote) }
+            table = nil
+        }
+
+        for (intent, range) in parsed.runs[\.presentationIntent] {
+            let content = AttributedString(parsed[range])
+            guard let components = intent?.components, let innermost = components.first else {
+                flushTable()
+                if !content.characters.allSatisfy(\.isWhitespace) { add(.paragraph(content, marker: nil)) }
+                continue
+            }
+            let quote = components.filter { if case .blockQuote = $0.kind { true } else { false } }.count
+            let lists = components.filter {
+                switch $0.kind { case .orderedList, .unorderedList: true; default: false }
+            }.count
+
+            if let tableComponent = components.first(where: { if case .table = $0.kind { true } else { false } }) {
+                if table?.id != tableComponent.identity { flushTable(); table = (tableComponent.identity, [], [], lists, quote) }
+                var isHeader = false
+                var row = 0
+                for c in components {
+                    if case .tableHeaderRow = c.kind { isHeader = true }
+                    if case .tableRow(let index) = c.kind { row = index }
+                }
+                if isHeader { table?.header.append(content) } else {
+                    while (table?.rows.count ?? 0) < row { table?.rows.append([]) }
+                    table?.rows[row - 1].append(content)
+                }
+                continue
+            }
+            flushTable()
+
+            var marker: String?
+            var tight = false
+            if let itemIndex = components.firstIndex(where: { if case .listItem = $0.kind { true } else { false } }),
+               case .listItem(let ordinal) = components[itemIndex].kind {
+                let item = components[itemIndex].identity
+                if !seenItems.contains(item) {
+                    seenItems.insert(item)
+                    let ordered = components.dropFirst(itemIndex + 1).first.map { if case .orderedList = $0.kind { true } else { false } } ?? false
+                    marker = ordered ? "\(ordinal)." : (lists > 1 ? "◦" : "•")
+                    tight = ordinal > 1 || lists > 1
+                }
+            }
+
+            switch innermost.kind {
+            case .header(let level):
+                add(.heading(level, content), depth: lists, quote: quote)
+            case .codeBlock(let language):
+                var code = String(content.characters)
+                while code.hasSuffix("\n") { code.removeLast() }
+                add(.code(code, language: language), depth: lists, quote: quote)
+            case .thematicBreak:
+                add(.rule, quote: quote)
+            default:
+                var text = AttributedString()
+                var marker = marker
+                func flushText() {
+                    guard !text.characters.allSatisfy(\.isWhitespace) else { text = AttributedString(); return }
+                    add(.paragraph(text, marker: marker), depth: lists, quote: quote, tight: tight)
+                    marker = nil
+                    text = AttributedString()
+                }
+                for (image, imageRange) in content.runs[\.imageURL] {
+                    if let image {
+                        flushText()
+                        add(.media(image.absoluteURL, alt: String(content[imageRange].characters)), depth: lists, quote: quote)
+                    } else {
+                        text.append(content[imageRange])
+                    }
+                }
+                flushText()
+            }
+        }
+        flushTable()
+        return blocks
+    }
+
+    /// The viewer renders single newlines as line breaks (remark-breaks), since
+    /// agents often write lines without blank lines between them. Markdown would
+    /// join them into one line, so each one becomes a hard break, outside code.
+    private static func keepLineBreaks(_ source: String) -> String {
+        var lines = source.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        var fenced = false
+        for i in lines.indices {
+            let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { fenced.toggle(); continue }
+            guard !fenced, !trimmed.isEmpty, i + 1 < lines.count else { continue }
+            let next = lines[i + 1].trimmingCharacters(in: .whitespaces)
+            if next.isEmpty || next.hasPrefix("```") || next.hasPrefix("~~~") || trimmed.hasPrefix("|") || trimmed.hasPrefix("#") { continue }
+            lines[i] += "  "
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Top-level `key: value` lines (and `- item` lists under a key) between
+    /// leading --- fences, as the viewer's metadata panel shows them.
+    private static func frontmatter(_ source: String) -> ([Field], String) {
+        let lines = source.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---",
+              let close = lines.dropFirst().firstIndex(where: { ["---", "..."].contains($0.trimmingCharacters(in: .whitespaces)) })
+        else { return ([], source) }
+        var fields: [Field] = []
+        var listKey: String?
+        var listItems: [String] = []
+        func flushList() {
+            if let key = listKey, !listItems.isEmpty { fields.append(Field(key: key, value: listItems.joined(separator: ", "))) }
+            listKey = nil
+            listItems = []
+        }
+        for line in lines[1..<close] {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("- "), listKey != nil {
+                listItems.append(unquote(String(trimmed.dropFirst(2))))
+                continue
+            }
+            guard !line.hasPrefix(" "), let colon = line.firstIndex(of: ":") else { continue }
+            flushList()
+            let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
+            let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            if value.isEmpty { listKey = key } else { fields.append(Field(key: key, value: unquote(value))) }
+        }
+        flushList()
+        guard !fields.isEmpty else { return ([], source) }
+        return (fields, lines[(close + 1)...].joined(separator: "\n"))
+    }
+
+    private static func unquote(_ value: String) -> String {
+        var v = value
+        if v.hasPrefix("[") && v.hasSuffix("]") { v = String(v.dropFirst().dropLast()) }
+        if v.count >= 2, let f = v.first, f == v.last, f == "\"" || f == "'" { v = String(v.dropFirst().dropLast()) }
+        return v
+    }
+}
+
+struct MarkdownView: View {
+    let document: MarkdownDocument
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            if !document.fields.isEmpty { frontmatter.padding(.bottom, 16) }
+            ForEach(document.blocks) { block in
+                content(block)
+                    .padding(.leading, CGFloat(max(0, block.depth - 1)) * 22)
+                    .padding(.leading, block.quote > 0 ? 14 : 0)
+                    .overlay(alignment: .leading) {
+                        if block.quote > 0 { Capsule().fill(Theme.control).frame(width: 3) }
+                    }
+                    .padding(.top, topSpacing(block))
+            }
+        }
+        .textSelection(.enabled)
+    }
+
+    private func topSpacing(_ block: MarkdownDocument.Block) -> CGFloat {
+        if block.id == 0 { return 0 }
+        if case .heading(let level, _) = block.kind { return level <= 2 ? 26 : 20 }
+        return block.tight ? 6 : 12
+    }
+
+    @ViewBuilder private func content(_ block: MarkdownDocument.Block) -> some View {
+        switch block.kind {
+        case .heading(let level, let text):
+            Text(text)
+                .font(level == 1 ? .title.bold() : level == 2 ? .title2.bold() : level == 3 ? .title3.weight(.semibold) : .headline)
+                .accessibilityAddTraits(.isHeader)
+        case .paragraph(let text, let marker):
+            if let marker {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(marker).monospacedDigit().foregroundStyle(Theme.secondaryText).frame(minWidth: 16, alignment: .trailing)
+                    Text(text).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                Text(text).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, block.depth > 0 ? 24 : 0)
+            }
+        case .code(let code, let language):
+            VStack(alignment: .leading, spacing: 6) {
+                if let language, !language.isEmpty {
+                    Text(language).font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiaryText)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Text(code).font(.system(.footnote, design: .monospaced)).fixedSize()
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+        case .media(let url, let alt):
+            MarkdownMedia(url: url, alt: alt)
+        case .table(let header, let rows):
+            ScrollView(.horizontal, showsIndicators: false) {
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+                    if !header.isEmpty {
+                        GridRow { ForEach(header.indices, id: \.self) { Text(header[$0]).font(.subheadline.weight(.semibold)) } }
+                        Divider().gridCellUnsizedAxes(.horizontal)
+                    }
+                    ForEach(rows.indices, id: \.self) { r in
+                        GridRow { ForEach(rows[r].indices, id: \.self) { Text(rows[r][$0]).font(.subheadline) } }
+                    }
+                }
+                .padding(12)
+            }
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+        case .rule:
+            Divider()
+        }
+    }
+
+    private var frontmatter: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+            ForEach(document.fields, id: \.self) { field in
+                GridRow {
+                    Text(field.key).font(.footnote.weight(.semibold)).foregroundStyle(Theme.tertiaryText)
+                    Text(field.value).font(.footnote).foregroundStyle(Theme.secondaryText)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+/// An image or a video from the bundle; `![caption](clip.mp4)` embeds a video, as on the web.
+private struct MarkdownMedia: View {
+    let url: URL
+    let alt: String
+
+    private var isVideo: Bool { ["mp4", "m4v", "mov", "webm"].contains(url.pathExtension.lowercased()) }
+
+    var body: some View {
+        Group {
+            if isVideo {
+                VideoPlayer(player: AVPlayer(url: url)).aspectRatio(16 / 9, contentMode: .fit)
+            } else {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFit()
+                    } else if phase.error != nil {
+                        Label(alt.isEmpty ? "Image didn't load" : alt, systemImage: "photo")
+                            .font(.footnote).foregroundStyle(Theme.tertiaryText)
+                            .frame(maxWidth: .infinity, minHeight: 80)
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+                    }
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .accessibilityLabel(alt)
+    }
+}
