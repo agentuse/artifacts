@@ -23,6 +23,20 @@ struct RootView: View {
     enum Tab: Hashable { case inbox, artifacts, settings }
 
     var body: some View {
+        content
+            // Viewer links the app is associated with (universal links).
+            .onOpenURL { url in Task { await model.open(url) } }
+            .alert("Couldn't open the link", isPresented: Binding(
+                get: { model.linkError != nil },
+                set: { if !$0 { model.linkError = nil } }
+            )) {
+                Button("OK") {}
+            } message: {
+                Text(model.linkError ?? "")
+            }
+    }
+
+    @ViewBuilder private var content: some View {
         if model.client == nil {
             ConnectView()
         } else {
@@ -50,6 +64,9 @@ struct RootView: View {
             .task { _ = await PushPermission.request() }
             .onChange(of: model.openRequest) { _, id in
                 if id != nil { tab = .inbox }
+            }
+            .onChange(of: model.openArtifact) { _, entry in
+                if entry != nil { tab = .artifacts }
             }
         }
     }

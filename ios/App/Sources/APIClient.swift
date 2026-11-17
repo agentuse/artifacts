@@ -64,6 +64,15 @@ struct APIClient {
         return try JSONDecoder.api.decode(FeedPage.self, from: data)
     }
 
+    /// The artifact a viewer link names (see AppLink).
+    func entry(at apiPath: String) async throws -> FeedEntry {
+        var request = URLRequest(url: url(apiPath))
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, _) = try await send(request)
+        struct Detail: Decodable { let entry: FeedEntry }
+        return try JSONDecoder.api.decode(Detail.self, from: data).entry
+    }
+
     func reply(to handback: Handback, ask: HandbackAsk, optionId: String?, text: String?, steps: [StepResult]? = nil) async throws {
         var body: [String: Any] = ["askId": ask.id]
         if let optionId { body["optionId"] = optionId }

@@ -1,5 +1,8 @@
-// Your Apple Developer team, for signing builds to a device. Create
-// Local.xcconfig next to this file (it is gitignored) with one line:
+// Your Apple Developer team, for signing builds to a device, and the viewer
+// whose links open in the app. Create Local.xcconfig next to this file (it is
+// gitignored) with:
 //   DEVELOPMENT_TEAM = YOUR_TEAM_ID
+//   ARTIFACTS_LINK_HOST = your-viewer.your-tailnet.ts.net
 // Simulator builds work without it.
+ARTIFACTS_LINK_HOST = localhost
 #include? "Local.xcconfig"

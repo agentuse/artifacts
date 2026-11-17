@@ -19,7 +19,7 @@ import { readHandbackBlocks, type HandbackBlock } from "./handbackBlocks.js";
 import { readHandbackHtml, findHandback, addHandbackReply, handbacksStamp, readHandbacks, setHandbackDismissed, handbackMediaFile, mediaMime, type Handback } from "./handbacks.js";
 import { sanitizeCardHtml } from "./cardHtml.js";
 import { cardPage } from "./cardStyles.js";
-import { addDevice, apnsConfig, deliverPendingPushes, parseDeviceInput, removeDevice } from "./push.js";
+import { addDevice, apnsConfig, appSiteAssociation, deliverPendingPushes, iosAppId, parseDeviceInput, removeDevice } from "./push.js";
 import { deliverPendingComments, deliverPendingReplies, settleHandledHandbacks } from "./notify.js";
 import { rootDir, servePidPath } from "./paths.js";
 import { buildSafeSrcdoc, META_CSP } from "./sanitize.js";
@@ -802,6 +802,15 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
     } catch (e) {
       send(res, 500, (e as Error).message);
     }
+    return;
+  }
+
+  // Lets iOS open viewer links in the iPhone app. Apple's CDN can't reach a
+  // tailnet name, so the app asks for this in developer mode, from the phone.
+  if (pathname === "/.well-known/apple-app-site-association" && req.method === "GET") {
+    const appId = iosAppId();
+    if (!appId) { send(res, 404, "No iPhone app is set up on this Mac."); return; }
+    sendJson(res, appSiteAssociation(appId), { "cache-control": "no-store" });
     return;
   }
 

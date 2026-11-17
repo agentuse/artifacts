@@ -30,6 +30,12 @@ targets:
         aps-environment: development
         # Needs-you handbacks break through Focus.
         com.apple.developer.usernotifications.time-sensitive: true
+        # Viewer links open in the app. The host is ARTIFACTS_LINK_HOST from
+        # Local.xcconfig. Developer mode has the phone fetch the viewer's
+        # apple-app-site-association itself, because Apple's CDN can't reach a
+        # tailnet name; it works for development-signed builds.
+        com.apple.developer.associated-domains:
+          - applinks:$(ARTIFACTS_LINK_HOST)?mode=developer
     info:
       path: App/Info.plist
       properties:

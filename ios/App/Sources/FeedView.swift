@@ -10,7 +10,6 @@ struct FeedView: View {
     @State private var error: String?
     @State private var query = ""
     @State private var project: String?
-    @State private var open: FeedEntry?
 
     var body: some View {
         NavigationStack {
@@ -49,12 +48,12 @@ struct FeedView: View {
             .overlay { if !loaded && error == nil { ProgressView() } }
             .task { await load() }
             .refreshable { await load() }
-            .fullScreenCover(item: $open) { ArtifactView(entry: $0) }
+            .fullScreenCover(item: Bindable(model).openArtifact) { ArtifactView(entry: $0) }
         }
     }
 
     private func row(_ entry: FeedEntry) -> some View {
-        Button { open = entry } label: {
+        Button { model.openArtifact = entry } label: {
             HStack(spacing: 12) {
                 TypeTile(type: entry.type)
                 VStack(alignment: .leading, spacing: 2) {

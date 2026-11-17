@@ -17,8 +17,12 @@ final class AppModel {
     private(set) var error: String?
     private var etag: String?
 
-    /// A handback a notification asked to open; the Inbox picks it up.
+    /// A handback a notification or link asked to open; the Inbox picks it up.
     var openRequest: String?
+    /// The artifact open full screen, from the Artifacts list or a tapped link.
+    var openArtifact: FeedEntry?
+    /// Why a tapped link didn't open.
+    var linkError: String?
     /// The token this iPhone gave the Mac, so Forget can take it back.
     private(set) var pushToken: String? = UserDefaults.standard.string(forKey: "artifacts.pushToken")
     /// Whether the Mac has its APNs key; registering still works without it.
@@ -74,7 +78,33 @@ final class AppModel {
     }
 
     func open(handbackId: String) {
+        openArtifact = nil
         openRequest = handbackId
+    }
+
+    /// A tapped viewer link. Before the app is connected, the link's own host is
+    /// the address: iOS only hands over links to the viewer the app was built for.
+    func open(_ url: URL) async {
+        guard let link = AppLink(url) else { return }
+        if client == nil {
+            do { try await connect(to: url.absoluteString) } catch {
+                linkError = error.localizedDescription
+                return
+            }
+        }
+        switch link {
+        case .handback(let id):
+            open(handbackId: id)
+        case .artifact(let apiPath):
+            guard let client else { return }
+            do {
+                openArtifact = try await client.entry(at: apiPath)
+            } catch APIClient.Failure.server(let code, _) where code == 404 {
+                linkError = "That artifact is no longer on the Mac."
+            } catch {
+                linkError = error.localizedDescription
+            }
+        }
     }
 
     func forget() async {

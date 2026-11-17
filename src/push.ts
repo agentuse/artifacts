@@ -83,6 +83,41 @@ export function removeDevice(token: string): void {
 
 // ---------------------------------------------------------------- APNs
 
+const DEFAULT_BUNDLE_ID = "io.agentuse.artifacts";
+
+function readApnsFile(): Record<string, string> | undefined {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(rootDir(), "apns", "config.json"), "utf8")) as Record<string, string>;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The iPhone app's `<team>.<bundle id>`, from the same settings as push. Links
+ * to this viewer open in the app only when the viewer names it in
+ * /.well-known/apple-app-site-association, and the team id is per signer, so it
+ * can't be written into this public repo.
+ */
+export function iosAppId(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const file = env.ARTIFACTS_APNS_TEAM_ID ? undefined : readApnsFile();
+  const teamId = env.ARTIFACTS_APNS_TEAM_ID ?? file?.teamId;
+  if (!teamId) return undefined;
+  return `${teamId}.${env.ARTIFACTS_APNS_TOPIC || file?.topic || DEFAULT_BUNDLE_ID}`;
+}
+
+/** The viewer pages the app can show: an artifact, a revision, a handback. */
+export function appSiteAssociation(appId: string) {
+  return {
+    applinks: {
+      details: [{
+        appIDs: [appId],
+        components: [{ "/": "/p/*" }, { "/": "/a/*" }, { "/": "/inbox/*" }],
+      }],
+    },
+  };
+}
+
 export interface ApnsConfig {
   key: crypto.KeyObject;
   keyId: string;
@@ -107,13 +142,12 @@ export function apnsConfig(env: NodeJS.ProcessEnv = process.env): ApnsConfig | u
   let pem = env.ARTIFACTS_APNS_KEY?.replace(/\\n/g, "\n");
   if (!pem && env.ARTIFACTS_APNS_KEY_PATH) pem = fs.readFileSync(env.ARTIFACTS_APNS_KEY_PATH, "utf8");
   if (!pem) {
-    try {
-      const file = JSON.parse(fs.readFileSync(path.join(rootDir(), "apns", "config.json"), "utf8")) as Record<string, string>;
-      pem = fs.readFileSync(path.join(rootDir(), "apns", "AuthKey.p8"), "utf8");
-      keyId = file.keyId;
-      teamId = file.teamId;
-      topic = file.topic ?? topic;
-    } catch { /* no key on disk: push stays off */ }
+    const file = readApnsFile();
+    try { pem = file && fs.readFileSync(path.join(rootDir(), "apns", "AuthKey.p8"), "utf8"); }
+    catch { /* no key on disk: push stays off */ }
+    keyId = file?.keyId;
+    teamId = file?.teamId;
+    topic = file?.topic ?? topic;
   }
   if (!keyId || !teamId || !pem) return undefined;
   const override = env.ARTIFACTS_APNS_HOST;
@@ -121,7 +155,7 @@ export function apnsConfig(env: NodeJS.ProcessEnv = process.env): ApnsConfig | u
     key: crypto.createPrivateKey(pem),
     keyId,
     teamId,
-    topic: topic || "io.agentuse.artifacts",
+    topic: topic || DEFAULT_BUNDLE_ID,
     hosts: {
       development: override || "https://api.sandbox.push.apple.com",
       production: override || "https://api.push.apple.com",
