@@ -95,43 +95,55 @@ export function Mosaic(props: { handback: Handback; media: number[]; onOpen: (i:
   );
 }
 
-/** Two images of the same screen, with a handle to drag between them. */
+/**
+ * Two images of the same screen: before on the left, after on the right. Only
+ * the handle drags, so a touch on the image scrolls or does nothing, never
+ * jumps the line.
+ */
 function CompareSlider(props: { handback: Handback; before: number; after: number; caption?: string }) {
   const [at, setAt] = useState(50);
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef(false);
+  const clamp = (v: number) => Math.min(100, Math.max(0, v));
   const move = (x: number) => {
     const r = box.current?.getBoundingClientRect();
-    if (r) setAt(Math.min(100, Math.max(0, ((x - r.left) / r.width) * 100)));
+    if (r) setAt(clamp(((x - r.left) / r.width) * 100));
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];
+    if (step === undefined) return;
+    e.preventDefault();
+    setAt((v) => clamp(v + step));
   };
   const name = (i: number) => props.handback.media?.[i]?.name ?? "";
   return (
     <figure className="hbx-figure">
-      <div
-        ref={box}
-        className="hbx-compare"
-        onPointerDown={(e) => { drag.current = true; e.currentTarget.setPointerCapture(e.pointerId); move(e.clientX); }}
-        onPointerMove={(e) => drag.current && move(e.clientX)}
-        onPointerUp={() => { drag.current = false; }}
-      >
-        <img src={mediaSrc(props.handback.id, props.before)} alt={`Before: ${name(props.before)}`} draggable={false} />
-        <img className="hbx-after" src={mediaSrc(props.handback.id, props.after)} alt={`After: ${name(props.after)}`} draggable={false} style={{ clipPath: `inset(0 ${100 - at}% 0 0)` }} />
+      <div ref={box} className="hbx-compare">
+        <img src={mediaSrc(props.handback.id, props.after)} alt={`After: ${name(props.after)}`} draggable={false} />
+        <img className="hbx-before" src={mediaSrc(props.handback.id, props.before)} alt={`Before: ${name(props.before)}`} draggable={false} style={{ clipPath: `inset(0 ${100 - at}% 0 0)` }} />
         <span className="hbx-line" style={{ left: `${at}%` }} />
-        <input
-          className="hbx-handle"
-          type="range"
-          min={0}
-          max={100}
-          value={Math.round(at)}
-          onChange={(e) => setAt(Number(e.target.value))}
-          aria-label="Compare after and before"
+        <span
+          className="hbx-knob"
+          role="slider"
+          tabIndex={0}
+          aria-label="Compare before and after"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(at)}
+          aria-valuetext={`${Math.round(at)}% before`}
           style={{ left: `${at}%` }}
-        />
-        <span className="hbx-knob" style={{ left: `${at}%` }} aria-hidden="true"><MoveHorizontal size={16} strokeWidth={2.25} /></span>
-        <span className="hbx-tag l">After</span>
-        <span className="hbx-tag r">Before</span>
+          onKeyDown={onKey}
+          onPointerDown={(e) => { drag.current = true; e.currentTarget.setPointerCapture(e.pointerId); }}
+          onPointerMove={(e) => drag.current && move(e.clientX)}
+          onPointerUp={() => { drag.current = false; }}
+          onPointerCancel={() => { drag.current = false; }}
+        >
+          <MoveHorizontal size={16} strokeWidth={2.25} aria-hidden="true" />
+        </span>
+        <span className="hbx-tag l">Before</span>
+        <span className="hbx-tag r">After</span>
       </div>
-      <figcaption className="hbx-cap">{props.caption ? `${props.caption} · ` : ""}Drag to compare.</figcaption>
+      <figcaption className="hbx-cap">{props.caption ? `${props.caption} · ` : ""}Drag the handle to compare.</figcaption>
     </figure>
   );
 }

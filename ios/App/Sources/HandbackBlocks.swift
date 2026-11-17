@@ -241,8 +241,9 @@ struct MediaMosaic: View {
     }
 }
 
-/// Two images of the same screen with a handle to drag between them. The
-/// slider is also an adjustable control for VoiceOver.
+/// Two images of the same screen: before on the left, after on the right.
+/// Only the handle drags, so touching the image scrolls the page instead of
+/// jumping the line. The slider is also an adjustable control for VoiceOver.
 struct CompareSlider: View {
     let before: URL
     let after: URL
@@ -252,40 +253,43 @@ struct CompareSlider: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            AsyncImage(url: before) { phase in
+            AsyncImage(url: after) { phase in
                 if let image = phase.image { image.resizable().scaledToFit() } else { Color.black.aspectRatio(2, contentMode: .fit).overlay { ProgressView().tint(.white) } }
             }
             .overlay(alignment: .leading) {
-                AsyncImage(url: after) { phase in
+                AsyncImage(url: before) { phase in
                     if let image = phase.image { image.resizable().scaledToFit() }
                 }
                 .mask(alignment: .leading) { Rectangle().frame(width: size.width * at) }
             }
             .overlay(alignment: .leading) {
-                ZStack {
-                    Rectangle().fill(.white).frame(width: 2)
-                    Circle().fill(.white).frame(width: 36, height: 36).shadow(radius: 4)
-                        .overlay { Image(systemName: "arrow.left.and.right").font(.footnote.weight(.bold)).foregroundStyle(.black) }
-                }
-                .offset(x: size.width * at - 18)
-                .frame(width: 36)
+                Rectangle().fill(.white).frame(width: 2)
+                    .offset(x: size.width * at - 1)
+                    .allowsHitTesting(false)
             }
-            .overlay(alignment: .bottomLeading) { tag("After").padding(10) }
-            .overlay(alignment: .bottomTrailing) { tag("Before").padding(10) }
+            .overlay(alignment: .leading) {
+                Circle().fill(.white).frame(width: 36, height: 36).shadow(radius: 4)
+                    .overlay { Image(systemName: "arrow.left.and.right").font(.footnote.weight(.bold)).foregroundStyle(.black) }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("compare")).onChanged { value in
+                        guard size.width > 0 else { return }
+                        at = min(1, max(0, value.location.x / size.width))
+                    })
+                    .offset(x: size.width * at - 22)
+            }
+            .overlay(alignment: .bottomLeading) { tag("Before").padding(10) }
+            .overlay(alignment: .bottomTrailing) { tag("After").padding(10) }
+            .coordinateSpace(.named("compare"))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .clipShape(RoundedRectangle(cornerRadius: 18))
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                guard size.width > 0 else { return }
-                at = min(1, max(0, value.location.x / size.width))
-            })
             .accessibilityElement()
-            .accessibilityLabel("Compare after and before")
-            .accessibilityValue("\(Int(at * 100)) percent after")
+            .accessibilityLabel("Compare before and after")
+            .accessibilityValue("\(Int(at * 100)) percent before")
             .accessibilityAdjustableAction { direction in
                 at = min(1, max(0, at + (direction == .increment ? 0.1 : -0.1)))
             }
-            Text([caption, "Drag to compare."].compactMap { $0 }.joined(separator: " · "))
+            Text([caption, "Drag the handle to compare."].compactMap { $0 }.joined(separator: " · "))
                 .font(.footnote).foregroundStyle(Theme.tertiaryText)
         }
     }
