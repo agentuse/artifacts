@@ -281,7 +281,7 @@ private struct MarkdownMedia: View {
     var body: some View {
         Group {
             if isVideo {
-                VideoPlayer(player: AVPlayer(url: url)).aspectRatio(16 / 9, contentMode: .fit)
+                MarkdownVideo(url: url).aspectRatio(16 / 9, contentMode: .fit)
             } else {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image {
@@ -298,5 +298,20 @@ private struct MarkdownMedia: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .accessibilityLabel(alt)
+    }
+}
+
+private struct MarkdownVideo: View {
+    let url: URL
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        PlayerView(player: player)
+            .onAppear {
+                if player == nil {
+                    player = AVPlayer(url: url)
+                }
+            }
+            .onDisappear { player?.pause() }
     }
 }

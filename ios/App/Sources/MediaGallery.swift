@@ -7,13 +7,32 @@ struct ViewingMedia: Identifiable {
     var id: Int { index }
 }
 
-/// An inline player at the panel's width; the player's own controls go full screen.
+/// AVKit's own player controller, because SwiftUI's VideoPlayer has no full screen button.
+struct PlayerView: UIViewControllerRepresentable {
+    let player: AVPlayer?
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = player
+        controller.entersFullScreenWhenPlaybackBegins = false
+        controller.exitsFullScreenWhenPlaybackEnds = false
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        if controller.player !== player {
+            controller.player = player
+        }
+    }
+}
+
+/// An inline player at the panel's width, with a button to go full screen.
 struct InlineVideo: View {
     let url: URL
     @State private var player: AVPlayer?
 
     var body: some View {
-        VideoPlayer(player: player)
+        PlayerView(player: player)
             .frame(maxWidth: .infinity)
             .frame(height: 360)
             .background(Color.black)
