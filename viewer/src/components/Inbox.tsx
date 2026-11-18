@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight,
 import { setHandbackDismissed } from "../api";
 import { ArtifactPreview } from "./Render";
 import { CardHtml } from "./CardHtml";
-import { Ask, Blocks, Lightbox, Mosaic, mediaShownElsewhere, replyState } from "./HandbackParts";
+import { Answers, Blocks, Lightbox, Mosaic, mediaShownElsewhere, replyState } from "./HandbackParts";
 import { RelativeTime } from "./RelativeTime";
 import type { Handback, HandbackStatus } from "../types";
 
@@ -94,7 +94,7 @@ function useInboxKeys(enabled: boolean, onMove: (step: number) => void, detail: 
         const options = root.querySelectorAll<HTMLButtonElement>(".hb-ask.open .hb-option");
         options[Number(e.key) - 1]?.click();
       } else if (e.key === "Enter" && root) {
-        const send = root.querySelector<HTMLButtonElement>(".hb-ask.open .hb-send:not(:disabled)");
+        const send = root.querySelector<HTMLButtonElement>(".hbx-answers .hb-send:not(:disabled)");
         if (!send) return;
         send.click();
       } else return;
@@ -458,9 +458,7 @@ function HandbackDetail(props: {
           </div>
         )}
 
-        {h.asks.map((ask) => (
-          <Ask key={ask.id} handback={h} ask={ask} reply={h.replies.filter((r) => r.askId === ask.id).at(-1)} onReplied={props.onReplied} onOpen={setLightbox} />
-        ))}
+        {h.asks.length > 0 && <Answers key={h.id} handback={h} onReplied={props.onReplied} onOpen={setLightbox} />}
 
         {waiting && (
           <div className="ib-dismiss">

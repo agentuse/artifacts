@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowUp, Check, ChevronLeft, ChevronRight, CircleCheck, Info, MoveHorizontal, OctagonAlert, X } from "lucide-react";
-import { postHandbackReply } from "../api";
+import { postHandbackReplies, type ReplyAnswer } from "../api";
 import type { Handback, HandbackAsk, HandbackBlock, HandbackOption, HandbackReply, StepResult } from "../types";
 
 /**
@@ -291,44 +291,60 @@ function OptionCard(props: { handback: Handback; option: HandbackOption; marked:
 
 const DEFAULT_STEP_IDS = ["passed", "failed"];
 
+export interface AskDraft {
+  selected: string | null;
+  text: string;
+  marks: (StepResult | null)[];
+}
+
+function emptyDraft(ask: HandbackAsk): AskDraft {
+  return { selected: null, text: "", marks: ask.kind === "steps" ? ask.steps.map(() => null) : [] };
+}
+
+/** The default Passed/Failed are what a checklist itself answers; anything else the agent offered is still a choice to make. */
+function derivedChecklist(ask: HandbackAsk): boolean {
+  return ask.kind === "steps" && ask.options.every((o) => DEFAULT_STEP_IDS.includes(o.id));
+}
+
+function draftReady(ask: HandbackAsk, d: AskDraft): boolean {
+  return ask.kind === "steps" ? d.marks.every((m) => m !== null) : d.selected !== null || d.text.trim() !== "";
+}
+
+function draftAnswer(ask: HandbackAsk, d: AskDraft): ReplyAnswer {
+  const optionId = derivedChecklist(ask) ? (d.marks.includes("broken") ? "failed" : "passed") : d.selected ?? undefined;
+  return {
+    askId: ask.id,
+    ...(optionId && (ask.kind === "text" || ask.options.some((o) => o.id === optionId)) ? { optionId } : {}),
+    ...(d.text.trim() ? { text: d.text } : {}),
+    ...(ask.kind === "steps" ? { steps: d.marks as StepResult[] } : {}),
+  };
+}
+
 /**
- * One question: options as cards, a steps ask as a checklist marked step by
- * step. Picking only selects, so a note can go with it; Send answers.
+ * Every question of a handback with one Send. Answers go together, so the
+ * agent is woken once with all of them instead of starting on the first
+ * while the rest are still being picked. With one question left the Send
+ * sits beside its note, as a chat composer would.
  */
-export function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: HandbackReply; onReplied: () => void; onOpen: (i: number) => void }) {
-  const { handback, ask, reply } = props;
-  const [text, setText] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
-  const [marks, setMarks] = useState<(StepResult | null)[]>(() => (ask.kind === "steps" ? ask.steps.map(() => null) : []));
+export function Answers(props: { handback: Handback; onReplied: () => void; onOpen: (i: number) => void }) {
+  const { handback } = props;
+  const [drafts, setDrafts] = useState<Record<string, AskDraft>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const answerable = handback.state !== "superseded" && !reply;
-  // The default Passed/Failed are what the checklist itself answers; anything
-  // else the agent offered is still a choice to make.
-  const checklist = ask.kind === "steps";
-  const derived = checklist && ask.options.every((o) => DEFAULT_STEP_IDS.includes(o.id));
-  const options = ask.kind === "text" || derived ? [] : ask.options;
-  const chosen = reply?.optionId && ask.kind !== "text" ? ask.options.find((o) => o.id === reply.optionId) : undefined;
-  const marked = chosen?.id ?? selected;
-  const shownMarks: (StepResult | null)[] = reply?.steps ?? marks;
-  const allMarked = checklist && marks.every((m) => m !== null);
-  const canSend = !busy && (checklist ? allMarked : selected !== null || text.trim() !== "");
+  const replyFor = (ask: HandbackAsk) => handback.replies.filter((r) => r.askId === ask.id).at(-1);
+  const pending = handback.state === "superseded" ? [] : handback.asks.filter((ask) => !replyFor(ask));
+  const draftOf = (ask: HandbackAsk) => drafts[ask.id] ?? emptyDraft(ask);
+  const ready = pending.filter((ask) => draftReady(ask, draftOf(ask))).length;
+  const canSend = !busy && pending.length > 0 && ready === pending.length;
+  const checklistOnly = pending.length === 1 && pending[0]!.kind === "steps";
 
   const send = async () => {
+    if (!canSend) return;
     setBusy(true);
     setError(null);
-    const optionId = checklist && derived
-      ? (marks.includes("broken") ? "failed" : "passed")
-      : selected ?? undefined;
     try {
-      await postHandbackReply(handback.id, {
-        askId: ask.id,
-        ...(optionId && (ask.kind === "text" || ask.options.some((o) => o.id === optionId)) ? { optionId } : {}),
-        ...(text.trim() ? { text } : {}),
-        ...(checklist ? { steps: marks as StepResult[] } : {}),
-      });
-      setText("");
-      setSelected(null);
+      await postHandbackReplies(handback.id, pending.map((ask) => draftAnswer(ask, draftOf(ask))));
+      setDrafts({});
       props.onReplied();
     } catch (e) {
       setError((e as Error).message);
@@ -336,6 +352,68 @@ export function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: Handb
       setBusy(false);
     }
   };
+
+  const sendButton = (
+    <button type="submit" className="hb-send hbx-send" disabled={!canSend} aria-label={checklistOnly ? "Send results" : pending.length > 1 ? "Send answers" : "Send"}>
+      {checklistOnly ? "Send results" : pending.length > 1 ? "Send answers" : <ArrowUp size={18} strokeWidth={2.5} aria-hidden="true" />}
+    </button>
+  );
+
+  return (
+    <form
+      className="hbx-answers"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      {handback.asks.map((ask) => (
+        <Ask
+          key={ask.id}
+          handback={handback}
+          ask={ask}
+          reply={replyFor(ask)}
+          draft={draftOf(ask)}
+          onDraft={(patch) => setDrafts((prev) => ({ ...prev, [ask.id]: { ...(prev[ask.id] ?? emptyDraft(ask)), ...patch } }))}
+          busy={busy}
+          sendButton={pending.length === 1 ? sendButton : null}
+          onOpen={props.onOpen}
+        />
+      ))}
+      {pending.length > 1 && (
+        <div className="hbx-sendall">
+          <span>{ready === pending.length ? "Ready to send" : `${ready} of ${pending.length} answered`}</span>
+          {sendButton}
+        </div>
+      )}
+      {error && <p className="hb-error">{error}</p>}
+    </form>
+  );
+}
+
+/**
+ * One question: options as cards, a steps ask as a checklist marked step by
+ * step. Picking only selects, so a note can go with it; Answers sends.
+ */
+function Ask(props: {
+  handback: Handback;
+  ask: HandbackAsk;
+  reply?: HandbackReply;
+  draft: AskDraft;
+  onDraft: (patch: Partial<AskDraft>) => void;
+  busy: boolean;
+  sendButton: ReactNode;
+  onOpen: (i: number) => void;
+}) {
+  const { handback, ask, reply, draft, busy } = props;
+  const { text, selected, marks } = draft;
+  const answerable = handback.state !== "superseded" && !reply;
+  const checklist = ask.kind === "steps";
+  const derived = derivedChecklist(ask);
+  const options = ask.kind === "text" || derived ? [] : ask.options;
+  const chosen = reply?.optionId && ask.kind !== "text" ? ask.options.find((o) => o.id === reply.optionId) : undefined;
+  const marked = chosen?.id ?? selected;
+  const shownMarks: (StepResult | null)[] = reply?.steps ?? marks;
   const done = shownMarks.filter((m) => m !== null).length;
   const broken = shownMarks.map((m, i) => (m === "broken" ? i + 1 : 0)).filter(Boolean);
 
@@ -366,7 +444,7 @@ export function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: Handb
                           className={r + (m === r ? " on" : "")}
                           aria-pressed={m === r}
                           disabled={busy}
-                          onClick={() => setMarks((prev) => prev.map((x, j) => (j === i ? (x === r ? null : r) : x)))}
+                          onClick={() => props.onDraft({ marks: marks.map((x, j) => (j === i ? (x === r ? null : r) : x)) })}
                         >
                           {r === "works" ? "Works" : "Broken"}
                         </button>
@@ -388,32 +466,24 @@ export function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: Handb
               option={o}
               marked={marked === o.id}
               disabled={!answerable || busy}
-              onPick={() => setSelected(selected === o.id ? null : o.id)}
+              onPick={() => props.onDraft({ selected: selected === o.id ? null : o.id })}
               onOpen={props.onOpen}
             />
           ))}
         </div>
       )}
       {answerable && (
-        <form
-          className="hbx-reply"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (canSend) void send();
-          }}
-        >
+        <div className="hbx-reply">
           <label className="sr-only" htmlFor={`reply-${handback.id}-${ask.id}`}>Note for the agent</label>
           <input
             id={`reply-${handback.id}-${ask.id}`}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => props.onDraft({ text: e.target.value })}
             placeholder={checklist ? "What broke? (optional)" : options.length ? "Add a note (optional)" : "Reply to the agent"}
             disabled={busy}
           />
-          <button type="submit" className="hb-send hbx-send" disabled={!canSend} aria-label={checklist ? "Send results" : "Send"}>
-            {checklist ? "Send results" : <ArrowUp size={18} strokeWidth={2.5} aria-hidden="true" />}
-          </button>
-        </form>
+          {props.sendButton}
+        </div>
       )}
       {reply && (
         <div className="hbx-you">
@@ -427,7 +497,6 @@ export function Ask(props: { handback: Handback; ask: HandbackAsk; reply?: Handb
           <span className="hbx-sent">{replyState(reply)}</span>
         </div>
       )}
-      {error && <p className="hb-error">{error}</p>}
     </section>
   );
 }

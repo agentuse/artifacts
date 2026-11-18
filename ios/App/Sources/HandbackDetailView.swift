@@ -14,6 +14,9 @@ struct HandbackDetailView: View {
     @State private var cardLoaded = false
     @State private var report: FeedEntry?
     @State private var viewing: ViewingMedia?
+    @State private var drafts: [String: AskDraft] = [:]
+    @State private var sending = false
+    @State private var sendError: String?
 
     private var index: Int? { order.firstIndex { $0.id == handback.id } }
     private var images: [Int] { (handback.media ?? []).indices.filter { handback.media![$0].type == .image } }
@@ -84,7 +87,27 @@ struct HandbackDetailView: View {
                 }
                 ForEach(handback.links, id: \.url) { LinkCard(link: $0) }
                 ForEach(handback.asks) { ask in
-                    AskView(handback: handback, ask: ask, reply: handback.reply(for: ask), open: open)
+                    AskView(
+                        handback: handback,
+                        ask: ask,
+                        reply: handback.reply(for: ask),
+                        draft: draftBinding(ask),
+                        sending: sending,
+                        sendButton: pending.count == 1 ? AnyView(sendButton) : nil,
+                        open: open
+                    )
+                }
+                if pending.count > 1 {
+                    HStack(spacing: 12) {
+                        Spacer(minLength: 0)
+                        Text(readyCount == pending.count ? "Ready to send" : "\(readyCount) of \(pending.count) answered")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.tertiaryText)
+                        sendButton
+                    }
+                }
+                if let sendError {
+                    Text(sendError).font(.footnote).foregroundStyle(Theme.badText)
                 }
                 if handback.needsYou {
                     quietAction("Answered it in the terminal, or nothing to say?", button: "Dismiss") { dismiss() }
@@ -115,6 +138,10 @@ struct HandbackDetailView: View {
                     .accessibilityLabel("Next handback")
             }
         }
+        .onChange(of: handback.id) {
+            drafts = [:]
+            sendError = nil
+        }
         .fullScreenCover(item: $report) { entry in
             ArtifactView(entry: entry)
         }
@@ -122,6 +149,53 @@ struct HandbackDetailView: View {
             if let client = model.client {
                 FullScreenImages(handback: handback, client: client, indexes: images, start: start.index)
             }
+        }
+    }
+
+    /// Questions still waiting on an answer. They are sent together, so the
+    /// agent is woken once with all of them instead of starting on the first.
+    private var pending: [HandbackAsk] {
+        handback.state == .superseded ? [] : handback.asks.filter { handback.reply(for: $0) == nil }
+    }
+    private func draft(_ ask: HandbackAsk) -> AskDraft { drafts[ask.id] ?? AskDraft(ask) }
+    private func draftBinding(_ ask: HandbackAsk) -> Binding<AskDraft> {
+        Binding(get: { draft(ask) }, set: { drafts[ask.id] = $0 })
+    }
+    private var readyCount: Int { pending.filter { draft($0).isReady(for: $0) }.count }
+    private var canSend: Bool { !sending && !pending.isEmpty && readyCount == pending.count }
+
+    private var sendButton: some View {
+        let checklistOnly = pending.count == 1 && pending.first?.kind == .steps
+        let label = checklistOnly ? "Send results" : pending.count > 1 ? "Send answers" : "Send"
+        return Button(action: send) {
+            Group {
+                if sending { ProgressView() }
+                else if pending.count > 1 || checklistOnly { Text(label).font(.body.weight(.semibold)).padding(.horizontal, 8) }
+                else { Image(systemName: "arrow.up").font(.body.weight(.bold)) }
+            }
+            .frame(minWidth: 48, minHeight: 48)
+            .foregroundStyle(canSend ? Color(.systemBackground) : Theme.tertiaryText)
+            .background(canSend ? Color.primary : BlockStyle.soft2, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend)
+        .accessibilityLabel(label)
+    }
+
+    private func send() {
+        guard canSend else { return }
+        sending = true
+        sendError = nil
+        let answers = pending.map { draft($0).answer(for: $0) }
+        Task {
+            do {
+                try await model.reply(to: handback, answers: answers)
+                drafts = [:]
+            } catch {
+                // Whatever was typed and marked stays, to send again.
+                sendError = error.localizedDescription
+            }
+            sending = false
         }
     }
 
@@ -179,33 +253,56 @@ struct HandbackDetailView: View {
     }
 }
 
+/// What has been picked and typed for one question before Send.
+struct AskDraft {
+    var selected: String?
+    var note = ""
+    var marks: [StepResult?]
+
+    init(_ ask: HandbackAsk) { marks = ask.steps.map { _ in nil } }
+
+    private static let defaultStepIds: Set<String> = ["passed", "failed"]
+    /// The default Passed/Failed are what the checklist itself answers.
+    static func derived(_ ask: HandbackAsk) -> Bool {
+        ask.kind == .steps && ask.options.allSatisfy { defaultStepIds.contains($0.id) }
+    }
+
+    func isReady(for ask: HandbackAsk) -> Bool {
+        ask.kind == .steps
+            ? marks.count == ask.steps.count && marks.allSatisfy { $0 != nil }
+            : selected != nil || !note.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    func answer(for ask: HandbackAsk) -> [String: Any] {
+        var body: [String: Any] = ["askId": ask.id]
+        let steps = ask.kind == .steps ? marks.compactMap { $0 } : nil
+        let optionId = Self.derived(ask) ? (steps?.contains(.broken) == true ? "failed" : "passed") : selected
+        if let optionId, ask.options.contains(where: { $0.id == optionId }) { body["optionId"] = optionId }
+        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { body["text"] = text }
+        if let steps { body["steps"] = steps.map(\.rawValue) }
+        return body
+    }
+}
+
 /// One question: options as cards, a steps ask as a checklist marked Works or
-/// Broken per step. Picking only selects, so a note can go with it; Send
-/// answers. Once answered, your answer shows as your own bubble.
+/// Broken per step. Picking only selects, so a note can go with it; the
+/// handback's one Send answers every question. Once answered, your answer
+/// shows as your own bubble.
 struct AskView: View {
     let handback: Handback
     let ask: HandbackAsk
     let reply: HandbackReply?
+    @Binding var draft: AskDraft
+    let sending: Bool
+    /// Beside the note when this is the only question left.
+    let sendButton: AnyView?
     let open: (Int) -> Void
-    @Environment(AppModel.self) private var model
-    @State private var selected: String?
-    @State private var marks: [StepResult?] = []
-    @State private var note = ""
-    @State private var sending = false
-    @State private var error: String?
 
-    private static let defaultStepIds: Set<String> = ["passed", "failed"]
     private var answerable: Bool { handback.state != .superseded && reply == nil }
     private var checklist: Bool { ask.kind == .steps }
-    /// The default Passed/Failed are what the checklist itself answers.
-    private var derived: Bool { checklist && ask.options.allSatisfy { Self.defaultStepIds.contains($0.id) } }
-    private var options: [HandbackOption] { ask.kind == .text || derived ? [] : ask.options }
-    private var shownMarks: [StepResult?] { reply?.steps.map { $0.map(Optional.some) } ?? marks }
-    private var allMarked: Bool { marks.count == ask.steps.count && marks.allSatisfy { $0 != nil } }
-    private var canSend: Bool {
-        guard !sending else { return false }
-        return checklist ? allMarked : selected != nil || !note.trimmingCharacters(in: .whitespaces).isEmpty
-    }
+    private var options: [HandbackOption] { ask.kind == .text || AskDraft.derived(ask) ? [] : ask.options }
+    private var shownMarks: [StepResult?] { reply?.steps.map { $0.map(Optional.some) } ?? draft.marks }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -228,9 +325,9 @@ struct AskView: View {
                         OptionCard(
                             handback: handback,
                             option: option,
-                            chosen: (reply?.optionId ?? selected) == option.id,
+                            chosen: (reply?.optionId ?? draft.selected) == option.id,
                             enabled: answerable && !sending,
-                            pick: { selected = selected == option.id ? nil : option.id },
+                            pick: { draft.selected = draft.selected == option.id ? nil : option.id },
                             open: open
                         )
                     }
@@ -238,12 +335,8 @@ struct AskView: View {
             }
             if answerable { composer }
             if let reply { answered(reply) }
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(Theme.badText)
-            }
         }
         .padding(.top, 6)
-        .onAppear { if marks.count != ask.steps.count { marks = ask.steps.map { _ in nil } } }
     }
 
     private var checklistView: some View {
@@ -262,8 +355,8 @@ struct AskView: View {
             ForEach(Array(ask.steps.enumerated()), id: \.offset) { i, step in
                 if i > 0 { Divider().overlay(BlockStyle.soft2) }
                 StepRow(number: i + 1, text: step, mark: shownMarks[safe: i] ?? nil, editable: answerable && !sending) { result in
-                    guard marks.indices.contains(i) else { return }
-                    marks[i] = marks[i] == result ? nil : result
+                    guard draft.marks.indices.contains(i) else { return }
+                    draft.marks[i] = draft.marks[i] == result ? nil : result
                 }
             }
         }
@@ -273,25 +366,13 @@ struct AskView: View {
 
     private var composer: some View {
         HStack(spacing: 8) {
-            TextField(checklist ? "What broke? (optional)" : options.isEmpty ? "Reply to the agent" : "Add a note (optional)", text: $note, axis: .vertical)
+            TextField(checklist ? "What broke? (optional)" : options.isEmpty ? "Reply to the agent" : "Add a note (optional)", text: $draft.note, axis: .vertical)
                 .lineLimit(1...4)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 13)
                 .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(BlockStyle.line))
                 .disabled(sending)
-            Button(action: send) {
-                Group {
-                    if sending { ProgressView() }
-                    else if checklist { Text("Send results").font(.body.weight(.semibold)).padding(.horizontal, 8) }
-                    else { Image(systemName: "arrow.up").font(.body.weight(.bold)) }
-                }
-                .frame(minWidth: 48, minHeight: 48)
-                .foregroundStyle(canSend ? Color(.systemBackground) : Theme.tertiaryText)
-                .background(canSend ? Color.primary : BlockStyle.soft2, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSend)
-            .accessibilityLabel(checklist ? "Send results" : "Send")
+            if let sendButton { sendButton }
         }
     }
 
@@ -315,29 +396,6 @@ struct AskView: View {
         .padding(.leading, 48)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("You answered")
-    }
-
-    private func send() {
-        guard canSend else { return }
-        sending = true
-        error = nil
-        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let steps = checklist ? marks.compactMap { $0 } : nil
-        let optionId: String? = derived
-            ? (steps?.contains(.broken) == true ? "failed" : "passed")
-            : selected
-        let valid = optionId.flatMap { id in ask.options.contains { $0.id == id } ? id : nil }
-        Task {
-            do {
-                try await model.reply(to: handback, ask: ask, optionId: valid, text: text.isEmpty ? nil : text, steps: steps)
-                note = ""
-                selected = nil
-            } catch {
-                // Whatever was typed and marked stays, to send again.
-                self.error = error.localizedDescription
-            }
-            sending = false
-        }
     }
 }
 

@@ -154,8 +154,16 @@ export async function fetchHandbacks(etag?: string | null): Promise<{ handbacks:
   return { handbacks: ((await res.json()) as { handbacks: Handback[] }).handbacks, etag: res.headers.get("etag") };
 }
 
-export function postHandbackReply(id: string, reply: { askId: string; optionId?: string; text?: string; steps?: StepResult[] }): Promise<HandbackReply> {
-  return postJson(`/api/handbacks/${encodeURIComponent(id)}/replies`, reply);
+export interface ReplyAnswer {
+  askId: string;
+  optionId?: string;
+  text?: string;
+  steps?: StepResult[];
+}
+
+/** Every answer at once, so the agent is woken a single time. */
+export function postHandbackReplies(id: string, answers: ReplyAnswer[]): Promise<{ replies: HandbackReply[] }> {
+  return postJson(`/api/handbacks/${encodeURIComponent(id)}/replies`, { answers });
 }
 
 /** Put a waiting handback aside (or bring it back) without telling the agent. */

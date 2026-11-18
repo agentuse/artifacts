@@ -73,12 +73,9 @@ struct APIClient {
         return try JSONDecoder.api.decode(Detail.self, from: data).entry
     }
 
-    func reply(to handback: Handback, ask: HandbackAsk, optionId: String?, text: String?, steps: [StepResult]? = nil) async throws {
-        var body: [String: Any] = ["askId": ask.id]
-        if let optionId { body["optionId"] = optionId }
-        if let text, !text.isEmpty { body["text"] = text }
-        if let steps { body["steps"] = steps.map(\.rawValue) }
-        _ = try await write("/api/handbacks/\(handback.id)/replies", body)
+    /// Every answer at once, so the agent is woken a single time.
+    func reply(to handback: Handback, answers: [[String: Any]]) async throws {
+        _ = try await write("/api/handbacks/\(handback.id)/replies", ["answers": answers])
     }
 
     /// Puts a waiting handback aside, or brings it back. The agent isn't told.

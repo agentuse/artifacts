@@ -61,6 +61,21 @@ describe("handback routes", () => {
     expect(listed.handbacks[0]).toMatchObject({ state: "answered" });
   });
 
+  it("records every answer at once, and none when one of them is wrong", async () => {
+    const two = { ...stored, asks: [...stored.asks, { kind: "choice", id: "v", question: "Voice?", options: [{ id: "me", label: "Mine" }, { id: "eric", label: "Eric" }] }] };
+    fs.writeFileSync(handbacksPath(), JSON.stringify(two) + "\n");
+    const url = `${base}/api/handbacks/${stored.id}/replies`;
+    const post = (answers: unknown) => fetch(url, { method: "POST", headers: allowed, body: JSON.stringify({ answers }) });
+    expect((await post([{ askId: "q", optionId: "a" }, { askId: "v", optionId: "nobody" }])).status).toBe(400);
+    expect((await post([{ askId: "q", optionId: "a" }, { askId: "q", optionId: "b" }])).status).toBe(400);
+    expect((await (await fetch(`${base}/api/handbacks`)).json()).handbacks[0].replies).toHaveLength(0);
+    const ok = await post([{ askId: "q", optionId: "a" }, { askId: "v", optionId: "me", text: "keep it warm" }]);
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).replies).toHaveLength(2);
+    const listed = await (await fetch(`${base}/api/handbacks`)).json();
+    expect(listed.handbacks[0]).toMatchObject({ state: "answered" });
+  });
+
   it("serves card HTML sanitized, as text, and 404s when there is none", async () => {
     const posted = await postHandback({
       status: "fyi", title: "Done", summary: "Shipped", did: [], asks: [], links: [],

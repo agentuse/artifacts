@@ -16,7 +16,7 @@ import {
   type FeedEntry,
 } from "./feed.js";
 import { readHandbackBlocks, type HandbackBlock } from "./handbackBlocks.js";
-import { readHandbackHtml, findHandback, addHandbackReply, handbacksStamp, readHandbacks, setHandbackDismissed, handbackMediaFile, mediaMime, type Handback } from "./handbacks.js";
+import { readHandbackHtml, findHandback, addHandbackReply, addHandbackReplies, handbacksStamp, readHandbacks, setHandbackDismissed, handbackMediaFile, mediaMime, type Handback } from "./handbacks.js";
 import { sanitizeCardHtml } from "./cardHtml.js";
 import { cardPage } from "./cardStyles.js";
 import { addDevice, apnsConfig, appSiteAssociation, deliverPendingPushes, iosAppId, parseDeviceInput, removeDevice } from "./push.js";
@@ -566,8 +566,14 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       return;
     }
     try {
-      const { askId, optionId, text, steps } = await readJsonBody(req);
-      sendJson(res, addHandbackReply(handbackReply[1]!, { askId, optionId, text, steps }), { "cache-control": "no-store" });
+      const { askId, optionId, text, steps, answers } = await readJsonBody(req);
+      // `answers` is every question at once; a single answer is what older clients send.
+      if (answers !== undefined) {
+        if (!Array.isArray(answers)) throw new CliError("INVALID_INPUT", "answers must be a list.");
+        sendJson(res, { replies: addHandbackReplies(handbackReply[1]!, answers.map((a: unknown) => (a && typeof a === "object" ? a : {}))) }, { "cache-control": "no-store" });
+      } else {
+        sendJson(res, addHandbackReply(handbackReply[1]!, { askId, optionId, text, steps }), { "cache-control": "no-store" });
+      }
       kickCommentDelivery();
     } catch (e) {
       send(res, e instanceof CliError && e.code === "INVALID_INPUT" ? 400 : 500, (e as Error).message);

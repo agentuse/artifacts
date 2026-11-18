@@ -578,13 +578,33 @@ export function settleHandback(handbackId: string, reason: HandledElsewhere): bo
   return true;
 }
 
+export type ReplyInput = { askId?: unknown; optionId?: unknown; text?: unknown; steps?: unknown };
+
 /** The user's answer to one ask. Options are checked against what the agent offered. */
-export function addHandbackReply(handbackId: string, raw: { askId?: unknown; optionId?: unknown; text?: unknown; steps?: unknown }): HandbackReply {
+export function addHandbackReply(handbackId: string, raw: ReplyInput): HandbackReply {
+  return addHandbackReplies(handbackId, [raw])[0]!;
+}
+
+/**
+ * Answers to several asks, sent together so the agent is woken once with all
+ * of them rather than starting work on the first. Every answer is checked
+ * before any is written.
+ */
+export function addHandbackReplies(handbackId: string, answers: ReplyInput[]): HandbackReply[] {
   const handback = findHandback(handbackId);
   if (!handback) throw new CliError("INVALID_INPUT", "That handback doesn't exist.");
   if (handback.state === "superseded") {
     throw new CliError("INVALID_INPUT", "The agent has posted a newer handback since this one. Answer that one instead.");
   }
+  if (!answers.length) throw new CliError("INVALID_INPUT", "Pick an option or write a reply first.");
+  const askIds = answers.map((a) => a.askId);
+  if (new Set(askIds).size !== askIds.length) throw new CliError("INVALID_INPUT", "Each question takes one answer.");
+  const replies = answers.map((raw) => buildReply(handback, raw));
+  for (const reply of replies) append({ type: "reply", ...reply });
+  return replies;
+}
+
+function buildReply(handback: Handback, raw: ReplyInput): HandbackReply {
   const ask = handback.asks.find((a) => a.id === raw.askId);
   if (!ask) throw new CliError("INVALID_INPUT", "That question isn't part of this handback.");
   const optionId = typeof raw.optionId === "string" && raw.optionId ? raw.optionId : undefined;
@@ -604,14 +624,13 @@ export function addHandbackReply(handbackId: string, raw: { askId?: unknown; opt
   if (!optionId && !replyText && !steps) throw new CliError("INVALID_INPUT", "Pick an option or write a reply first.");
   const reply: HandbackReply = {
     id: `rp_${randomBytes(8).toString("hex")}`,
-    handbackId,
+    handbackId: handback.id,
     askId: ask.id,
     ...(optionId ? { optionId } : {}),
     ...(replyText ? { text: replyText } : {}),
     ...(steps ? { steps } : {}),
     createdAt: new Date().toISOString(),
   };
-  append({ type: "reply", ...reply });
   return reply;
 }
 
