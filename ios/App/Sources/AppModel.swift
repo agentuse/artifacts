@@ -164,10 +164,72 @@ final class AppModel {
 
     func handback(id: String) -> Handback? { handbacks.first { $0.id == id } }
 
+    /// The list as the chosen grouping draws it, the same three ways as the web Inbox.
+    func sections(_ grouping: InboxGrouping, now: Date = .now, calendar: Calendar = .current) -> [InboxSection] {
+        switch grouping {
+        case .status:
+            return [
+                InboxSection(id: "needs", title: "Needs you", items: waiting),
+                InboxSection(id: "answered", title: "You answered", items: answered),
+                InboxSection(id: "done", title: "Done", items: done, folds: true),
+            ].filter { !$0.items.isEmpty }
+        case .project:
+            return Self.grouped(byUpdated) { $0.projectName.isEmpty ? "No project" : $0.projectName }
+        case .updated:
+            return Self.grouped(byUpdated) { Self.dayLabel($0.updatedAt, now: now, calendar: calendar) }
+        }
+    }
+
+    private var byUpdated: [Handback] { visible.sorted { $0.updatedAt > $1.updatedAt } }
+
+    /// Groups in the order their first member appears, so the newest group leads.
+    private static func grouped(_ list: [Handback], by key: (Handback) -> String) -> [InboxSection] {
+        var sections: [InboxSection] = []
+        for handback in list {
+            let title = key(handback)
+            if let i = sections.firstIndex(where: { $0.title == title }) {
+                sections[i].items.append(handback)
+            } else {
+                sections.append(InboxSection(id: title, title: title, items: [handback]))
+            }
+        }
+        return sections
+    }
+
+    private static func dayLabel(_ date: Date, now: Date, calendar: Calendar) -> String {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        switch days {
+        case ...0: return "Today"
+        case 1: return "Yesterday"
+        case 2..<7: return "This week"
+        default: return "Earlier"
+        }
+    }
+
     #if DEBUG
     func setHandbacksForTesting(_ list: [Handback]) {
         handbacks = list
         loaded = true
     }
     #endif
+}
+
+enum InboxGrouping: String, CaseIterable, Identifiable {
+    case status, project, updated
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .status: "Status"
+        case .project: "Project"
+        case .updated: "Updated"
+        }
+    }
+}
+
+struct InboxSection: Identifiable {
+    let id: String
+    let title: String
+    var items: [Handback]
+    /// Status view only: Done shows its first few behind "Show more".
+    var folds = false
 }

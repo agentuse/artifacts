@@ -7,6 +7,7 @@ struct InboxView: View {
     @Environment(AppModel.self) private var model
     @State private var selection: String?
     @State private var showAllDone = false
+    @AppStorage("artifacts.inbox.view") private var grouping: InboxGrouping = .status
     @Environment(\.horizontalSizeClass) private var sizeClass
     private static let doneShown = 5
 
@@ -67,12 +68,14 @@ struct InboxView: View {
         Task { await model.setDismissed(handback, true) }
     }
 
-    private var doneRows: [Handback] {
-        showAllDone ? model.done : Array(model.done.prefix(Self.doneShown))
+    private var sections: [InboxSection] { model.sections(grouping) }
+
+    private func shown(_ section: InboxSection) -> [Handback] {
+        section.folds && !showAllDone ? Array(section.items.prefix(Self.doneShown)) : section.items
     }
 
     /// What up and down step through: the list as shown.
-    private var order: [Handback] { model.waiting + model.answered + doneRows }
+    private var order: [Handback] { sections.flatMap(shown) }
 
     @ViewBuilder private var list: some View {
         List(selection: $selection) {
@@ -87,36 +90,32 @@ struct InboxView: View {
                 ContentUnavailableView("No handbacks yet", systemImage: "tray", description: Text("Agents post one when they finish or need you."))
                     .listRowBackground(Color.clear)
             }
-            if !model.waiting.isEmpty {
-                Section("Needs you · \(model.waiting.count)") {
-                    ForEach(model.waiting) { handback in
-                        InboxRow(handback: handback).tag(handback.id)
-                            // Answered in the terminal, or nothing to say: out of the way, agent not told.
-                            .swipeActions(edge: .trailing) {
-                                Button("Dismiss") { dismiss(handback) }
-                                    .tint(.gray)
-                            }
-                    }
+            if !model.visible.isEmpty {
+                Picker("Group by", selection: $grouping) {
+                    ForEach(InboxGrouping.allCases) { Text($0.label).tag($0) }
                 }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
             }
-            if !model.answered.isEmpty {
-                Section("You answered · \(model.answered.count)") {
-                    ForEach(model.answered) { InboxRow(handback: $0).tag($0.id) }
-                }
-            }
-            if !model.done.isEmpty {
-                Section("Done · \(model.done.count)") {
-                    ForEach(doneRows) { handback in
-                        InboxRow(handback: handback).tag(handback.id)
+            ForEach(sections) { section in
+                Section("\(section.title) · \(section.items.count)") {
+                    ForEach(shown(section)) { handback in
+                        InboxRow(handback: handback, time: grouping == .updated ? handback.updatedAt : handback.createdAt)
+                            .tag(handback.id)
                             .swipeActions(edge: .trailing) {
-                                if handback.state == .dismissed {
+                                // Answered in the terminal, or nothing to say: out of the way, agent not told.
+                                if handback.needsYou {
+                                    Button("Dismiss") { dismiss(handback) }
+                                        .tint(.gray)
+                                } else if handback.state == .dismissed {
                                     Button("Back to Needs you") { Task { await model.setDismissed(handback, false) } }
                                         .tint(Theme.accent)
                                 }
                             }
                     }
-                    if model.done.count > Self.doneShown {
-                        Button(showAllDone ? "Show fewer" : "Show \(model.done.count - Self.doneShown) more") {
+                    if section.folds && section.items.count > Self.doneShown {
+                        Button(showAllDone ? "Show fewer" : "Show \(section.items.count - Self.doneShown) more") {
                             showAllDone.toggle()
                         }
                     }
@@ -133,6 +132,8 @@ struct InboxView: View {
 
 struct InboxRow: View {
     let handback: Handback
+    /// Posted, or last changed in the Updated view.
+    let time: Date
 
     var body: some View {
         if handback.needsYou || handback.state == .answered {
@@ -195,7 +196,7 @@ struct InboxRow: View {
     }
 
     private var age: some View {
-        Text(handback.createdAt.shortAge)
+        Text(time.shortAge)
             .font(.subheadline.monospacedDigit())
             .foregroundStyle(Theme.tertiaryText)
     }

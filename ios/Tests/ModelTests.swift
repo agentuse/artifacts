@@ -50,6 +50,25 @@ final class ModelTests: XCTestCase {
         XCTAssertNotNil(model.handback(id: "hb_4"), "but a link can still open one")
     }
 
+    @MainActor
+    func testGroupsByProjectAndLastUpdate() throws {
+        let list = try JSONDecoder.api.decode(HandbackList.self, from: Data(sample.utf8))
+        let model = AppModel()
+        model.setHandbacksForTesting(list.handbacks)
+        XCTAssertEqual(model.sections(.status).map(\.title), ["Needs you", "You answered", "Done"])
+
+        XCTAssertEqual(list.handbacks[1].updatedAt, list.handbacks[1].replies[0].createdAt, "an answer counts as an update")
+        let byProject = model.sections(.project)
+        XCTAssertEqual(byProject.map(\.title), ["agentuse-artifacts", "tmp", "ext"])
+
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let now = ISO8601DateFormatter().date(from: "2026-11-14T12:00:00Z")!
+        let byDay = model.sections(.updated, now: now, calendar: utc)
+        XCTAssertEqual(byDay.map(\.title), ["Yesterday"])
+        XCTAssertEqual(byDay[0].items.map(\.id), ["hb_1", "hb_2", "hb_3"])
+    }
+
     func testAgentNamesAreSpelledOneWay() {
         XCTAssertEqual(AgentName.display("claude-code"), "Claude Code")
         XCTAssertEqual(AgentName.display("Claude Code"), "Claude Code")

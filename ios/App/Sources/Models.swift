@@ -108,10 +108,16 @@ struct Handback: Decodable, Identifiable, Hashable {
     let blocks: [HandbackBlock]?
     let replies: [HandbackReply]
     let state: State
+    let dismissedAt: Date?
     /// Set when the server put it aside: "agent_closed" or "agent_resumed" (answered in the terminal).
     let handledElsewhere: String?
 
     var needsYou: Bool { state == .open && status.needsYou }
+
+    /// The last time anything happened to it: posted, answered, or set aside.
+    var updatedAt: Date {
+        ([createdAt, dismissedAt].compactMap { $0 } + replies.map(\.createdAt)).max() ?? createdAt
+    }
 
     /// How a dismissed handback is labelled, and the line under its title.
     var setAside: (chip: String, note: String) {
