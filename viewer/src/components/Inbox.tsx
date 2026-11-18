@@ -21,6 +21,81 @@ const DONE_SHOWN = 5;
 /** Where the list and the open handback sit side by side. Matches the CSS. */
 const WIDE = "(min-width: 800px)";
 
+type ListView = "status" | "project" | "updated";
+const VIEWS: Array<{ id: ListView; label: string }> = [
+  { id: "status", label: "Status" },
+  { id: "project", label: "Project" },
+  { id: "updated", label: "Updated" },
+];
+const VIEW_KEY = "artifacts.inbox.view";
+
+function useListView(): [ListView, (view: ListView) => void] {
+  const [view, setView] = useState<ListView>(() => {
+    const saved = window.localStorage.getItem(VIEW_KEY);
+    return VIEWS.some((v) => v.id === saved) ? (saved as ListView) : "status";
+  });
+  const choose = (next: ListView) => {
+    window.localStorage.setItem(VIEW_KEY, next);
+    setView(next);
+  };
+  return [view, choose];
+}
+
+/** The last time anything happened to it: posted, answered, or set aside. */
+function updatedAt(h: Handback): string {
+  return [h.createdAt, h.dismissedAt, ...h.replies.map((r) => r.createdAt)]
+    .filter((t): t is string => !!t)
+    .reduce((a, b) => (b > a ? b : a));
+}
+
+const byUpdated = (a: Handback, b: Handback) => updatedAt(b).localeCompare(updatedAt(a));
+
+function dayLabel(iso: string, now: Date): string {
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(now) - day(new Date(iso))) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return "This week";
+  return "Earlier";
+}
+
+interface Section {
+  id: string;
+  title: string;
+  items: Handback[];
+  /** Status view only: Done shows its first few behind "Show more". */
+  folds?: boolean;
+}
+
+function groupBy(list: Handback[], key: (h: Handback) => string): Array<[string, Handback[]]> {
+  const groups = new Map<string, Handback[]>();
+  for (const h of list) groups.set(key(h), [...(groups.get(key(h)) ?? []), h]);
+  return [...groups];
+}
+
+function sectionsFor(view: ListView, visible: Handback[]): Section[] {
+  if (view === "project") {
+    return groupBy([...visible].sort(byUpdated), (h) => h.projectName || "No project").map(([name, items]) => ({
+      id: `project-${name}`,
+      title: name,
+      items,
+    }));
+  }
+  if (view === "updated") {
+    const now = new Date();
+    return groupBy([...visible].sort(byUpdated), (h) => dayLabel(updatedAt(h), now)).map(([title, items]) => ({
+      id: `day-${title}`,
+      title,
+      items,
+    }));
+  }
+  return [
+    { id: "needs", title: "Needs you", items: visible.filter(needsYou) },
+    { id: "answered", title: "You answered", items: visible.filter((h) => h.state === "answered") },
+    { id: "done", title: "Done", items: visible.filter((h) => !needsYou(h) && h.state !== "answered"), folds: true },
+  ].filter((s) => s.items.length > 0);
+}
+
 const SET_ASIDE: Record<NonNullable<Handback["handledElsewhere"]> | "user", { chip: string; note: string }> = {
   user: { chip: "Dismissed", note: "You dismissed this. The agent wasn't told; you can still answer it." },
   agent_resumed: {
@@ -121,11 +196,11 @@ export function Inbox(props: {
   // Replaced handbacks stay hidden unless a link points at one.
   const visible = all.filter((h) => h.state !== "superseded");
   const waiting = visible.filter(needsYou);
-  const answered = visible.filter((h) => h.state === "answered");
-  const done = visible.filter((h) => !needsYou(h) && h.state !== "answered");
+  const [view, setView] = useListView();
+  const sections = sectionsFor(view, visible);
   const [showAllDone, setShowAllDone] = useState(false);
-  const doneShown = showAllDone ? done : done.slice(0, DONE_SHOWN);
-  const order = [...waiting, ...answered, ...doneShown];
+  const shown = (s: Section) => (s.folds && !showAllDone ? s.items.slice(0, DONE_SHOWN) : s.items);
+  const order = sections.flatMap(shown);
 
   const linked = props.focusId ? all.find((h) => h.id === props.focusId) : undefined;
   // On a wide screen something is always open: the first thing that needs you.
@@ -156,6 +231,7 @@ export function Inbox(props: {
       key={h.id}
       handback={h}
       selected={h.id === open?.id}
+      time={view === "updated" ? updatedAt(h) : h.createdAt}
       onSelect={() => props.onSelect(h.id, wide)}
     />
   );
@@ -213,31 +289,35 @@ export function Inbox(props: {
               <p className="mono">artifacts handback hb.json --html card.html</p>
             </div>
           )}
-          {waiting.length > 0 && (
-            <section aria-labelledby="ib-needs">
-              <h2 id="ib-needs" className="ib-sec">Needs you · {waiting.length}</h2>
-              <div className="ib-group">{waiting.map(row)}</div>
-            </section>
+          {visible.length > 0 && (
+            <div className="ib-view" role="radiogroup" aria-label="Group handbacks by">
+              {VIEWS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={view === v.id}
+                  className={view === v.id ? "on" : undefined}
+                  onClick={() => setView(v.id)}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
           )}
-          {answered.length > 0 && (
-            <section aria-labelledby="ib-answered">
-              <h2 id="ib-answered" className="ib-sec">You answered · {answered.length}</h2>
-              <div className="ib-group">{answered.map(row)}</div>
-            </section>
-          )}
-          {done.length > 0 && (
-            <section aria-labelledby="ib-done">
-              <h2 id="ib-done" className="ib-sec">Done · {done.length}</h2>
+          {sections.map((s) => (
+            <section key={s.id} aria-labelledby={`ib-sec-${s.id}`}>
+              <h2 id={`ib-sec-${s.id}`} className="ib-sec">{s.title} · {s.items.length}</h2>
               <div className="ib-group">
-                {doneShown.map(row)}
-                {done.length > DONE_SHOWN && (
+                {shown(s).map(row)}
+                {s.folds && s.items.length > DONE_SHOWN && (
                   <button type="button" className="ib-more" onClick={() => setShowAllDone(!showAllDone)}>
-                    {showAllDone ? "Show fewer" : `Show ${done.length - DONE_SHOWN} more`}
+                    {showAllDone ? "Show fewer" : `Show ${s.items.length - DONE_SHOWN} more`}
                   </button>
                 )}
               </div>
             </section>
-          )}
+          ))}
         </nav>
 
         <main className="ib-detail" ref={detailRef}>
@@ -283,7 +363,7 @@ export function Inbox(props: {
   );
 }
 
-function InboxRow(props: { handback: Handback; selected: boolean; onSelect: () => void }) {
+function InboxRow(props: { handback: Handback; selected: boolean; time: string; onSelect: () => void }) {
   const h = props.handback;
   const waiting = needsYou(h);
   const answered = h.state === "answered";
@@ -301,7 +381,7 @@ function InboxRow(props: { handback: Handback; selected: boolean; onSelect: () =
         {h.status === "failed" && <span className="ib-chip ib-chip-bad">Failed</span>}
         {h.state === "dismissed" && <span className="ib-chip ib-chip-quiet">{setAside(h).chip}</span>}
         <span className="ib-title">{h.title}</span>
-        <RelativeTime iso={h.createdAt} className="ib-age" short />
+        <RelativeTime iso={props.time} className="ib-age" short />
       </a>
     );
   }
@@ -323,7 +403,7 @@ function InboxRow(props: { handback: Handback; selected: boolean; onSelect: () =
       <span className="ib-row-body">
         <span className="ib-line1">
           <span className={"ib-title" + (answered ? " ib-title-quiet" : "")}>{h.title}</span>
-          <RelativeTime iso={h.createdAt} className="ib-age" short />
+          <RelativeTime iso={props.time} className="ib-age" short />
         </span>
         {waiting ? (
           <span className="ib-ask">

@@ -1510,6 +1510,26 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
 .ib-chip-quiet { background: var(--pane-bg-elev); color: var(--muted); }
 
 .ib-list { padding: 0 12px calc(env(safe-area-inset-bottom, 0px) + 32px); }
+.ib-view {
+  display: flex;
+  gap: 2px;
+  margin: 14px 4px 0;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--pane-bg-elev);
+}
+.ib-view button {
+  flex: 1;
+  min-height: 36px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ib-view button.on { background: var(--bg); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
 .ib-sec {
   margin: 0;
   padding: 24px 16px 10px;
@@ -1810,6 +1830,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
     border-right: 1px solid var(--border);
   }
   /* In the side pane the groups are the pane: no inner cards. */
+  .ib-list .ib-view { margin: 16px 20px 0; }
   .ib-list .ib-sec { padding: 22px 20px 10px; }
   .ib-list .ib-group { border: none; border-radius: 0; border-bottom: 1px solid var(--ib-line); }
   .ib-list .ib-group > :first-child { border-top: 1px solid var(--ib-line); }
