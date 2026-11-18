@@ -1,9 +1,15 @@
+import AVFoundation
 import SwiftUI
 
 @main
 struct ArtifactsApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
+
+    init() {
+        // The default category is silenced by the ring/silent switch, so videos played without sound.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+    }
 
     var body: some Scene {
         WindowGroup {

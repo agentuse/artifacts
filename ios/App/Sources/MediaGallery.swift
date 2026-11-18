@@ -7,7 +7,7 @@ struct ViewingMedia: Identifiable {
     var id: Int { index }
 }
 
-/// A muted inline player at the panel's width; the player's own controls go full screen.
+/// An inline player at the panel's width; the player's own controls go full screen.
 struct InlineVideo: View {
     let url: URL
     @State private var player: AVPlayer?
@@ -20,9 +20,7 @@ struct InlineVideo: View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .onAppear {
                 if player == nil {
-                    let p = AVPlayer(url: url)
-                    p.isMuted = true
-                    player = p
+                    player = AVPlayer(url: url)
                 }
             }
             .onDisappear { player?.pause() }

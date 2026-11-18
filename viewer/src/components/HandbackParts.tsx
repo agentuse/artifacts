@@ -78,7 +78,7 @@ export function Mosaic(props: { handback: Handback; media: number[]; onOpen: (i:
   return (
     <figure className="hbx-figure">
       {videos.map((i) => (
-        <video key={i} className="hbx-video" src={mediaSrc(props.handback.id, i)} controls playsInline muted preload="metadata" aria-label={all[i]!.name} />
+        <video key={i} className="hbx-video" src={mediaSrc(props.handback.id, i)} controls playsInline preload="metadata" aria-label={all[i]!.name} />
       ))}
       {shown.length > 0 && (
         <div className={`hbx-mosaic n${shown.length}`}>
