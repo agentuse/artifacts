@@ -89,6 +89,8 @@ struct RootView: View {
         if Platform.isMac {
             VStack(spacing: 0) {
                 MacHeader(tab: $tab, waiting: model.waiting.count)
+                    // Up into the hidden title bar, beside the window buttons.
+                    .ignoresSafeArea(.container, edges: .top)
                 // All three stay alive, so switching keeps the open handback and scroll.
                 ZStack {
                     page(.inbox) { InboxView() }
@@ -128,6 +130,7 @@ struct RootView: View {
 struct MacHeader: View {
     @Binding var tab: RootView.Tab
     let waiting: Int
+    private static let titleBar: CGFloat = 28
 
     var body: some View {
         HStack(spacing: 4) {
@@ -136,11 +139,14 @@ struct MacHeader: View {
             item(.settings, "Settings", "gearshape", key: "3")
             Spacer(minLength: 0)
         }
-        // Clear of the close, minimise and zoom buttons.
-        .padding(.leading, 84)
+        // On the line of the close, minimise and zoom buttons, which sit
+        // centred in the hidden 28pt title bar, and clear of them.
+        .frame(height: Self.titleBar)
+        .padding(.leading, 80)
         .padding(.trailing, 16)
-        .frame(height: 52)
-        .background(Color(.secondarySystemBackground).ignoresSafeArea(edges: .top))
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color(.secondarySystemBackground))
         .overlay(alignment: .bottom) { Divider() }
     }
 
@@ -149,7 +155,7 @@ struct MacHeader: View {
         return Button { tab = value } label: {
             HStack(spacing: 7) {
                 Image(systemName: icon).font(.ui(.subheadline).weight(.semibold))
-                Text(title).font(.ui(.body).weight(selected ? .semibold : .medium))
+                Text(title).font(.ui(.callout).weight(selected ? .semibold : .medium))
                 if badge > 0 {
                     Text("\(badge)")
                         .font(.ui(.footnote).weight(.bold).monospacedDigit())
@@ -160,8 +166,8 @@ struct MacHeader: View {
                 }
             }
             .foregroundStyle(selected ? Color(.label) : Theme.secondaryText)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
             .background(selected ? Color(.tertiarySystemFill) : .clear, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
