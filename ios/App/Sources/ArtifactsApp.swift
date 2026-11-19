@@ -89,8 +89,6 @@ struct RootView: View {
         if Platform.isMac {
             VStack(spacing: 0) {
                 MacHeader(tab: $tab, waiting: model.waiting.count)
-                    // Up into the hidden title bar, beside the window buttons.
-                    .ignoresSafeArea(.container, edges: .top)
                 // All three stay alive, so switching keeps the open handback and scroll.
                 ZStack {
                     page(.inbox) { InboxView() }
@@ -98,6 +96,11 @@ struct RootView: View {
                     page(.settings) { SettingsView() }
                 }
             }
+            // The whole stack starts at the window's top edge: the header sits in
+            // the hidden title bar beside the window buttons, and the pages start
+            // right under it. Ignoring the inset on the header alone left a
+            // title-bar-high blank band between the header and the pages.
+            .ignoresSafeArea(.container, edges: .top)
         } else {
             TabView(selection: $tab) {
                 SwiftUI.Tab("Inbox", systemImage: "tray", value: Tab.inbox) {
@@ -144,7 +147,8 @@ struct MacHeader: View {
         .frame(height: Self.titleBar)
         .padding(.leading, 80)
         .padding(.trailing, 16)
-        .padding(.bottom, 8)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(Color(.secondarySystemBackground))
         .overlay(alignment: .bottom) { Divider() }
@@ -167,7 +171,7 @@ struct MacHeader: View {
             }
             .foregroundStyle(selected ? Color(.label) : Theme.secondaryText)
             .padding(.horizontal, 10)
-            .frame(height: 26)
+            .frame(height: 24)
             .background(selected ? Color(.tertiarySystemFill) : .clear, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
