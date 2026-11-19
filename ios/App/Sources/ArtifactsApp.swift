@@ -33,21 +33,11 @@ enum Platform {
         #if targetEnvironment(macCatalyst)
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             scene.titlebar?.titleVisibility = .hidden
+            // No system toolbar: the app draws its own header (MacHeader),
+            // so the window's top strip is part of the app, not a white band.
+            scene.titlebar?.toolbar = nil
         }
         #endif
-    }
-}
-
-extension View {
-    /// The Mac gets tabs in the toolbar: three destinations don't earn a
-    /// sidebar column. Elsewhere a sidebar where there's room (iPad, iPhone
-    /// Duo open), a tab bar on a phone.
-    @ViewBuilder func rootTabStyle() -> some View {
-        if Platform.isMac {
-            tabViewStyle(.tabBarOnly)
-        } else {
-            tabViewStyle(.sidebarAdaptable)
-        }
     }
 }
 
@@ -77,19 +67,7 @@ struct RootView: View {
         if model.client == nil {
             ConnectView()
         } else {
-            TabView(selection: $tab) {
-                SwiftUI.Tab("Inbox", systemImage: "tray", value: Tab.inbox) {
-                    InboxView()
-                }
-                .badge(model.waiting.count)
-                SwiftUI.Tab("Artifacts", systemImage: "square.grid.2x2", value: Tab.artifacts) {
-                    FeedView()
-                }
-                SwiftUI.Tab("Settings", systemImage: "gearshape", value: Tab.settings) {
-                    SettingsView()
-                }
-            }
-            .rootTabStyle()
+            tabs
             // Polling only while the app is in front; leaving cancels the task.
             .task(id: scenePhase == .active) {
                 if scenePhase == .active { await model.poll() }
@@ -105,5 +83,90 @@ struct RootView: View {
                 if entry != nil { tab = .artifacts }
             }
         }
+    }
+
+    @ViewBuilder private var tabs: some View {
+        if Platform.isMac {
+            VStack(spacing: 0) {
+                MacHeader(tab: $tab, waiting: model.waiting.count)
+                // All three stay alive, so switching keeps the open handback and scroll.
+                ZStack {
+                    page(.inbox) { InboxView() }
+                    page(.artifacts) { FeedView() }
+                    page(.settings) { SettingsView() }
+                }
+            }
+        } else {
+            TabView(selection: $tab) {
+                SwiftUI.Tab("Inbox", systemImage: "tray", value: Tab.inbox) {
+                    InboxView()
+                }
+                .badge(model.waiting.count)
+                SwiftUI.Tab("Artifacts", systemImage: "square.grid.2x2", value: Tab.artifacts) {
+                    FeedView()
+                }
+                SwiftUI.Tab("Settings", systemImage: "gearshape", value: Tab.settings) {
+                    SettingsView()
+                }
+            }
+            .tabViewStyle(.sidebarAdaptable)
+        }
+    }
+
+    private func page(_ value: Tab, @ViewBuilder _ view: () -> some View) -> some View {
+        view()
+            .opacity(tab == value ? 1 : 0)
+            .allowsHitTesting(tab == value)
+            .accessibilityHidden(tab != value)
+    }
+}
+
+/// The Mac window's top strip, drawn by the app: the three places on the
+/// left after the window buttons, like a Mac app's own toolbar. Replaces the
+/// system title bar, which drew a white band over the grey list and floated
+/// the tabs in it as a separate pill.
+struct MacHeader: View {
+    @Binding var tab: RootView.Tab
+    let waiting: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            item(.inbox, "Inbox", "tray", key: "1", badge: waiting)
+            item(.artifacts, "Artifacts", "square.grid.2x2", key: "2")
+            item(.settings, "Settings", "gearshape", key: "3")
+            Spacer(minLength: 0)
+        }
+        // Clear of the close, minimise and zoom buttons.
+        .padding(.leading, 84)
+        .padding(.trailing, 16)
+        .frame(height: 52)
+        .background(Color(.secondarySystemBackground).ignoresSafeArea(edges: .top))
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private func item(_ value: RootView.Tab, _ title: String, _ icon: String, key: KeyEquivalent, badge: Int = 0) -> some View {
+        let selected = tab == value
+        return Button { tab = value } label: {
+            HStack(spacing: 7) {
+                Image(systemName: icon).font(.ui(.subheadline).weight(.semibold))
+                Text(title).font(.ui(.body).weight(selected ? .semibold : .medium))
+                if badge > 0 {
+                    Text("\(badge)")
+                        .font(.ui(.footnote).weight(.bold).monospacedDigit())
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .foregroundStyle(Theme.chipText)
+                        .background(Theme.chipBackground, in: Capsule())
+                }
+            }
+            .foregroundStyle(selected ? Color(.label) : Theme.secondaryText)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(selected ? Color(.tertiarySystemFill) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(key, modifiers: .command)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

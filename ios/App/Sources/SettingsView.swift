@@ -61,6 +61,7 @@ struct SettingsView: View {
             .listStyle(.insetGrouped)
             .macReadableWidth()
             .navigationTitle("Settings")
+            .macHidesNavigationBar()
             .confirmationDialog("Forget this Mac?", isPresented: $confirmForget, titleVisibility: .visible) {
                 Button("Forget", role: .destructive) { Task { await model.forget() } }
             } message: {

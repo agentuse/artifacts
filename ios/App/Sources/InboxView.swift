@@ -256,6 +256,16 @@ extension View {
         }
     }
 
+    /// The Artifacts bar keeps search and the project filter on the Mac but
+    /// not the title: the header already names the tab.
+    @ViewBuilder func macDropsTitle() -> some View {
+        if Platform.isMac {
+            navigationBarTitleDisplayMode(.inline).toolbar(removing: .title)
+        } else {
+            self
+        }
+    }
+
     /// A settings form or a feed list at a reading width on the Mac, instead
     /// of rows stretched across the whole window.
     @ViewBuilder func macReadableWidth() -> some View {
