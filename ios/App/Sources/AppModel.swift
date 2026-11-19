@@ -87,6 +87,10 @@ final class AppModel {
     func open(_ url: URL) async {
         guard let link = AppLink(url) else { return }
         if client == nil {
+            guard url.scheme != AppLink.scheme else {
+                linkError = "Connect to the viewer first, then open the link again."
+                return
+            }
             do { try await connect(to: url.absoluteString) } catch {
                 linkError = error.localizedDescription
                 return

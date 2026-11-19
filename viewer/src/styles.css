@@ -1645,6 +1645,8 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
 .ib-av { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; background: #d97757; color: #fff; font-size: 12px; font-weight: 650; }
 .ib-av.codex { background: var(--fg); color: var(--bg); }
 .ib-hb-meta .ib-chip { border-radius: 999px; height: 22px; }
+.ib-open-app { margin-left: auto; color: var(--accent); font-weight: 550; text-decoration: none; }
+.ib-open-app:hover { text-decoration: underline; }
 .ib-hb-title { margin: 0; font-size: 24px; line-height: 30px; font-weight: 650; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
 .ib-hb-summary { margin: 0; font-size: 16px; line-height: 25px; color: var(--fg); }
 .ib-note { margin: 0; font-size: 14px; color: var(--muted); }

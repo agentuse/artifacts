@@ -46,6 +46,11 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
+        # artifacts://inbox/<id> and the like: the web Inbox's "Open in app" on
+        # a Mac, where browsers such as Chrome never hand https links to apps.
+        CFBundleURLTypes:
+          - CFBundleURLName: io.agentuse.artifacts
+            CFBundleURLSchemes: [artifacts]
         # The viewer is reached over Tailscale (https on *.ts.net). Local
         # networking lets a simulator talk to http://127.0.0.1:7878 too.
         NSAppTransportSecurity:

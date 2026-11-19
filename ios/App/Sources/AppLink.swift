@@ -3,13 +3,15 @@ import Foundation
 /// A link to the Mac's viewer that iOS handed the app instead of Safari. The
 /// viewer's /.well-known/apple-app-site-association says which pages the app
 /// takes: an artifact (`/p/:project/:slug`, `/a/:entryId`) and a handback.
+/// The same paths come as `artifacts://inbox/:id` from the web's Open in app.
 enum AppLink: Equatable {
     case handback(String)
     /// The API route that answers `{ entry }` for the page.
     case artifact(apiPath: String)
 
     init?(_ url: URL) {
-        let parts = url.pathComponents.filter { $0 != "/" }
+        var parts = url.pathComponents.filter { $0 != "/" }
+        if url.scheme == Self.scheme, let host = url.host() { parts.insert(host, at: 0) }
         switch (parts.first, parts.count) {
         case ("inbox", 2): self = .handback(parts[1])
         case ("a", 2): self = .artifact(apiPath: "/api/entry/\(Self.encode(parts[1]))")
@@ -17,6 +19,8 @@ enum AppLink: Equatable {
         default: return nil
         }
     }
+
+    static let scheme = "artifacts"
 
     private static let segmentAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
 

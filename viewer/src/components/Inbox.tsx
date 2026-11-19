@@ -134,6 +134,9 @@ function mediaCount(h: Handback): string {
     .join(", ");
 }
 
+/** A desktop Mac, where the Mac app may be installed. Browsers like Chrome never hand an https link to it, so the handback offers its own artifacts:// link. */
+const IS_MAC = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints === 0;
+
 function origin(h: Handback): string {
   return [h.projectName, agentName(h.agent)].filter(Boolean).join(" · ");
 }
@@ -487,6 +490,7 @@ function HandbackDetail(props: {
             {agent && <b>{agent}</b>}
             <span>{h.projectName} · <RelativeTime iso={h.createdAt} /></span>
             <span className={"ib-chip" + statusClass}>{STATUS_LABEL[h.status]}</span>
+            {IS_MAC && <a className="ib-open-app" href={`artifacts://inbox/${encodeURIComponent(h.id)}`}>Open in app</a>}
           </div>
           <h2 id={`hb-title-${h.id}`} className="ib-hb-title">{h.title}</h2>
         </header>
