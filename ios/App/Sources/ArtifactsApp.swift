@@ -37,6 +37,19 @@ enum Platform {
     }
 }
 
+extension View {
+    /// The Mac gets tabs in the toolbar: three destinations don't earn a
+    /// sidebar column. Elsewhere a sidebar where there's room (iPad, iPhone
+    /// Duo open), a tab bar on a phone.
+    @ViewBuilder func rootTabStyle() -> some View {
+        if Platform.isMac {
+            tabViewStyle(.tabBarOnly)
+        } else {
+            tabViewStyle(.sidebarAdaptable)
+        }
+    }
+}
+
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -74,8 +87,7 @@ struct RootView: View {
                     SettingsView()
                 }
             }
-            // A sidebar where there's room (iPad, iPhone Duo open), a tab bar elsewhere.
-            .tabViewStyle(.sidebarAdaptable)
+            .rootTabStyle()
             // Polling only while the app is in front; leaving cancels the task.
             .task(id: scenePhase == .active) {
                 if scenePhase == .active { await model.poll() }
