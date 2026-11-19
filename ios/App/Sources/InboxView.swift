@@ -19,6 +19,7 @@ struct InboxView: View {
                 .navigationTitle("Inbox")
                 // Wide enough that a row's title and project line don't wrap.
                 .navigationSplitViewColumnWidth(min: 320, ideal: Platform.isMac ? 420 : 380, max: 560)
+                .macHidesNavigationBar()
         } detail: {
             if let id = selection, let handback = model.handback(id: id) {
                 HandbackDetailView(handback: handback, order: order, select: { selection = $0 }, close: { selection = nil })
@@ -242,6 +243,17 @@ extension View {
     /// and needs the white text it gives.
     @ViewBuilder func macLabelColor() -> some View {
         if Platform.isMac { foregroundStyle(Color(.label)) } else { self }
+    }
+
+    /// The Mac window already names the tab in its toolbar, so a navigation
+    /// bar under it, with "Inbox" again and the sidebar button, was a second
+    /// header. The list and the handback start right under the tabs.
+    @ViewBuilder func macHidesNavigationBar() -> some View {
+        if Platform.isMac {
+            toolbar(.hidden, for: .navigationBar).toolbar(removing: .sidebarToggle)
+        } else {
+            self
+        }
     }
 
     /// A settings form or a feed list at a reading width on the Mac, instead

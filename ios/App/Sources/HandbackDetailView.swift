@@ -122,24 +122,14 @@ struct HandbackDetailView: View {
         .background(Color(.systemBackground))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if Platform.isMac {
-                // One item, so the Mac toolbar draws one quiet group instead of
-                // three bubbles with a filled one in the middle.
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 2) {
-                        pagerCount
-                        pagerButtons
-                    }
-                    .buttonStyle(.borderless)
-                    .padding(.horizontal, 6)
-                }
-            } else {
+            if !Platform.isMac {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     pagerCount
                     pagerButtons
                 }
             }
         }
+        .macHidesNavigationBar()
         .onChange(of: handback.id) {
             drafts = [:]
             sendError = nil
@@ -241,6 +231,16 @@ struct HandbackDetailView: View {
                     .foregroundStyle(Theme.tertiaryText)
                     .lineLimit(1)
                 StatusChip(status: handback.status, muted: !handback.needsYou)
+                if Platform.isMac {
+                    // The pager sits on the handback's own top line: a bar of
+                    // its own under the window's tabs was a second header.
+                    Spacer(minLength: 12)
+                    HStack(spacing: 2) {
+                        pagerCount
+                        pagerButtons
+                    }
+                    .buttonStyle(.borderless)
+                }
             }
             Text(handback.title)
                 .font(.ui(.title2).bold())
