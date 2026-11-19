@@ -40,7 +40,7 @@ export interface HandbackOption {
 
 export type HandbackAsk =
   | { kind: "choice"; id: string; question: string; options: HandbackOption[] }
-  | { kind: "steps"; id: string; question: string; steps: string[]; options: HandbackOption[] }
+  | { kind: "steps"; id: string; question: string; steps: string[]; options: HandbackOption[]; checklist?: "todo" }
   | { kind: "access"; id: string; question: string; need: string; options: HandbackOption[] }
   | { kind: "text"; id: string; question: string };
 
@@ -167,6 +167,11 @@ const DEFAULT_STEP_OPTIONS: HandbackOption[] = [
   { id: "passed", label: "Passed" },
   { id: "failed", label: "Failed" },
 ];
+/** Same ids, so clients derive the answer from the marks either way. */
+const DEFAULT_TODO_OPTIONS: HandbackOption[] = [
+  { id: "passed", label: "All done" },
+  { id: "failed", label: "Stuck" },
+];
 const DEFAULT_ACCESS_OPTIONS: HandbackOption[] = [{ id: "done", label: "It's set up" }];
 
 /** Everything here can end up in an agent's terminal or on a lock screen. */
@@ -251,7 +256,12 @@ function parseAsk(raw: unknown, i: number): HandbackAsk {
     case "steps": {
       const steps = list(a.steps, `${field}.steps`, LIMITS.steps).map((s, j) => text(s, `${field}.steps[${j}]`, LIMITS.step)!);
       if (!steps.length) bad(`${field}.steps needs at least one step`);
-      return { kind: "steps", id, question, steps, options: parseOptions(a.options, `${field}.options`, DEFAULT_STEP_OPTIONS) };
+      if (a.checklist !== undefined && a.checklist !== "test" && a.checklist !== "todo") {
+        bad(`${field}.checklist must be "test" (steps to try, marked Works or Broken) or "todo" (actions to do, marked Done or Stuck)`);
+      }
+      const todo = a.checklist === "todo";
+      const options = parseOptions(a.options, `${field}.options`, todo ? DEFAULT_TODO_OPTIONS : DEFAULT_STEP_OPTIONS);
+      return { kind: "steps", id, question, steps, options, ...(todo ? { checklist: "todo" as const } : {}) };
     }
     case "access":
       return {
@@ -645,6 +655,8 @@ export interface ReadReply extends HandbackReply {
   option?: string;
   /** Each test step with how the user marked it. */
   checked?: { step: string; result: StepResult }[];
+  /** The checklist was actions to do, so works reads as done and broken as stuck. */
+  checklist?: "todo";
 }
 
 /**
@@ -669,7 +681,7 @@ export function takeReplies(scope: { handbackId?: string; sessionId?: string; pr
         ? reply.steps.map((result, i) => ({ step: ask.steps[i] ?? `Step ${i + 1}`, result }))
         : undefined;
       append({ type: "read", id: reply.id, at });
-      out.push({ ...reply, readAt: at, question: ask?.question ?? "", ...(option ? { option } : {}), ...(checked ? { checked } : {}) });
+      out.push({ ...reply, readAt: at, question: ask?.question ?? "", ...(option ? { option } : {}), ...(checked ? { checked } : {}), ...(ask?.kind === "steps" && ask.checklist ? { checklist: ask.checklist } : {}) });
     }
   }
   return out;

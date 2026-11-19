@@ -297,6 +297,22 @@ export interface AskDraft {
   marks: (StepResult | null)[];
 }
 
+/** A test checklist asks whether each step works; a todo one, whether the user got each action done. */
+const TEST_WORDS = {
+  works: "Works",
+  broken: "Broken",
+  note: "What broke? (optional)",
+  allWorks: "Everything works",
+  someBroken: (steps: string) => `Step ${steps} broken`,
+};
+const TODO_WORDS: typeof TEST_WORDS = {
+  works: "Done",
+  broken: "Stuck",
+  note: "Where did you get stuck? (optional)",
+  allWorks: "All done",
+  someBroken: (steps: string) => `Stuck on step ${steps}`,
+};
+
 function emptyDraft(ask: HandbackAsk): AskDraft {
   return { selected: null, text: "", marks: ask.kind === "steps" ? ask.steps.map(() => null) : [] };
 }
@@ -409,6 +425,7 @@ function Ask(props: {
   const { text, selected, marks } = draft;
   const answerable = handback.state !== "superseded" && !reply;
   const checklist = ask.kind === "steps";
+  const words = ask.kind === "steps" && ask.checklist === "todo" ? TODO_WORDS : TEST_WORDS;
   const derived = derivedChecklist(ask);
   const options = ask.kind === "text" || derived ? [] : ask.options;
   const chosen = reply?.optionId && ask.kind !== "text" ? ask.options.find((o) => o.id === reply.optionId) : undefined;
@@ -446,7 +463,7 @@ function Ask(props: {
                           disabled={busy}
                           onClick={() => props.onDraft({ marks: marks.map((x, j) => (j === i ? (x === r ? null : r) : x)) })}
                         >
-                          {r === "works" ? "Works" : "Broken"}
+                          {words[r]}
                         </button>
                       ))}
                     </span>
@@ -479,7 +496,7 @@ function Ask(props: {
             id={`reply-${handback.id}-${ask.id}`}
             value={text}
             onChange={(e) => props.onDraft({ text: e.target.value })}
-            placeholder={checklist ? "What broke? (optional)" : options.length ? "Add a note (optional)" : "Reply to the agent"}
+            placeholder={checklist ? words.note : options.length ? "Add a note (optional)" : "Reply to the agent"}
             disabled={busy}
           />
           {props.sendButton}
@@ -490,7 +507,7 @@ function Ask(props: {
           <div className="hbx-bubble">
             {chosen && (!derived || !reply.steps) && <b>{chosen.label}</b>}
             {checklist && reply.steps && (
-              <b>{broken.length ? `Step ${broken.join(", ")} broken` : "Everything works"}</b>
+              <b>{broken.length ? words.someBroken(broken.join(", ")) : words.allWorks}</b>
             )}
             {reply.text && <span>{reply.text}</span>}
           </div>

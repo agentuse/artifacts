@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { Command } from "commander";
-import { postHandback, takeReplies } from "./handbacks.js";
+import { postHandback, takeReplies, type StepResult } from "./handbacks.js";
 import { runMcpServer } from "./mcp.js";
 import { captureOrigin } from "./notify.js";
 import { commentsFor, openCommentsFor, resolveComments, type Comment } from "./comments.js";
@@ -47,6 +47,11 @@ function fail(json: boolean, err: unknown): never {
     }
   }
   process.exit(exitCodeFor(env.error.code));
+}
+
+function stepMark(result: StepResult, checklist?: "todo"): string {
+  if (checklist === "todo") return result === "works" ? "Done  " : "STUCK ";
+  return result === "works" ? "Works " : "BROKEN";
 }
 
 function fmtSize(n: number): string {
@@ -286,7 +291,7 @@ export async function runCli(argv: string[]): Promise<void> {
           for (const r of replies) {
             human(`  ${r.handbackId} · ${r.question}`);
             if (r.option) human(`    Chose: ${r.option}`);
-            for (const c of r.checked ?? []) human(`    ${c.result === "works" ? "Works " : "BROKEN"}  ${c.step}`);
+            for (const c of r.checked ?? []) human(`    ${stepMark(c.result, r.checklist)}  ${c.step}`);
             if (r.text) for (const line of r.text.split("\n")) human(`    ${line}`);
           }
         });

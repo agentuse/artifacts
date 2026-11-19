@@ -40,8 +40,10 @@ struct HandbackAsk: Decodable, Identifiable, Hashable {
     let options: [HandbackOption]
     let steps: [String]
     let need: String?
+    /// A steps ask of actions to do rather than steps to try.
+    let todo: Bool
 
-    enum CodingKeys: String, CodingKey { case id, kind, question, options, steps, need }
+    enum CodingKeys: String, CodingKey { case id, kind, question, options, steps, need, checklist }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -51,7 +53,11 @@ struct HandbackAsk: Decodable, Identifiable, Hashable {
         options = try c.decodeIfPresent([HandbackOption].self, forKey: .options) ?? []
         steps = try c.decodeIfPresent([String].self, forKey: .steps) ?? []
         need = try c.decodeIfPresent(String.self, forKey: .need)
+        todo = try c.decodeIfPresent(String.self, forKey: .checklist) == "todo"
     }
+
+    /// How the checklist's marks read: Works/Broken for a test, Done/Stuck for a to-do.
+    var stepWords: StepWords { todo ? .todo : .test }
 }
 
 struct HandbackReply: Decodable, Identifiable, Hashable {
@@ -73,6 +79,17 @@ struct HandbackReply: Decodable, Identifiable, Hashable {
 }
 
 enum StepResult: String, Codable, Hashable { case works, broken }
+
+struct StepWords {
+    let works: String
+    let broken: String
+    let note: String
+    let allWorks: String
+    let someBroken: (String) -> String
+
+    static let test = StepWords(works: "Works", broken: "Broken", note: "What broke? (optional)", allWorks: "Everything works", someBroken: { "Step \($0) broken" })
+    static let todo = StepWords(works: "Done", broken: "Stuck", note: "Where did you get stuck? (optional)", allWorks: "All done", someBroken: { "Stuck on step \($0)" })
+}
 
 struct HandbackLink: Decodable, Hashable {
     let label: String

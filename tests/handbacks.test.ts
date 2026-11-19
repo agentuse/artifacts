@@ -83,6 +83,22 @@ describe("handbacks", () => {
     expect(input.asks.map((a) => a.id)).toEqual(["q1", "q2"]);
   });
 
+  it("marks a todo checklist Done/Stuck and tells the agent which actions are stuck", async () => {
+    const todo = {
+      status: "test",
+      title: "Ship the erasure",
+      summary: "Your steps to finish it",
+      asks: [{ kind: "steps", checklist: "todo", question: "Ship it", steps: ["Merge the PR", "Deploy"] }],
+    };
+    const [ask] = parseHandbackInput(todo).asks;
+    expect(ask).toMatchObject({ checklist: "todo", options: [{ id: "passed", label: "All done" }, { id: "failed", label: "Stuck" }] });
+    expect(() => parseHandbackInput({ ...todo, asks: [{ ...todo.asks[0], checklist: "chores" }] })).toThrow(/checklist must be/);
+    const handback = await postHandback(parseHandbackInput(todo), { cwd: project });
+    addHandbackReply(handback.id, { askId: "q1", optionId: "failed", steps: ["works", "broken"] });
+    const [read] = takeReplies({ handbackId: handback.id });
+    expect(read).toMatchObject({ checklist: "todo", option: "Stuck", checked: [{ step: "Merge the PR", result: "works" }, { step: "Deploy", result: "broken" }] });
+  });
+
   it("strips control characters and folds newlines in one-line fields", () => {
     const input = parseHandbackInput({ ...decide, title: "Line\none\x1b[31m red" });
     expect(input.title).toBe("Line one[31m red");

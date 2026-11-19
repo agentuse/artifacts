@@ -308,7 +308,7 @@ struct AskDraft {
 }
 
 /// One question: options as cards, a steps ask as a checklist marked Works or
-/// Broken per step. Picking only selects, so a note can go with it; the
+/// Broken per step (Done or Stuck for a to-do). Picking only selects, so a note can go with it; the
 /// handback's one Send answers every question. Once answered, your answer
 /// shows as your own bubble.
 struct AskView: View {
@@ -376,7 +376,7 @@ struct AskView: View {
                 .accessibilityHidden(true)
             ForEach(Array(ask.steps.enumerated()), id: \.offset) { i, step in
                 if i > 0 { Divider().overlay(BlockStyle.soft2) }
-                StepRow(number: i + 1, text: step, mark: shownMarks[safe: i] ?? nil, editable: answerable && !sending) { result in
+                StepRow(number: i + 1, text: step, words: ask.stepWords, mark: shownMarks[safe: i] ?? nil, editable: answerable && !sending) { result in
                     guard draft.marks.indices.contains(i) else { return }
                     draft.marks[i] = draft.marks[i] == result ? nil : result
                 }
@@ -388,7 +388,7 @@ struct AskView: View {
 
     private var composer: some View {
         HStack(spacing: 8) {
-            TextField(checklist ? "What broke? (optional)" : options.isEmpty ? "Reply to the agent" : "Add a note (optional)", text: $draft.note, axis: .vertical)
+            TextField(checklist ? ask.stepWords.note : options.isEmpty ? "Reply to the agent" : "Add a note (optional)", text: $draft.note, axis: .vertical)
                 .lineLimit(1...4)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 13)
@@ -404,7 +404,7 @@ struct AskView: View {
         return VStack(alignment: .trailing, spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 if checklist, reply.steps != nil {
-                    Text(broken.isEmpty ? "Everything works" : "Step \(broken.joined(separator: ", ")) broken").font(.body.weight(.semibold))
+                    Text(broken.isEmpty ? ask.stepWords.allWorks : ask.stepWords.someBroken(broken.joined(separator: ", "))).font(.body.weight(.semibold))
                 } else if let label {
                     Text(label).font(.body.weight(.semibold))
                 }
@@ -424,6 +424,7 @@ struct AskView: View {
 struct StepRow: View {
     let number: Int
     let text: String
+    let words: StepWords
     let mark: StepResult?
     let editable: Bool
     let set: (StepResult) -> Void
@@ -448,8 +449,8 @@ struct StepRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if editable {
                     HStack(spacing: 8) {
-                        pill("Works", .works, BlockStyle.good)
-                        pill("Broken", .broken, BlockStyle.bad)
+                        pill(words.works, .works, BlockStyle.good)
+                        pill(words.broken, .broken, BlockStyle.bad)
                     }
                 }
             }
@@ -458,7 +459,7 @@ struct StepRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Step \(number): \(text)\(mark.map { $0 == .works ? ", works" : ", broken" } ?? "")")
+        .accessibilityLabel("Step \(number): \(text)\(mark.map { ", " + ($0 == .works ? words.works : words.broken).lowercased() } ?? "")")
     }
 
     private func pill(_ title: String, _ result: StepResult, _ tint: Color) -> some View {

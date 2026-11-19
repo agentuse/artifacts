@@ -34,8 +34,9 @@ const ask = z.object({
   kind: z.enum(["choice", "steps", "access", "text"]),
   id: z.string().optional().describe("short id, lowercase; default q1, q2…"),
   question: z.string().describe("≤200 characters"),
-  options: z.array(option).optional().describe("choice: 2–4 options. steps: defaults to Passed/Failed. access: defaults to It's set up"),
-  steps: z.array(z.string()).optional().describe("steps only: what the user does to test, ≤8 lines of ≤120"),
+  options: z.array(option).optional().describe("choice: 2–4 options. steps: defaults to Passed/Failed (All done/Stuck for todo). access: defaults to It's set up"),
+  steps: z.array(z.string()).optional().describe("steps only: what the user does, ≤8 lines of ≤120"),
+  checklist: z.enum(["test", "todo"]).optional().describe("steps only: test (default) = steps to try, marked Works/Broken; todo = actions the user must take (merge, deploy, send), marked Done/Stuck"),
   need: z.string().optional().describe("access only: exactly what to set up, ≤200"),
 });
 

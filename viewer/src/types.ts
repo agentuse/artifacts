@@ -103,7 +103,7 @@ export interface HandbackOption {
 
 export type HandbackAsk =
   | { kind: "choice"; id: string; question: string; options: HandbackOption[] }
-  | { kind: "steps"; id: string; question: string; steps: string[]; options: HandbackOption[] }
+  | { kind: "steps"; id: string; question: string; steps: string[]; options: HandbackOption[]; checklist?: "todo" }
   | { kind: "access"; id: string; question: string; need: string; options: HandbackOption[] }
   | { kind: "text"; id: string; question: string };
 
