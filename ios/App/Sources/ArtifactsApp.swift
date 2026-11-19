@@ -53,9 +53,10 @@ extension View {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    @State private var tab: Tab = .inbox
+    /// Reopens where you left off, which matters on the Mac where the app stays open.
+    @AppStorage("artifacts.tab") private var tab: Tab = .inbox
 
-    enum Tab: Hashable { case inbox, artifacts, settings }
+    enum Tab: String, Hashable { case inbox, artifacts, settings }
 
     var body: some View {
         content

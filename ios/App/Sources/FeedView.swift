@@ -31,6 +31,7 @@ struct FeedView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .macReadableWidth()
             .navigationTitle("Artifacts")
             .searchable(text: $query)
             .toolbar {

@@ -46,8 +46,11 @@ struct SettingsView: View {
                 } footer: {
                     Text(notificationFooter)
                 }
-                Section("App icon") {
-                    AppIconPicker()
+                // The Mac has no alternate app icons; the Dock shows the app's own.
+                if !Platform.isMac {
+                    Section("App icon") {
+                        AppIconPicker()
+                    }
                 }
                 Section {
                     Button("Forget this Mac", role: .destructive) { confirmForget = true }
@@ -56,6 +59,7 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .macReadableWidth()
             .navigationTitle("Settings")
             .confirmationDialog("Forget this Mac?", isPresented: $confirmForget, titleVisibility: .visible) {
                 Button("Forget", role: .destructive) { Task { await model.forget() } }

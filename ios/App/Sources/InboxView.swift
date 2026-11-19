@@ -19,13 +19,6 @@ struct InboxView: View {
                 .navigationTitle("Inbox")
                 // Wide enough that a row's title and project line don't wrap.
                 .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 520)
-                .toolbar {
-                    // On the Mac the sidebar already says Inbox, so the grouping
-                    // takes the title's place instead of a row of its own.
-                    if Platform.isMac && !model.visible.isEmpty {
-                        ToolbarItem(placement: .principal) { groupingPicker.fixedSize() }
-                    }
-                }
         } detail: {
             if let id = selection, let handback = model.handback(id: id) {
                 HandbackDetailView(handback: handback, order: order, select: { selection = $0 }, close: { selection = nil })
@@ -106,13 +99,15 @@ struct InboxView: View {
                 ContentUnavailableView("No handbacks yet", systemImage: "tray", description: Text("Agents post one when they finish or need you."))
                     .listRowBackground(Color.clear)
             }
-            if !Platform.isMac && !model.visible.isEmpty {
+            if !model.visible.isEmpty {
                 groupingPicker
+                .padding(.vertical, Platform.isMac ? 8 : 0)
+                .padding(.horizontal, Platform.isMac ? 12 : 0)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
             ForEach(sections) { section in
-                Section("\(section.title) · \(section.items.count)") {
+                Section {
                     ForEach(shown(section)) { handback in
                         InboxRow(handback: handback, time: grouping == .updated ? handback.updatedAt : handback.createdAt)
                             .tag(handback.id)
@@ -132,10 +127,14 @@ struct InboxView: View {
                             showAllDone.toggle()
                         }
                     }
+                } header: {
+                    Text("\(section.title) · \(section.items.count)")
+                        .font(Platform.isMac ? .subheadline.weight(.semibold) : .footnote)
+                        .foregroundStyle(Platform.isMac ? Theme.secondaryText : Theme.tertiaryText)
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .inboxListStyle()
         .overlay {
             if !model.loaded && model.error == nil { ProgressView() }
         }
@@ -157,6 +156,7 @@ struct InboxRow: View {
                         // The title identifies the row: it wraps, it is never cut.
                         Text(handback.title)
                             .font(.headline.weight(handback.needsYou ? .semibold : .medium))
+                            .macLabelColor()
                             .frame(maxWidth: .infinity, alignment: .leading)
                         age
                     }
@@ -227,6 +227,35 @@ struct InboxRow: View {
         if let label { text = text + Text(label).bold().foregroundStyle(.primary) }
         if let note = reply.text, !note.isEmpty { text = text + Text(label == nil ? "“\(note)”" : " · “\(note)”") }
         return text + Text(" · \(reply.deliveryLabel.lowercased())")
+    }
+}
+
+extension View {
+    /// The Mac draws the list plain on white, like Mail's message list; the
+    /// grey grouped list read as a phone screen stretched across a window.
+    @ViewBuilder func inboxListStyle() -> some View {
+        if Platform.isMac { listStyle(.plain) } else { listStyle(.insetGrouped) }
+    }
+
+    /// On the Mac a selected row keeps its grey highlight but turned its title
+    /// green, the tint, which read as a link. iOS fills the row with the tint
+    /// and needs the white text it gives.
+    @ViewBuilder func macLabelColor() -> some View {
+        if Platform.isMac { foregroundStyle(Color(.label)) } else { self }
+    }
+
+    /// A settings form or a feed list at a reading width on the Mac, instead
+    /// of rows stretched across the whole window.
+    @ViewBuilder func macReadableWidth() -> some View {
+        if Platform.isMac {
+            // Margins on the content, not a narrower list, so the toolbar and
+            // the scroll area still span the window.
+            GeometryReader { proxy in
+                contentMargins(.horizontal, max(20, (proxy.size.width - 760) / 2), for: .scrollContent)
+            }
+        } else {
+            self
+        }
     }
 }
 

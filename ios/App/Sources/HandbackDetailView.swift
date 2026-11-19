@@ -122,20 +122,22 @@ struct HandbackDetailView: View {
         .background(Color(.systemBackground))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if let index {
-                    Text("\(index + 1) of \(order.count)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(Theme.secondaryText)
-                        .lineLimit(1)
-                        .fixedSize()
+            if Platform.isMac {
+                // One item, so the Mac toolbar draws one quiet group instead of
+                // three bubbles with a filled one in the middle.
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 2) {
+                        pagerCount
+                        pagerButtons
+                    }
+                    .buttonStyle(.borderless)
+                    .padding(.horizontal, 6)
                 }
-                Button { step(-1) } label: { Image(systemName: "chevron.up") }
-                    .disabled((index ?? 0) <= 0)
-                    .accessibilityLabel("Previous handback")
-                Button { step(1) } label: { Image(systemName: "chevron.down") }
-                    .disabled(index.map { $0 >= order.count - 1 } ?? true)
-                    .accessibilityLabel("Next handback")
+            } else {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    pagerCount
+                    pagerButtons
+                }
             }
         }
         .onChange(of: handback.id) {
@@ -150,6 +152,26 @@ struct HandbackDetailView: View {
                 FullScreenImages(handback: handback, client: client, indexes: images, start: start.index)
             }
         }
+    }
+
+    @ViewBuilder private var pagerCount: some View {
+        if let index {
+            Text("\(index + 1) of \(order.count)")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(Theme.secondaryText)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.trailing, 4)
+        }
+    }
+
+    @ViewBuilder private var pagerButtons: some View {
+        Button { step(-1) } label: { Image(systemName: "chevron.up") }
+            .disabled((index ?? 0) <= 0)
+            .accessibilityLabel("Previous handback")
+        Button { step(1) } label: { Image(systemName: "chevron.down") }
+            .disabled(index.map { $0 >= order.count - 1 } ?? true)
+            .accessibilityLabel("Next handback")
     }
 
     /// Questions still waiting on an answer. They are sent together, so the
