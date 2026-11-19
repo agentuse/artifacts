@@ -16,7 +16,7 @@ struct APIClient {
         var errorDescription: String? {
             switch self {
             case .unreachable(let host):
-                "Can't reach \(host). Tailscale may be off on this iPhone, or the Mac is asleep."
+                "Can't reach \(host). Tailscale may be off on this device, or the Mac is asleep."
             case .server(let code, let message):
                 message.isEmpty ? "The Mac answered \(code)." : message
             }
