@@ -16,7 +16,7 @@ struct FeedView: View {
             List {
                 if let error {
                     Label(error, systemImage: "wifi.exclamationmark")
-                        .font(.subheadline)
+                        .font(.ui(.subheadline))
                         .foregroundStyle(Theme.secondaryText)
                 }
                 if !filteredPinned.isEmpty {
@@ -58,9 +58,9 @@ struct FeedView: View {
             HStack(spacing: 12) {
                 TypeTile(type: entry.type)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.title).font(.headline).foregroundStyle(.primary)
+                    Text(entry.title).font(.ui(.headline)).foregroundStyle(.primary)
                     Text("\(entry.projectName) · \(entry.submittedAt.shortAge)")
-                        .font(.footnote)
+                        .font(.ui(.footnote))
                         .foregroundStyle(Theme.tertiaryText)
                 }
             }
@@ -114,7 +114,7 @@ struct TypeTile: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.title3)
+            .font(.ui(.title3))
             .foregroundStyle(tint)
             .frame(width: 44, height: 44)
             .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))

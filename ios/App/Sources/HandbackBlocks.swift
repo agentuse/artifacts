@@ -105,8 +105,8 @@ struct BlockView: View {
         switch block {
         case .text(let title, let body):
             VStack(alignment: .leading, spacing: 8) {
-                if let title { Text(title).font(.headline) }
-                Text(body).font(.body).fixedSize(horizontal: false, vertical: true)
+                if let title { Text(title).font(.ui(.headline)) }
+                Text(body).font(.ui(.body)).fixedSize(horizontal: false, vertical: true)
             }
         case .gallery(let media, let caption):
             MediaMosaic(handback: handback, client: client, indexes: media, caption: caption, open: open)
@@ -123,8 +123,8 @@ struct BlockView: View {
                 ForEach(Array(facts.enumerated()), id: \.offset) { i, fact in
                     if i > 0 { Divider().overlay(BlockStyle.line) }
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(fact.label).font(.subheadline).foregroundStyle(Theme.tertiaryText).frame(width: 110, alignment: .leading)
-                        Text(fact.value).font(.body).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                        Text(fact.label).font(.ui(.subheadline)).foregroundStyle(Theme.tertiaryText).frame(width: 110, alignment: .leading)
+                        Text(fact.value).font(.ui(.body)).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, 9)
                     .accessibilityElement(children: .combine)
@@ -136,10 +136,10 @@ struct BlockView: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: tone == .good ? "checkmark.circle.fill" : tone == .info ? "info.circle.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(tone == .info ? Theme.secondaryText : BlockStyle.color(tone))
-                    .font(.body)
+                    .font(.ui(.body))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.semibold))
-                    if let text { Text(text).font(.subheadline).foregroundStyle(Theme.secondaryText) }
+                    Text(title).font(.ui(.body).weight(.semibold))
+                    if let text { Text(text).font(.ui(.subheadline)).foregroundStyle(Theme.secondaryText) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -182,7 +182,7 @@ struct MediaMosaic: View {
             }
             mosaic
             if let caption {
-                Text(caption).font(.footnote).foregroundStyle(Theme.tertiaryText)
+                Text(caption).font(.ui(.footnote)).foregroundStyle(Theme.tertiaryText)
             }
         }
     }
@@ -237,7 +237,7 @@ struct MediaMosaic: View {
                     if more > 0 {
                         ZStack {
                             Color.black.opacity(0.45)
-                            Text("+\(more)").font(.title2.bold()).foregroundStyle(.white)
+                            Text("+\(more)").font(.ui(.title2).bold()).foregroundStyle(.white)
                         }
                     }
                 }
@@ -277,7 +277,7 @@ struct CompareSlider: View {
             }
             .overlay(alignment: .leading) {
                 Circle().fill(.white).frame(width: 36, height: 36).shadow(radius: 4)
-                    .overlay { Image(systemName: "arrow.left.and.right").font(.footnote.weight(.bold)).foregroundStyle(.black) }
+                    .overlay { Image(systemName: "arrow.left.and.right").font(.ui(.footnote).weight(.bold)).foregroundStyle(.black) }
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("compare")).onChanged { value in
@@ -298,12 +298,12 @@ struct CompareSlider: View {
                 at = min(1, max(0, at + (direction == .increment ? 0.1 : -0.1)))
             }
             Text([caption, "Drag the handle to compare."].compactMap { $0 }.joined(separator: " · "))
-                .font(.footnote).foregroundStyle(Theme.tertiaryText)
+                .font(.ui(.footnote)).foregroundStyle(Theme.tertiaryText)
         }
     }
 
     private func tag(_ text: String) -> some View {
-        Text(text).font(.caption.weight(.semibold)).foregroundStyle(.white)
+        Text(text).font(.ui(.caption).weight(.semibold)).foregroundStyle(.white)
             .padding(.horizontal, 9).padding(.vertical, 3)
             .background(.black.opacity(0.6), in: Capsule())
     }
@@ -317,10 +317,10 @@ struct StatsView: View {
             ForEach(stats, id: \.self) { stat in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        if let was = stat.was { Text(was).font(.title3).foregroundStyle(Theme.tertiaryText) }
-                        Text(stat.value).font(.title.weight(.semibold)).monospacedDigit()
+                        if let was = stat.was { Text(was).font(.ui(.title3)).foregroundStyle(Theme.tertiaryText) }
+                        Text(stat.value).font(.ui(.title).weight(.semibold)).monospacedDigit()
                         if let change = stat.change {
-                            Text(change).font(.footnote.weight(.semibold))
+                            Text(change).font(.ui(.footnote).weight(.semibold))
                                 .foregroundStyle(BlockStyle.color(stat.tone))
                                 .padding(.horizontal, 7).padding(.vertical, 1)
                                 .background(stat.tone == nil ? BlockStyle.soft2 : BlockStyle.fill(stat.tone), in: Capsule())
@@ -328,7 +328,7 @@ struct StatsView: View {
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    Text(stat.label).font(.footnote).foregroundStyle(Theme.tertiaryText).fixedSize(horizontal: false, vertical: true)
+                    Text(stat.label).font(.ui(.footnote)).foregroundStyle(Theme.tertiaryText).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -346,11 +346,11 @@ struct BarsView: View {
     var body: some View {
         let top = max(items.map(\.value).max() ?? 1, .leastNonzeroMagnitude)
         VStack(alignment: .leading, spacing: 10) {
-            if let title { Text(title).font(.headline) }
+            if let title { Text(title).font(.ui(.headline)) }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
                 ForEach(items, id: \.self) { item in
                     GridRow {
-                        Text(item.label).font(.subheadline.weight(item.highlight == true ? .semibold : .regular))
+                        Text(item.label).font(.ui(.subheadline).weight(item.highlight == true ? .semibold : .regular))
                         Capsule().fill(BlockStyle.soft)
                             .frame(height: 10)
                             .overlay(alignment: .leading) {
@@ -359,7 +359,7 @@ struct BarsView: View {
                                         .frame(width: max(6, geo.size.width * item.value / top))
                                 }
                             }
-                        Text(item.display ?? item.value.formatted()).font(.footnote).monospacedDigit().foregroundStyle(Theme.tertiaryText)
+                        Text(item.display ?? item.value.formatted()).font(.ui(.footnote)).monospacedDigit().foregroundStyle(Theme.tertiaryText)
                             .gridColumnAlignment(.trailing)
                     }
                     .accessibilityElement(children: .ignore)
@@ -395,8 +395,8 @@ struct ItemsView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("Open \(item.title)")
                         }
-                        Text(item.title).font(.body.weight(.semibold)).padding(.top, 4)
-                        if let text = item.text { Text(text).font(.subheadline).foregroundStyle(Theme.tertiaryText) }
+                        Text(item.title).font(.ui(.body).weight(.semibold)).padding(.top, 4)
+                        if let text = item.text { Text(text).font(.ui(.subheadline)).foregroundStyle(Theme.tertiaryText) }
                         if item.recommended == true { RecommendedTag() }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -417,7 +417,7 @@ struct TimelineView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let title { Text(title).font(.headline).padding(.bottom, 10) }
+            if let title { Text(title).font(.ui(.headline)).padding(.bottom, 10) }
             ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                 HStack(alignment: .top, spacing: 12) {
                     VStack(spacing: 0) {
@@ -426,8 +426,8 @@ struct TimelineView: View {
                     }
                     .frame(width: 9)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(item.text).font(.body)
-                        if let when = item.when { Text(when).font(.footnote).foregroundStyle(Theme.tertiaryText) }
+                        Text(item.text).font(.ui(.body))
+                        if let when = item.when { Text(when).font(.ui(.footnote)).foregroundStyle(Theme.tertiaryText) }
                     }
                     .padding(.bottom, i < items.count - 1 ? 14 : 0)
                     .fixedSize(horizontal: false, vertical: true)
@@ -441,7 +441,7 @@ struct TimelineView: View {
 struct RecommendedTag: View {
     var body: some View {
         Text("Recommended")
-            .font(.caption.weight(.semibold))
+            .font(.ui(.caption).weight(.semibold))
             .padding(.horizontal, 8).padding(.vertical, 2)
             .overlay(Capsule().strokeBorder(BlockStyle.line))
     }
@@ -455,15 +455,15 @@ struct LinkCard: View {
         Link(destination: link.url) {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.up.right")
-                    .font(.body.weight(.semibold))
+                    .font(.ui(.body).weight(.semibold))
                     .frame(width: 36, height: 36)
                     .background(BlockStyle.soft, in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(link.label).font(.body.weight(.semibold)).foregroundStyle(Color.primary)
-                    Text(link.url.host() ?? link.url.absoluteString).font(.footnote).foregroundStyle(Theme.tertiaryText).lineLimit(1)
+                    Text(link.label).font(.ui(.body).weight(.semibold)).foregroundStyle(Color.primary)
+                    Text(link.url.host() ?? link.url.absoluteString).font(.ui(.footnote)).foregroundStyle(Theme.tertiaryText).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.tertiaryText)
+                Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Theme.tertiaryText)
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .frame(minHeight: 60)

@@ -17,6 +17,32 @@ enum Theme {
     static let control = Color(light: 0xAEAEB2, dark: 0x636366)
 }
 
+extension Font {
+    /// A text style at a size that reads well on the Mac. Mac Catalyst maps
+    /// text styles to AppKit sizes (body 13, footnote 10), which read tiny
+    /// next to the web Inbox; iPhone and iPad keep Dynamic Type.
+    static func ui(_ style: TextStyle, design: Design = .default) -> Font {
+        guard Platform.isMac else { return .system(style, design: design) }
+        return .system(size: macSize(style), weight: style == .headline ? .semibold : .regular, design: design)
+    }
+
+    private static func macSize(_ style: TextStyle) -> CGFloat {
+        switch style {
+        case .largeTitle: 30
+        case .title: 25
+        case .title2: 21
+        case .title3: 18
+        case .headline, .body: 15
+        case .callout: 14
+        case .subheadline: 13.5
+        case .footnote: 12.5
+        case .caption: 12
+        case .caption2: 11
+        @unknown default: 15
+        }
+    }
+}
+
 extension Color {
     init(light: UInt32, dark: UInt32) {
         self.init(uiColor: UIColor { traits in
@@ -38,7 +64,7 @@ struct StatusChip: View {
 
     var body: some View {
         Text(status.label)
-            .font(.footnote.weight(.semibold))
+            .font(.ui(.footnote).weight(.semibold))
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
             .foregroundStyle(foreground)

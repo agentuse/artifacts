@@ -26,9 +26,9 @@ struct ArtifactView: View {
                     }
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 0) {
-                            Text(entry.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text(entry.title).font(.ui(.subheadline).weight(.semibold)).lineLimit(1)
                             Text("\(entry.projectName) · rev \(entry.rev) · \(entry.submittedAt.shortAge)")
-                                .font(.caption)
+                                .font(.ui(.caption))
                                 .foregroundStyle(Theme.secondaryText)
                         }
                     }

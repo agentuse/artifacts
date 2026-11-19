@@ -11,21 +11,21 @@ struct SettingsView: View {
                 Section("Your Mac") {
                     HStack(spacing: 14) {
                         Image(systemName: "desktopcomputer")
-                            .font(.title3)
+                            .font(.ui(.title3))
                             .foregroundStyle(Theme.accent)
                             .frame(width: 40, height: 40)
                             .background(Theme.answeredBackground, in: RoundedRectangle(cornerRadius: 10))
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(model.client?.hostLabel.split(separator: ".").first.map(String.init) ?? "Not connected")
-                                .font(.headline)
+                                .font(.ui(.headline))
                             HStack(spacing: 6) {
                                 Circle()
                                     .fill(model.error == nil ? Color.green : Color.orange)
                                     .frame(width: 8, height: 8)
                                     .accessibilityHidden(true)
                                 Text(model.error == nil ? "Connected over Tailscale" : "Can't reach it right now")
-                                    .font(.footnote)
+                                    .font(.ui(.footnote))
                                     .foregroundStyle(Theme.secondaryText)
                             }
                         }
@@ -33,7 +33,7 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                     if let host = model.client?.hostLabel {
                         LabeledContent("Address", value: host)
-                            .font(.subheadline)
+                            .font(.ui(.subheadline))
                     }
                 }
                 Section {

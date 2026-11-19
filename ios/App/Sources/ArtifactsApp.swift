@@ -16,6 +16,7 @@ struct ArtifactsApp: App {
             RootView()
                 .environment(model)
                 .tint(Theme.accent)
+                .font(.ui(.body))
                 .onAppear {
                     delegate.attach(model)
                     Platform.hideMacWindowTitle()

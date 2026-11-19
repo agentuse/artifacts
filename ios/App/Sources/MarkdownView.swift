@@ -211,7 +211,7 @@ struct MarkdownView: View {
         switch block.kind {
         case .heading(let level, let text):
             Text(text)
-                .font(level == 1 ? .title.bold() : level == 2 ? .title2.bold() : level == 3 ? .title3.weight(.semibold) : .headline)
+                .font(level == 1 ? .ui(.title).bold() : level == 2 ? .ui(.title2).bold() : level == 3 ? .ui(.title3).weight(.semibold) : .ui(.headline))
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text, let marker):
             if let marker {
@@ -226,10 +226,10 @@ struct MarkdownView: View {
         case .code(let code, let language):
             VStack(alignment: .leading, spacing: 6) {
                 if let language, !language.isEmpty {
-                    Text(language).font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiaryText)
+                    Text(language).font(.ui(.caption).weight(.semibold)).foregroundStyle(Theme.tertiaryText)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
-                    Text(code).font(.system(.footnote, design: .monospaced)).fixedSize()
+                    Text(code).font(.ui(.footnote, design: .monospaced)).fixedSize()
                 }
             }
             .padding(12)
@@ -241,11 +241,11 @@ struct MarkdownView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                     if !header.isEmpty {
-                        GridRow { ForEach(header.indices, id: \.self) { Text(header[$0]).font(.subheadline.weight(.semibold)) } }
+                        GridRow { ForEach(header.indices, id: \.self) { Text(header[$0]).font(.ui(.subheadline).weight(.semibold)) } }
                         Divider().gridCellUnsizedAxes(.horizontal)
                     }
                     ForEach(rows.indices, id: \.self) { r in
-                        GridRow { ForEach(rows[r].indices, id: \.self) { Text(rows[r][$0]).font(.subheadline) } }
+                        GridRow { ForEach(rows[r].indices, id: \.self) { Text(rows[r][$0]).font(.ui(.subheadline)) } }
                     }
                 }
                 .padding(12)
@@ -260,8 +260,8 @@ struct MarkdownView: View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
             ForEach(document.fields, id: \.self) { field in
                 GridRow {
-                    Text(field.key).font(.footnote.weight(.semibold)).foregroundStyle(Theme.tertiaryText)
-                    Text(field.value).font(.footnote).foregroundStyle(Theme.secondaryText)
+                    Text(field.key).font(.ui(.footnote).weight(.semibold)).foregroundStyle(Theme.tertiaryText)
+                    Text(field.value).font(.ui(.footnote)).foregroundStyle(Theme.secondaryText)
                 }
             }
         }
@@ -288,7 +288,7 @@ private struct MarkdownMedia: View {
                         image.resizable().scaledToFit()
                     } else if phase.error != nil {
                         Label(alt.isEmpty ? "Image didn't load" : alt, systemImage: "photo")
-                            .font(.footnote).foregroundStyle(Theme.tertiaryText)
+                            .font(.ui(.footnote)).foregroundStyle(Theme.tertiaryText)
                             .frame(maxWidth: .infinity, minHeight: 80)
                     } else {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 120)

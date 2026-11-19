@@ -85,7 +85,7 @@ struct FullScreenImages: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(handback.media?[safe: start]?.name ?? "").font(.subheadline).foregroundStyle(.white)
+                    Text(handback.media?[safe: start]?.name ?? "").font(.ui(.subheadline)).foregroundStyle(.white)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }

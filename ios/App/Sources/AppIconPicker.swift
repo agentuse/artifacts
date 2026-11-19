@@ -65,7 +65,7 @@ struct AppIconPicker: View {
                                     .padding(-4)
                             )
                         Text(choice.label)
-                            .font(.footnote)
+                            .font(.ui(.footnote))
                             .foregroundStyle(current == choice ? Color.primary : Theme.secondaryText)
                     }
                     .frame(maxWidth: .infinity)

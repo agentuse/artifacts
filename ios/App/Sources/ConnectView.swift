@@ -15,15 +15,15 @@ struct ConnectView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Connect to your Mac")
-                            .font(.largeTitle.bold())
+                            .font(.ui(.largeTitle).bold())
                         Text("The app opens the same viewer you use in the browser, over Tailscale. Nothing goes through a server.")
-                            .font(.body)
+                            .font(.ui(.body))
                             .foregroundStyle(Theme.secondaryText)
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Address")
-                            .font(.footnote.weight(.semibold))
+                            .font(.ui(.footnote).weight(.semibold))
                             .textCase(.uppercase)
                             .foregroundStyle(Theme.tertiaryText)
                             .padding(.leading, 4)
@@ -44,7 +44,7 @@ struct ConnectView: View {
                             )
                             .accessibilityLabel("Your Mac's address")
                         Text("The address you open the viewer at in a browser.")
-                            .font(.footnote)
+                            .font(.ui(.footnote))
                             .foregroundStyle(Theme.tertiaryText)
                             .padding(.leading, 4)
                     }
@@ -55,7 +55,7 @@ struct ConnectView: View {
                         } icon: {
                             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.badText)
                         }
-                        .font(.subheadline)
+                        .font(.ui(.subheadline))
                         .foregroundStyle(Theme.secondaryText)
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,7 +73,7 @@ struct ConnectView: View {
                         if connecting { ProgressView().tint(.white) }
                         Text(connecting ? "Connecting…" : "Connect")
                     }
-                    .font(.headline)
+                    .font(.ui(.headline))
                     .frame(maxWidth: 560, minHeight: 52)
                 }
                 .buttonStyle(.borderedProminent)

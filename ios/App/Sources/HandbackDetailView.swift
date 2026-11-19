@@ -23,11 +23,11 @@ struct HandbackDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Platform.isMac ? 24 : 20) {
                 header
                 if handback.state == .superseded {
                     Text("Replaced by a newer handback from this agent.")
-                        .font(.footnote)
+                        .font(.ui(.footnote))
                         .foregroundStyle(Theme.tertiaryText)
                 }
                 if handback.state == .dismissed {
@@ -41,7 +41,7 @@ struct HandbackDetailView: View {
                         MediaMosaic(handback: handback, client: client, indexes: handback.looseMedia, open: open)
                     }
                     Text(handback.summary)
-                        .font(.body)
+                        .font(.ui(.body))
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(Array((handback.blocks ?? []).enumerated()), id: \.offset) { _, block in
                         BlockView(block: block, handback: handback, client: client, open: open)
@@ -62,9 +62,9 @@ struct HandbackDetailView: View {
                             Image(systemName: "doc.text")
                                 .frame(width: 36, height: 36)
                                 .background(BlockStyle.soft, in: RoundedRectangle(cornerRadius: 10))
-                            Text("Open report: \(entry.title)").font(.body.weight(.semibold)).multilineTextAlignment(.leading)
+                            Text("Open report: \(entry.title)").font(.ui(.body).weight(.semibold)).multilineTextAlignment(.leading)
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.tertiaryText)
+                            Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Theme.tertiaryText)
                         }
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .frame(minHeight: 60)
@@ -74,14 +74,14 @@ struct HandbackDetailView: View {
                 }
                 if !handback.did.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("What it did").font(.headline)
+                        Text("What it did").font(.ui(.headline))
                         ForEach(handback.did, id: \.self) { line in
                             Label {
                                 Text(line).fixedSize(horizontal: false, vertical: true)
                             } icon: {
-                                Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(BlockStyle.good)
+                                Image(systemName: "checkmark").font(.ui(.footnote).weight(.bold)).foregroundStyle(BlockStyle.good)
                             }
-                            .font(.subheadline)
+                            .font(.ui(.subheadline))
                         }
                     }
                 }
@@ -101,22 +101,22 @@ struct HandbackDetailView: View {
                     HStack(spacing: 12) {
                         Spacer(minLength: 0)
                         Text(readyCount == pending.count ? "Ready to send" : "\(readyCount) of \(pending.count) answered")
-                            .font(.subheadline)
+                            .font(.ui(.subheadline))
                             .foregroundStyle(Theme.tertiaryText)
                         sendButton
                     }
                 }
                 if let sendError {
-                    Text(sendError).font(.footnote).foregroundStyle(Theme.badText)
+                    Text(sendError).font(.ui(.footnote)).foregroundStyle(Theme.badText)
                 }
                 if handback.needsYou {
                     quietAction("Answered it in the terminal, or nothing to say?", button: "Dismiss") { dismiss() }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
+            .padding(.horizontal, Platform.isMac ? 32 : 16)
+            .padding(.top, Platform.isMac ? 16 : 4)
             .padding(.bottom, 32)
-            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: Platform.isMac ? 784 : 720, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .background(Color(.systemBackground))
@@ -157,7 +157,7 @@ struct HandbackDetailView: View {
     @ViewBuilder private var pagerCount: some View {
         if let index {
             Text("\(index + 1) of \(order.count)")
-                .font(.subheadline.monospacedDigit())
+                .font(.ui(.subheadline).monospacedDigit())
                 .foregroundStyle(Theme.secondaryText)
                 .lineLimit(1)
                 .fixedSize()
@@ -192,8 +192,8 @@ struct HandbackDetailView: View {
         return Button(action: send) {
             Group {
                 if sending { ProgressView() }
-                else if pending.count > 1 || checklistOnly { Text(label).font(.body.weight(.semibold)).padding(.horizontal, 8) }
-                else { Image(systemName: "arrow.up").font(.body.weight(.bold)) }
+                else if pending.count > 1 || checklistOnly { Text(label).font(.ui(.body).weight(.semibold)).padding(.horizontal, 8) }
+                else { Image(systemName: "arrow.up").font(.ui(.body).weight(.bold)) }
             }
             .frame(minWidth: 48, minHeight: 48)
             .foregroundStyle(canSend ? Color(.systemBackground) : Theme.tertiaryText)
@@ -230,20 +230,20 @@ struct HandbackDetailView: View {
             HStack(spacing: 8) {
                 let agent = AgentName.display(handback.agent)
                 Text(String((agent ?? handback.projectName).prefix(1)).uppercased())
-                    .font(.caption.weight(.bold))
+                    .font(.ui(.caption).weight(.bold))
                     .foregroundStyle(agent?.hasPrefix("Codex") == true ? Color(.systemBackground) : .white)
                     .frame(width: 24, height: 24)
                     .background(agent?.hasPrefix("Codex") == true ? Color.primary : Color(light: 0xD97757, dark: 0xD97757), in: Circle())
                     .accessibilityHidden(true)
-                if let agent { Text(agent).font(.subheadline.weight(.semibold)) }
+                if let agent { Text(agent).font(.ui(.subheadline).weight(.semibold)) }
                 Text("\(handback.projectName) · \(handback.createdAt.shortAge)")
-                    .font(.subheadline)
+                    .font(.ui(.subheadline))
                     .foregroundStyle(Theme.tertiaryText)
                     .lineLimit(1)
                 StatusChip(status: handback.status, muted: !handback.needsYou)
             }
             Text(handback.title)
-                .font(.title2.bold())
+                .font(.ui(.title2).bold())
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -251,7 +251,7 @@ struct HandbackDetailView: View {
     private func quietAction(_ text: String, button: String, action: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             Text(text)
-                .font(.subheadline)
+                .font(.ui(.subheadline))
                 .foregroundStyle(Theme.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(button, action: action)
@@ -330,12 +330,12 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: 10) {
             if !checklist {
                 Text(ask.question)
-                    .font(.title3.weight(.semibold))
+                    .font(.ui(.title3).weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
             }
             if ask.kind == .access, let need = ask.need {
                 Text(need)
-                    .font(.callout.monospaced())
+                    .font(.ui(.callout).monospaced())
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(BlockStyle.soft, in: RoundedRectangle(cornerRadius: 12))
@@ -365,9 +365,9 @@ struct AskView: View {
         let done = shownMarks.compactMap { $0 }.count
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(ask.question).font(.headline)
+                Text(ask.question).font(.ui(.headline))
                 Spacer()
-                Text("\(done) of \(ask.steps.count)").font(.footnote.monospacedDigit()).foregroundStyle(Theme.tertiaryText)
+                Text("\(done) of \(ask.steps.count)").font(.ui(.footnote).monospacedDigit()).foregroundStyle(Theme.tertiaryText)
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
             ProgressView(value: Double(done), total: Double(max(1, ask.steps.count)))
@@ -404,15 +404,15 @@ struct AskView: View {
         return VStack(alignment: .trailing, spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 if checklist, reply.steps != nil {
-                    Text(broken.isEmpty ? ask.stepWords.allWorks : ask.stepWords.someBroken(broken.joined(separator: ", "))).font(.body.weight(.semibold))
+                    Text(broken.isEmpty ? ask.stepWords.allWorks : ask.stepWords.someBroken(broken.joined(separator: ", "))).font(.ui(.body).weight(.semibold))
                 } else if let label {
-                    Text(label).font(.body.weight(.semibold))
+                    Text(label).font(.ui(.body).weight(.semibold))
                 }
-                if let text = reply.text, !text.isEmpty { Text(text).font(.body) }
+                if let text = reply.text, !text.isEmpty { Text(text).font(.ui(.body)) }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(BlockStyle.soft, in: RoundedRectangle(cornerRadius: 20))
-            Text(reply.deliveryLabel).font(.footnote).foregroundStyle(Theme.tertiaryText)
+            Text(reply.deliveryLabel).font(.ui(.footnote)).foregroundStyle(Theme.tertiaryText)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 48)
@@ -435,16 +435,16 @@ struct StepRow: View {
                 Circle().strokeBorder(mark == nil ? Theme.control : .clear, lineWidth: 2)
                     .background(Circle().fill(mark == .works ? BlockStyle.good : mark == .broken ? BlockStyle.bad : .clear))
                 if let mark {
-                    Image(systemName: mark == .works ? "checkmark" : "xmark").font(.caption2.weight(.heavy)).foregroundStyle(.white)
+                    Image(systemName: mark == .works ? "checkmark" : "xmark").font(.ui(.caption2).weight(.heavy)).foregroundStyle(.white)
                 } else {
-                    Text("\(number)").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiaryText)
+                    Text("\(number)").font(.ui(.caption).weight(.semibold)).foregroundStyle(Theme.tertiaryText)
                 }
             }
             .frame(width: 24, height: 24)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
                 Text(text)
-                    .font(.body)
+                    .font(.ui(.body))
                     .foregroundStyle(mark == .works ? Theme.tertiaryText : Color.primary)
                     .fixedSize(horizontal: false, vertical: true)
                 if editable {
@@ -466,7 +466,7 @@ struct StepRow: View {
         let on = mark == result
         return Button { set(result) } label: {
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .font(.ui(.subheadline).weight(.semibold))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 36)
                 .foregroundStyle(on ? .white : Color.primary)
@@ -503,11 +503,11 @@ struct OptionCard: View {
                     .padding(.top, 1)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 8) {
-                            Text(option.label).font(.body.weight(.semibold))
+                            Text(option.label).font(.ui(.body).weight(.semibold))
                             if option.recommended == true { RecommendedTag() }
                         }
                         if let detail = option.detail {
-                            Text(detail).font(.subheadline).foregroundStyle(Theme.tertiaryText)
+                            Text(detail).font(.ui(.subheadline)).foregroundStyle(Theme.tertiaryText)
                         }
                         ForEach(option.pros ?? [], id: \.self) { reason("+", $0, BlockStyle.good) }
                         ForEach(option.cons ?? [], id: \.self) { reason("−", $0, BlockStyle.bad) }
@@ -544,8 +544,8 @@ struct OptionCard: View {
 
     private func reason(_ mark: String, _ text: String, _ tint: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(mark).font(.subheadline.weight(.bold)).foregroundStyle(tint).accessibilityLabel(mark == "+" ? "For" : "Against")
-            Text(text).font(.subheadline).foregroundStyle(Theme.tertiaryText)
+            Text(mark).font(.ui(.subheadline).weight(.bold)).foregroundStyle(tint).accessibilityLabel(mark == "+" ? "For" : "Against")
+            Text(text).font(.ui(.subheadline)).foregroundStyle(Theme.tertiaryText)
         }
     }
 }

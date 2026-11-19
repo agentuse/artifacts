@@ -18,7 +18,7 @@ struct InboxView: View {
                 // toolbar pill got a second glass bubble around it.
                 .navigationTitle("Inbox")
                 // Wide enough that a row's title and project line don't wrap.
-                .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 520)
+                .navigationSplitViewColumnWidth(min: 320, ideal: Platform.isMac ? 420 : 380, max: 560)
         } detail: {
             if let id = selection, let handback = model.handback(id: id) {
                 HandbackDetailView(handback: handback, order: order, select: { selection = $0 }, close: { selection = nil })
@@ -91,7 +91,7 @@ struct InboxView: View {
             if let error = model.error {
                 Section {
                     Label(error, systemImage: "wifi.exclamationmark")
-                        .font(.subheadline)
+                        .font(.ui(.subheadline))
                         .foregroundStyle(Theme.secondaryText)
                 }
             }
@@ -129,7 +129,7 @@ struct InboxView: View {
                     }
                 } header: {
                     Text("\(section.title) · \(section.items.count)")
-                        .font(Platform.isMac ? .subheadline.weight(.semibold) : .footnote)
+                        .font(Platform.isMac ? .ui(.subheadline).weight(.semibold) : .ui(.footnote))
                         .foregroundStyle(Platform.isMac ? Theme.secondaryText : Theme.tertiaryText)
                 }
             }
@@ -155,7 +155,7 @@ struct InboxRow: View {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         // The title identifies the row: it wraps, it is never cut.
                         Text(handback.title)
-                            .font(.headline.weight(handback.needsYou ? .semibold : .medium))
+                            .font(.ui(.headline).weight(handback.needsYou ? .semibold : .medium))
                             .macLabelColor()
                             .frame(maxWidth: .infinity, alignment: .leading)
                         age
@@ -166,26 +166,26 @@ struct InboxRow: View {
                             Text(question)
                                 .lineLimit(1)
                         }
-                        .font(.subheadline)
+                        .font(.ui(.subheadline))
                         .foregroundStyle(Theme.secondaryText)
                         Text(handback.origin)
-                            .font(.footnote)
+                            .font(.ui(.footnote))
                             .foregroundStyle(Theme.tertiaryText)
                     } else if let reply = handback.replies.last {
                         answer(reply)
-                            .font(.subheadline)
+                            .font(.ui(.subheadline))
                             .foregroundStyle(Theme.secondaryText)
                             .lineLimit(1)
                     }
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, Platform.isMac ? 8 : 4)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if handback.status == .failed { StatusChip(status: .failed) }
                 if handback.state == .dismissed {
                     Text(handback.setAside.chip)
-                        .font(.footnote.weight(.semibold))
+                        .font(.ui(.footnote).weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
                         .foregroundStyle(Theme.secondaryText)
@@ -202,7 +202,7 @@ struct InboxRow: View {
     /// Decoration: the section header already says needs you or answered.
     private var mark: some View {
         Image(systemName: handback.needsYou ? "diamond.fill" : "checkmark")
-            .font(handback.needsYou ? .caption2 : .footnote.weight(.bold))
+            .font(handback.needsYou ? .ui(.caption2) : .ui(.footnote).weight(.bold))
             .foregroundStyle(handback.needsYou ? Theme.waitMark : Theme.accent)
             .frame(width: 16)
             .accessibilityHidden(true)
@@ -210,7 +210,7 @@ struct InboxRow: View {
 
     private var age: some View {
         Text(time.shortAge)
-            .font(.subheadline.monospacedDigit())
+            .font(.ui(.subheadline).monospacedDigit())
             .foregroundStyle(Theme.tertiaryText)
     }
 
@@ -269,7 +269,7 @@ struct UndoToast: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Undo", action: undo)
-                .font(.headline)
+                .font(.ui(.headline))
                 .frame(minHeight: 44)
         }
         .padding(.leading, 18)
