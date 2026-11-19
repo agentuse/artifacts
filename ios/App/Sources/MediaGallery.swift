@@ -29,12 +29,15 @@ struct PlayerView: UIViewControllerRepresentable {
 /// An inline player at the panel's width, with a button to go full screen.
 struct InlineVideo: View {
     let url: URL
+    /// nil sizes it 16:9 to its column instead, for videos side by side.
+    var height: CGFloat? = 360
     @State private var player: AVPlayer?
 
     var body: some View {
         PlayerView(player: player)
             .frame(maxWidth: .infinity)
-            .frame(height: 360)
+            .frame(height: height)
+            .aspectRatio(height == nil ? 16 / 9 : nil, contentMode: .fit)
             .background(Color.black)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .onAppear {

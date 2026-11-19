@@ -168,9 +168,17 @@ struct MediaMosaic: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(videos, id: \.self) { i in
+            if videos.count == 1, let i = videos.first {
                 InlineVideo(url: client.mediaURL(handback, i))
                     .accessibilityLabel(all[i].name)
+            } else if videos.count > 1 {
+                // Side by side where the column is wide enough (iPad, Mac), stacked on a phone.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 8)], spacing: 8) {
+                    ForEach(videos, id: \.self) { i in
+                        InlineVideo(url: client.mediaURL(handback, i), height: nil)
+                            .accessibilityLabel(all[i].name)
+                    }
+                }
             }
             mosaic
             if let caption {

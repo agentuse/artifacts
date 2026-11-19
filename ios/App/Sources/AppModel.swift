@@ -127,6 +127,8 @@ final class AppModel {
             if let fresh = try await client.handbacks(etag: etag) { apply(fresh) }
             error = nil
         } catch {
+            // Leaving the front (or a system prompt) cancels the poll; that isn't a failure to show.
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             self.error = error.localizedDescription
         }
     }

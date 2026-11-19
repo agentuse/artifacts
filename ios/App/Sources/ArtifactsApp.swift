@@ -16,8 +16,24 @@ struct ArtifactsApp: App {
             RootView()
                 .environment(model)
                 .tint(Theme.accent)
-                .onAppear { delegate.attach(model) }
+                .onAppear {
+                    delegate.attach(model)
+                    Platform.hideMacWindowTitle()
+                }
         }
+    }
+}
+
+enum Platform {
+    static let isMac = ProcessInfo.processInfo.isMacCatalystApp
+
+    /// The Mac window's title bar repeated "Artifacts" above the sidebar.
+    static func hideMacWindowTitle() {
+        #if targetEnvironment(macCatalyst)
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.titlebar?.titleVisibility = .hidden
+        }
+        #endif
     }
 }
 

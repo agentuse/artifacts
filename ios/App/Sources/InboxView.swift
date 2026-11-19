@@ -17,6 +17,15 @@ struct InboxView: View {
                 // The count is on the tab's badge and the section header; a
                 // toolbar pill got a second glass bubble around it.
                 .navigationTitle("Inbox")
+                // Wide enough that a row's title and project line don't wrap.
+                .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 520)
+                .toolbar {
+                    // On the Mac the sidebar already says Inbox, so the grouping
+                    // takes the title's place instead of a row of its own.
+                    if Platform.isMac && !model.visible.isEmpty {
+                        ToolbarItem(placement: .principal) { groupingPicker.fixedSize() }
+                    }
+                }
         } detail: {
             if let id = selection, let handback = model.handback(id: id) {
                 HandbackDetailView(handback: handback, order: order, select: { selection = $0 }, close: { selection = nil })
@@ -77,6 +86,13 @@ struct InboxView: View {
     /// What up and down step through: the list as shown.
     private var order: [Handback] { sections.flatMap(shown) }
 
+    private var groupingPicker: some View {
+        Picker("Group by", selection: $grouping) {
+            ForEach(InboxGrouping.allCases) { Text($0.label).tag($0) }
+        }
+        .pickerStyle(.segmented)
+    }
+
     @ViewBuilder private var list: some View {
         List(selection: $selection) {
             if let error = model.error {
@@ -90,11 +106,8 @@ struct InboxView: View {
                 ContentUnavailableView("No handbacks yet", systemImage: "tray", description: Text("Agents post one when they finish or need you."))
                     .listRowBackground(Color.clear)
             }
-            if !model.visible.isEmpty {
-                Picker("Group by", selection: $grouping) {
-                    ForEach(InboxGrouping.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
+            if !Platform.isMac && !model.visible.isEmpty {
+                groupingPicker
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
