@@ -126,8 +126,8 @@ struct RootView: View {
     }
 }
 
-/// The Mac window's top strip, drawn by the app: the three places on the
-/// left after the window buttons, like a Mac app's own toolbar. Replaces the
+/// The Mac window's top strip, drawn by the app: the three places centred
+/// on the window buttons' line, like a Mac app's own toolbar. Replaces the
 /// system title bar, which drew a white band over the grey list and floated
 /// the tabs in it as a separate pill.
 struct MacHeader: View {
@@ -140,13 +140,13 @@ struct MacHeader: View {
             item(.inbox, "Inbox", "tray", key: "1", badge: waiting)
             item(.artifacts, "Artifacts", "square.grid.2x2", key: "2")
             item(.settings, "Settings", "gearshape", key: "3")
-            Spacer(minLength: 0)
         }
+        // Centred in the window, on the window buttons' line.
+        .frame(maxWidth: .infinity)
         // On the line of the close, minimise and zoom buttons, which sit
         // centred in the hidden 28pt title bar, and clear of them.
         .frame(height: Self.titleBar)
-        .padding(.leading, 80)
-        .padding(.trailing, 16)
+        .padding(.horizontal, 80)
         .padding(.top, 2)
         .padding(.bottom, 6)
         .frame(maxWidth: .infinity, alignment: .topLeading)
