@@ -34,10 +34,7 @@ struct InlineVideo: View {
     @State private var player: AVPlayer?
 
     var body: some View {
-        PlayerView(player: player)
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .aspectRatio(height == nil ? 16 / 9 : nil, contentMode: .fit)
+        sized(PlayerView(player: player).frame(maxWidth: .infinity))
             .background(Color.black)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .onAppear {
@@ -46,6 +43,16 @@ struct InlineVideo: View {
                 }
             }
             .onDisappear { player?.pause() }
+    }
+
+    /// aspectRatio(nil) would size the player from its ideal size, which is
+    /// zero on the Mac, so a fixed height must not go through it at all.
+    @ViewBuilder private func sized(_ view: some View) -> some View {
+        if let height {
+            view.frame(height: height)
+        } else {
+            view.aspectRatio(16 / 9, contentMode: .fit)
+        }
     }
 }
 
