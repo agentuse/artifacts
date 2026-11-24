@@ -132,6 +132,18 @@ const SPA_CSP =
 
 // Images don't execute, but defense in depth: kill everything but the bytes.
 const IMAGE_CSP = "default-src 'none'";
+// Opened directly, a video or audio file becomes the browser's own media
+// document, which loads the file again under this policy: it has to allow itself.
+const MEDIA_CSP = "default-src 'none'; media-src 'self'";
+
+function inertCsp(mime: string): string {
+  return /^(video|audio)\//.test(mime) ? MEDIA_CSP : IMAGE_CSP;
+}
+
+/** File routes answer HEAD like GET: players and link checkers probe with it. */
+function isRead(req: http.IncomingMessage): boolean {
+  return req.method === "GET" || req.method === "HEAD";
+}
 
 const PREVIEW_FORMAT = "webp";
 const PREVIEW_MIME = "image/webp";
@@ -212,7 +224,7 @@ function sendFile(
     "content-length": String(length),
     ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}),
   });
-  if (length === 0) {
+  if (length === 0 || req.method === "HEAD") {
     res.end();
     return;
   }
@@ -344,13 +356,14 @@ function sendBundleFile(req: http.IncomingMessage, res: http.ServerResponse, abs
     });
     return;
   }
-  const csp = ext === ".pdf" ? null : INERT_EXTENSIONS.has(ext) ? IMAGE_CSP : undefined;
+  const mime = MIME[ext] ?? "application/octet-stream";
+  const csp = ext === ".pdf" ? null : INERT_EXTENSIONS.has(ext) ? inertCsp(mime) : undefined;
   sendFile(
     req,
     res,
     absPath,
     {
-      "content-type": MIME[ext] ?? "application/octet-stream",
+      "content-type": mime,
       "content-disposition": "inline",
       "cache-control": IMMUTABLE_CACHE,
     },
@@ -487,7 +500,7 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
   // ranges, because Safari won't play a video without them. A handback is never
   // edited, so its media is immutable.
   const handbackMedia = /^\/api\/handbacks\/(hb_[a-f0-9]+)\/media\/(\d+)$/.exec(pathname);
-  if (handbackMedia && req.method === "GET") {
+  if (handbackMedia && isRead(req)) {
     const handback = findHandback(handbackMedia[1]!);
     const file = handback ? handbackMediaFile(handback, Number(handbackMedia[2])) : undefined;
     const mime = file ? mediaMime(file) : undefined;
@@ -495,7 +508,7 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       send(res, 404, "That handback has no such media.");
       return;
     }
-    sendFile(req, res, file, { "content-type": mime, "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff" }, { csp: "default-src 'none'" });
+    sendFile(req, res, file, { "content-type": mime, "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff" }, { csp: inertCsp(mime) });
     return;
   }
   // The same card as a page, for the iPhone app's web view. `sandbox` in the
@@ -723,7 +736,7 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
   // empty path serves the entry file, so relative URLs inside HTML resolve
   // against a real directory.
   const storeMatch = /^\/api\/store\/([A-Za-z0-9_]+)(?:\/(.*))?$/.exec(pathname);
-  if (storeMatch && req.method === "GET") {
+  if (storeMatch && isRead(req)) {
     try {
       const entry = findEntry(storeMatch[1]!);
       if (!entry) {
@@ -782,7 +795,7 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
   // attachment. Safe to expose unsanitized because octet-stream + attachment
   // makes the browser save it instead of executing it at this origin.
   const rawMatch = /^\/api\/raw\/([A-Za-z0-9_]+)$/.exec(pathname);
-  if (rawMatch && req.method === "GET") {
+  if (rawMatch && isRead(req)) {
     try {
       const entry = findEntry(rawMatch[1]!);
       if (!entry) {
