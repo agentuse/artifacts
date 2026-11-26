@@ -50,7 +50,9 @@ struct FeedView: View {
             .overlay { if !loaded && error == nil { ProgressView() } }
             .task { await load() }
             .refreshable { await load() }
-            .fullScreenCover(item: Bindable(model).openArtifact) { ArtifactView(entry: $0) }
+            .fullScreenCover(item: Bindable(model).openArtifact) { entry in
+                if let client = model.client { ArtifactView(entry: entry, client: client) }
+            }
         }
     }
 

@@ -5,9 +5,11 @@ import SwiftUI
 /// the scroll position of an HTML page. On the iPhone a tap on the page hides
 /// or shows the bars; the Mac draws its own header on the window buttons' line.
 /// HTML, images, PDFs and media load the stored file the viewer serves;
-/// markdown and text are fetched and shown natively.
+/// markdown and text are fetched and shown natively. The client is passed in
+/// rather than read from the environment: on the Mac, reading the app model
+/// here crashed on open ("No Observable object of type AppModel found").
 struct ArtifactView: View {
-    @Environment(AppModel.self) private var model
+    let client: APIClient
     @Environment(\.dismiss) private var dismiss
     @State private var current: FeedEntry
     @State private var barsHidden = false
@@ -17,8 +19,9 @@ struct ArtifactView: View {
 
     private static let pollSeconds: Duration = .seconds(5)
 
-    init(entry: FeedEntry) {
+    init(entry: FeedEntry, client: APIClient) {
         _current = State(initialValue: entry)
+        self.client = client
     }
 
     private var isText: Bool { ["markdown", "text", "agentuse"].contains(current.type) }
@@ -89,12 +92,10 @@ struct ArtifactView: View {
     }
 
     @ViewBuilder private var actions: some View {
-        if let client = model.client {
-            Link(destination: client.permalink(current)) { headerIcon("safari") }
-                .accessibilityLabel("Open in the viewer")
-            ShareLink(item: client.permalink(current)) { headerIcon("square.and.arrow.up") }
-                .accessibilityLabel("Share the viewer link")
-        }
+        Link(destination: client.permalink(current)) { headerIcon("safari") }
+            .accessibilityLabel("Open in the viewer")
+        ShareLink(item: client.permalink(current)) { headerIcon("square.and.arrow.up") }
+            .accessibilityLabel("Share the viewer link")
     }
 
     @ViewBuilder private func headerIcon(_ name: String) -> some View {
@@ -109,30 +110,28 @@ struct ArtifactView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let client = model.client {
-            if isText {
-                ScrollView {
-                    Group {
-                        if let document {
-                            MarkdownView(document: document)
-                        } else if let text {
-                            Text(text)
-                                .textSelection(.enabled)
-                        } else if let error {
-                            Text(error).foregroundStyle(Theme.secondaryText)
-                        } else {
-                            ProgressView()
-                        }
+        if isText {
+            ScrollView {
+                Group {
+                    if let document {
+                        MarkdownView(document: document)
+                    } else if let text {
+                        Text(text)
+                            .textSelection(.enabled)
+                    } else if let error {
+                        Text(error).foregroundStyle(Theme.secondaryText)
+                    } else {
+                        ProgressView()
                     }
-                    .frame(maxWidth: 720, alignment: .leading)
-                    .padding(20)
-                    .frame(maxWidth: .infinity)
                 }
-                .onTapGesture { toggleBars() }
-                .task(id: current.id) { await loadText(client) }
-            } else {
-                ArtifactWebView(url: client.storeURL(current)) { toggleBars() }
+                .frame(maxWidth: 720, alignment: .leading)
+                .padding(20)
+                .frame(maxWidth: .infinity)
             }
+            .onTapGesture { toggleBars() }
+            .task(id: current.id) { await loadText() }
+        } else {
+            ArtifactWebView(url: client.storeURL(current)) { toggleBars() }
         }
     }
 
@@ -141,7 +140,7 @@ struct ArtifactView: View {
     }
 
     /// Keeps what's on screen while the next revision loads, so it swaps without a flash.
-    private func loadText(_ client: APIClient) async {
+    private func loadText() async {
         do {
             let source = try await client.text(of: current)
             error = nil
@@ -161,8 +160,7 @@ struct ArtifactView: View {
     private func followNewestRevision() async {
         var etag: String?
         while !Task.isCancelled {
-            if let client = model.client,
-               let fresh = try? await client.entry(at: client.latestPath(current), etag: etag) {
+            if let fresh = try? await client.entry(at: client.latestPath(current), etag: etag) {
                 etag = fresh.etag
                 if fresh.entry.id != current.id { current = fresh.entry }
             }

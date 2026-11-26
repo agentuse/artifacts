@@ -135,7 +135,7 @@ struct HandbackDetailView: View {
             sendError = nil
         }
         .fullScreenCover(item: $report) { entry in
-            ArtifactView(entry: entry)
+            if let client = model.client { ArtifactView(entry: entry, client: client) }
         }
         .fullScreenCover(item: $viewing) { start in
             if let client = model.client {
