@@ -100,8 +100,13 @@ struct ArtifactView: View {
 
     @ViewBuilder private func headerIcon(_ name: String) -> some View {
         if Platform.isMac {
+            // A fixed glyph box, not a font size: text-style glyphs sit on a
+            // baseline, so the taller share arrow rode lower than the compass.
             Image(systemName: name)
-                .font(.ui(.subheadline).weight(.semibold))
+                .resizable()
+                .scaledToFit()
+                .fontWeight(.semibold)
+                .frame(width: name == "xmark" ? 12 : 16, height: name == "xmark" ? 12 : 16)
                 .frame(width: 28, height: 24)
                 .contentShape(Rectangle())
         } else {
