@@ -1,20 +1,45 @@
 import SwiftUI
 
-/// An artifact opened full screen. A tap on the page hides or shows the bars.
+/// An artifact opened full screen, always at its newest revision: it polls the
+/// viewer like the web detail page and swaps in a resubmitted version, keeping
+/// the scroll position of an HTML page. On the iPhone a tap on the page hides
+/// or shows the bars; the Mac draws its own header on the window buttons' line.
 /// HTML, images, PDFs and media load the stored file the viewer serves;
 /// markdown and text are fetched and shown natively.
 struct ArtifactView: View {
-    let entry: FeedEntry
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var current: FeedEntry
     @State private var barsHidden = false
     @State private var text: String?
     @State private var document: MarkdownDocument?
     @State private var error: String?
 
-    private var isText: Bool { ["markdown", "text", "agentuse"].contains(entry.type) }
+    private static let pollSeconds: Duration = .seconds(5)
+
+    init(entry: FeedEntry) {
+        _current = State(initialValue: entry)
+    }
+
+    private var isText: Bool { ["markdown", "text", "agentuse"].contains(current.type) }
+    private var subtitle: String { "\(current.projectName) · rev \(current.rev) · \(current.submittedAt.shortAge)" }
 
     var body: some View {
+        Group {
+            if Platform.isMac {
+                VStack(spacing: 0) {
+                    macHeader
+                    content
+                }
+                .ignoresSafeArea(.container, edges: .top)
+            } else {
+                phoneLayout
+            }
+        }
+        .task { await followNewestRevision() }
+    }
+
+    private var phoneLayout: some View {
         NavigationStack {
             content
                 .ignoresSafeArea(edges: barsHidden ? .all : [])
@@ -26,27 +51,60 @@ struct ArtifactView: View {
                     }
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 0) {
-                            Text(entry.title).font(.ui(.subheadline).weight(.semibold)).lineLimit(1)
-                            Text("\(entry.projectName) · rev \(entry.rev) · \(entry.submittedAt.shortAge)")
-                                .font(.ui(.caption))
-                                .foregroundStyle(Theme.secondaryText)
+                            Text(current.title).font(.ui(.subheadline).weight(.semibold)).lineLimit(1)
+                            Text(subtitle).font(.ui(.caption)).foregroundStyle(Theme.secondaryText)
                         }
                     }
-                    if let client = model.client {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            ShareLink(item: client.permalink(entry)) { Image(systemName: "square.and.arrow.up") }
-                                .accessibilityLabel("Share the viewer link")
-                        }
-                        ToolbarItem(placement: .bottomBar) {
-                            Link(destination: client.permalink(entry)) {
-                                Label("Open in the viewer", systemImage: "safari")
-                            }
-                        }
-                    }
+                    ToolbarItemGroup(placement: .topBarTrailing) { actions }
                 }
-                .toolbar(barsHidden ? .hidden : .visible, for: .navigationBar, .bottomBar)
+                .toolbar(barsHidden ? .hidden : .visible, for: .navigationBar)
                 .statusBarHidden(barsHidden)
                 .animation(.easeInOut(duration: 0.2), value: barsHidden)
+        }
+    }
+
+    /// Like MacHeader: on the line of the window buttons and clear of them.
+    private var macHeader: some View {
+        HStack(spacing: 10) {
+            Button { dismiss() } label: { headerIcon("xmark") }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Close")
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(current.title).font(.ui(.callout).weight(.semibold)).lineLimit(1)
+                Text(subtitle).font(.ui(.footnote)).foregroundStyle(Theme.secondaryText).lineLimit(1)
+            }
+            Spacer(minLength: 12)
+            actions
+                .buttonStyle(.plain)
+                .foregroundStyle(Color(.label))
+        }
+        .frame(height: 28)
+        .padding(.leading, 80)
+        .padding(.trailing, 14)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+        .background(Color(.secondarySystemBackground))
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if let client = model.client {
+            Link(destination: client.permalink(current)) { headerIcon("safari") }
+                .accessibilityLabel("Open in the viewer")
+            ShareLink(item: client.permalink(current)) { headerIcon("square.and.arrow.up") }
+                .accessibilityLabel("Share the viewer link")
+        }
+    }
+
+    @ViewBuilder private func headerIcon(_ name: String) -> some View {
+        if Platform.isMac {
+            Image(systemName: name)
+                .font(.ui(.subheadline).weight(.semibold))
+                .frame(width: 28, height: 24)
+                .contentShape(Rectangle())
+        } else {
+            Image(systemName: name)
         }
     }
 
@@ -70,22 +128,45 @@ struct ArtifactView: View {
                     .padding(20)
                     .frame(maxWidth: .infinity)
                 }
-                .onTapGesture { barsHidden.toggle() }
-                .task {
-                    do {
-                        let source = try await client.text(of: entry)
-                        if entry.type == "markdown" {
-                            let base = client.storeURL(entry).appending(path: entry.entry)
-                            document = await Task.detached { MarkdownDocument(source: source, base: base) }.value
-                        } else {
-                            text = source
-                        }
-                    } catch { self.error = error.localizedDescription }
-                }
+                .onTapGesture { toggleBars() }
+                .task(id: current.id) { await loadText(client) }
             } else {
-                ArtifactWebView(url: client.storeURL(entry)) { barsHidden.toggle() }
+                ArtifactWebView(url: client.storeURL(current)) { toggleBars() }
             }
         }
     }
 
+    private func toggleBars() {
+        if !Platform.isMac { barsHidden.toggle() }
+    }
+
+    /// Keeps what's on screen while the next revision loads, so it swaps without a flash.
+    private func loadText(_ client: APIClient) async {
+        do {
+            let source = try await client.text(of: current)
+            error = nil
+            if current.type == "markdown" {
+                let base = client.storeURL(current).appending(path: current.entry)
+                document = await Task.detached { MarkdownDocument(source: source, base: base) }.value
+            } else {
+                text = source
+            }
+        } catch is CancellationError {
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// The viewer answers 304 while nothing changed, so this costs one request per poll.
+    private func followNewestRevision() async {
+        var etag: String?
+        while !Task.isCancelled {
+            if let client = model.client,
+               let fresh = try? await client.entry(at: client.latestPath(current), etag: etag) {
+                etag = fresh.etag
+                if fresh.entry.id != current.id { current = fresh.entry }
+            }
+            try? await Task.sleep(for: Self.pollSeconds)
+        }
+    }
 }

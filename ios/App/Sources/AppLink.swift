@@ -14,8 +14,8 @@ enum AppLink: Equatable {
         if url.scheme == Self.scheme, let host = url.host() { parts.insert(host, at: 0) }
         switch (parts.first, parts.count) {
         case ("inbox", 2): self = .handback(parts[1])
-        case ("a", 2): self = .artifact(apiPath: "/api/entry/\(Self.encode(parts[1]))")
-        case ("p", 3): self = .artifact(apiPath: "/api/latest/\(Self.encode(parts[1]))/\(Self.encode(parts[2]))")
+        case ("a", 2): self = .artifact(apiPath: "/api/entry/\(Self.pathSegment(parts[1]))")
+        case ("p", 3): self = .artifact(apiPath: "/api/latest/\(Self.pathSegment(parts[1]))/\(Self.pathSegment(parts[2]))")
         default: return nil
         }
     }
@@ -24,7 +24,7 @@ enum AppLink: Equatable {
 
     private static let segmentAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
 
-    private static func encode(_ segment: String) -> String {
+    static func pathSegment(_ segment: String) -> String {
         segment.addingPercentEncoding(withAllowedCharacters: segmentAllowed) ?? segment
     }
 }

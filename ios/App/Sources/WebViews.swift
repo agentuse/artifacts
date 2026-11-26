@@ -69,7 +69,9 @@ struct CardWebView: UIViewRepresentable {
 
 /// An artifact opened full screen: the stored file the viewer serves, which
 /// for HTML is already sanitized and carries its CSP. Navigation stays inside
-/// this artifact's stored files; any other link opens in Safari.
+/// this artifact's stored files; any other link opens in Safari. A new url is
+/// the next revision: it loads with the page's scroll position in `#sy=&sx=`,
+/// which the viewer's injected script restores, as the web viewer does.
 struct ArtifactWebView: UIViewRepresentable {
     let url: URL
     var onTap: () -> Void
@@ -92,10 +94,18 @@ struct ArtifactWebView: UIViewRepresentable {
 
     func updateUIView(_ view: WKWebView, context: Context) {
         context.coordinator.onTap = onTap
+        guard context.coordinator.scope != url else { return }
+        context.coordinator.scope = url
+        Task { @MainActor in
+            let position = try? await view.evaluateJavaScript("[Math.round(scrollX), Math.round(scrollY)]") as? [Int]
+            var next = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            if let position, position.count == 2 { next?.fragment = "sy=\(position[1])&sx=\(position[0])" }
+            view.load(URLRequest(url: next?.url ?? url))
+        }
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, UIGestureRecognizerDelegate {
-        let scope: URL
+        var scope: URL
         var onTap: () -> Void
 
         init(scope: URL, onTap: @escaping () -> Void) {

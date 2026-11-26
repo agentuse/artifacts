@@ -66,11 +66,24 @@ struct APIClient {
 
     /// The artifact a viewer link names (see AppLink).
     func entry(at apiPath: String) async throws -> FeedEntry {
+        guard let found = try await entry(at: apiPath, etag: nil) else { throw Failure.server(304, "") }
+        return found.entry
+    }
+
+    /// Returns nil when the server says nothing changed since `etag`.
+    func entry(at apiPath: String, etag: String?) async throws -> (entry: FeedEntry, etag: String?)? {
         var request = URLRequest(url: url(apiPath))
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (data, _) = try await send(request)
+        if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+        let (data, response) = try await send(request)
+        if response.statusCode == 304 { return nil }
         struct Detail: Decodable { let entry: FeedEntry }
-        return try JSONDecoder.api.decode(Detail.self, from: data).entry
+        return (try JSONDecoder.api.decode(Detail.self, from: data).entry, response.value(forHTTPHeaderField: "Etag"))
+    }
+
+    /// The route that always answers with the artifact's newest revision.
+    func latestPath(_ entry: FeedEntry) -> String {
+        "/api/latest/\(AppLink.pathSegment(entry.projectId))/\(AppLink.pathSegment(entry.slug))"
     }
 
     /// Every answer at once, so the agent is woken a single time.
