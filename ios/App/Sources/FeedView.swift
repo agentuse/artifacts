@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Every artifact agents submitted, newest first, grouped by day. Search and
-/// the project filter run over what's loaded. Polled while the app is in front,
+/// Every artifact agents submitted, newest first, grouped by day. The project
+/// and tag filters go to the server, so they reach past the 60 loaded; search
+/// runs over what's loaded. Polled while the app is in front,
 /// like the web feed: a 304 costs one request and changes nothing.
 struct FeedView: View {
     @Environment(AppModel.self) private var model
@@ -12,8 +13,11 @@ struct FeedView: View {
     @State private var loaded = false
     @State private var error: String?
     @State private var query = ""
+    @State private var projectFacets: [ProjectFacet] = []
+    @State private var tagFacets: [TagFacet] = []
     /// The project id the list is filtered to.
     @State private var project: String?
+    @State private var tag: String?
     /// List rows or preview cards; kept across launches.
     @AppStorage("artifacts.feedLayout") private var layout: Layout = .list
 
@@ -25,6 +29,7 @@ struct FeedView: View {
                 if layout == .cards, let client = model.client {
                     ScrollView {
                         if let error { errorLabel(error).padding(.horizontal, 16) }
+                        if isFiltered { activeFilter.padding(.horizontal, 16) }
                         FeedCardGrid(sections: sections, client: client) { model.openArtifact = $0 }
                         if isEmpty { ContentUnavailableView.search(text: query) }
                     }
@@ -32,6 +37,7 @@ struct FeedView: View {
                 } else {
                     List {
                         if let error { errorLabel(error) }
+                        if isFiltered { activeFilter.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
                         ForEach(sections, id: \.title) { section in
                             Section(section.title) { ForEach(section.entries) { row($0) } }
                         }
@@ -62,13 +68,26 @@ struct FeedView: View {
                             Text("All projects").tag(String?.none)
                             ForEach(projects, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
                         }
+                        .pickerStyle(.menu)
+                        Picker("Tag", selection: $tag) {
+                            Text("Any tag").tag(String?.none)
+                            ForEach(tags, id: \.tag) { facet in
+                                Text("\(facet.tag)  \(facet.count)").tag(String?.some(facet.tag))
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        if isFiltered {
+                            Button("Clear filters", systemImage: "xmark.circle", action: clearFilters)
+                        }
                     } label: {
-                        Label(projectName ?? "All projects", systemImage: "line.3.horizontal.decrease")
+                        Label(filterLabel, systemImage: !isFiltered
+                              ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     }
                 }
             }
             .overlay { if !loaded && error == nil { ProgressView() } }
-            .task(id: scenePhase == .active) {
+            // Restarts on a new filter, so the list asks the server for it at once.
+            .task(id: [scenePhase == .active ? "active" : "", project ?? "", tag ?? ""]) {
                 while scenePhase == .active && !Task.isCancelled {
                     await load()
                     try? await Task.sleep(for: .seconds(5))
@@ -78,6 +97,7 @@ struct FeedView: View {
             .onChange(of: model.openProject, initial: true) { _, id in
                 guard let id else { return }
                 project = id
+                tag = nil
                 query = ""
                 model.openProject = nil
             }
@@ -91,6 +111,27 @@ struct FeedView: View {
                     ArtifactView(entry: entry, client: client).id("\(entry.projectId)/\(entry.slug)")
                 }
             }
+        }
+    }
+
+    private var isFiltered: Bool { project != nil || tag != nil }
+
+    private func clearFilters() {
+        project = nil
+        tag = nil
+    }
+
+    /// The toolbar icon alone didn't say which filter hid the rest of the feed.
+    private var activeFilter: some View {
+        HStack {
+            Text("Showing \(filterLabel)")
+                .font(.ui(.subheadline))
+                .foregroundStyle(Theme.secondaryText)
+                .lineLimit(1)
+            Spacer()
+            Button("Clear", action: clearFilters)
+                .font(.ui(.subheadline))
+                .frame(minHeight: 44)
         }
     }
 
@@ -129,9 +170,11 @@ struct FeedView: View {
     private func load() async {
         guard let client = model.client else { return }
         do {
-            if let fresh = try await client.feed(etag: etag) {
+            if let fresh = try await client.feed(project: project, tag: tag, etag: etag) {
                 entries = fresh.page.entries
                 pinned = fresh.page.pinned ?? []
+                projectFacets = fresh.page.projects
+                tagFacets = fresh.page.tags
                 etag = fresh.etag
             }
             error = nil
@@ -144,19 +187,28 @@ struct FeedView: View {
 
     private func matches(_ entry: FeedEntry) -> Bool {
         (project == nil || entry.projectId == project) &&
+            (tag.map(entry.tags.contains) ?? true) &&
             (query.isEmpty || entry.title.localizedCaseInsensitiveContains(query) || entry.tags.contains { $0.localizedCaseInsensitiveContains(query) })
     }
 
     private var filteredPinned: [FeedEntry] { pinned.filter(matches) }
 
     private var projects: [(id: String, name: String)] {
-        let names = Dictionary((pinned + entries).map { ($0.projectId, $0.projectName) }) { first, _ in first }
-        return names.map { (id: $0.key, name: $0.value) }.sorted { $0.name < $1.name }
+        var list = projectFacets.map { (id: $0.projectId, name: $0.projectName) }.sorted { $0.name < $1.name }
+        // A project link can name one the server hasn't answered for yet.
+        if let project, !list.contains(where: { $0.id == project }) { list.append((id: project, name: "This project")) }
+        return list
     }
 
-    private var projectName: String? {
-        guard let project else { return nil }
-        return projects.first { $0.id == project }?.name ?? "This project"
+    private var tags: [TagFacet] {
+        guard let tag, !tagFacets.contains(where: { $0.tag == tag }) else { return tagFacets }
+        return tagFacets + [TagFacet(tag: tag, count: 0)]
+    }
+
+    private var filterLabel: String {
+        let projectName = project.map { id in projects.first { $0.id == id }?.name ?? "This project" }
+        let parts = [projectName, tag.map { "#\($0)" }].compactMap { $0 }
+        return parts.isEmpty ? "Filter" : parts.joined(separator: " · ")
     }
 
     private var days: [(title: String, entries: [FeedEntry])] {

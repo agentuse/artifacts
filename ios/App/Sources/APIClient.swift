@@ -58,8 +58,11 @@ struct APIClient {
     }
 
     /// Returns nil when the server says nothing changed since `etag`.
-    func feed(etag: String?) async throws -> (page: FeedPage, etag: String?)? {
-        var request = URLRequest(url: url("/api/feed?limit=60"))
+    func feed(project: String?, tag: String?, etag: String?) async throws -> (page: FeedPage, etag: String?)? {
+        var parts = URLComponents(url: url("/api/feed"), resolvingAgainstBaseURL: true)!
+        parts.queryItems = [URLQueryItem(name: "limit", value: "60")]
+            + [project.map { URLQueryItem(name: "project", value: $0) }, tag.map { URLQueryItem(name: "tag", value: $0) }].compactMap { $0 }
+        var request = URLRequest(url: parts.url!)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         let (data, response) = try await send(request)

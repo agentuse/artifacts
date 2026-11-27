@@ -196,6 +196,21 @@ struct FeedEntry: Decodable, Identifiable, Hashable {
 struct FeedPage: Decodable {
     let entries: [FeedEntry]
     let pinned: [FeedEntry]?
+    /// Faceted counts: each counts what matches every other filter, so picking
+    /// a project narrows the tags while the other projects stay listed.
+    let projects: [ProjectFacet]
+    let tags: [TagFacet]
+}
+
+struct ProjectFacet: Decodable, Hashable {
+    let projectId: String
+    let projectName: String
+    let count: Int
+}
+
+struct TagFacet: Decodable, Hashable {
+    let tag: String
+    let count: Int
 }
 
 struct HandbackList: Decodable {
