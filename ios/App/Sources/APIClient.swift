@@ -57,11 +57,14 @@ struct APIClient {
         return (list.handbacks, response.value(forHTTPHeaderField: "Etag"))
     }
 
-    func feed() async throws -> FeedPage {
+    /// Returns nil when the server says nothing changed since `etag`.
+    func feed(etag: String?) async throws -> (page: FeedPage, etag: String?)? {
         var request = URLRequest(url: url("/api/feed?limit=60"))
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (data, _) = try await send(request)
-        return try JSONDecoder.api.decode(FeedPage.self, from: data)
+        if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+        let (data, response) = try await send(request)
+        if response.statusCode == 304 { return nil }
+        return (try JSONDecoder.api.decode(FeedPage.self, from: data), response.value(forHTTPHeaderField: "Etag"))
     }
 
     /// The artifact a viewer link names (see AppLink).

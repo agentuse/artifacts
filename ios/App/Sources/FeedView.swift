@@ -1,9 +1,12 @@
 import SwiftUI
 
 /// Every artifact agents submitted, newest first, grouped by day. Search and
-/// the project filter run over what's loaded.
+/// the project filter run over what's loaded. Polled while the app is in front,
+/// like the web feed: a 304 costs one request and changes nothing.
 struct FeedView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var etag: String?
     @State private var entries: [FeedEntry] = []
     @State private var pinned: [FeedEntry] = []
     @State private var loaded = false
@@ -49,7 +52,12 @@ struct FeedView: View {
                 }
             }
             .overlay { if !loaded && error == nil { ProgressView() } }
-            .task { await load() }
+            .task(id: scenePhase == .active) {
+                while scenePhase == .active && !Task.isCancelled {
+                    await load()
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
             // Initial too: on a phone this tab may first appear because a project link opened it.
             .onChange(of: model.openProject, initial: true) { _, id in
                 guard let id else { return }
@@ -57,9 +65,15 @@ struct FeedView: View {
                 query = ""
                 model.openProject = nil
             }
-            .refreshable { await load() }
+            .refreshable {
+                etag = nil
+                await load()
+            }
             .fullScreenCover(item: Bindable(model).openArtifact) { entry in
-                if let client = model.client { ArtifactView(entry: entry, client: client) }
+                // Keyed by artifact: another link opened over this one kept the old page's state.
+                if let client = model.client {
+                    ArtifactView(entry: entry, client: client).id("\(entry.projectId)/\(entry.slug)")
+                }
             }
         }
     }
@@ -86,12 +100,15 @@ struct FeedView: View {
     private func load() async {
         guard let client = model.client else { return }
         do {
-            let page = try await client.feed()
-            entries = page.entries
-            pinned = page.pinned ?? []
+            if let fresh = try await client.feed(etag: etag) {
+                entries = fresh.page.entries
+                pinned = fresh.page.pinned ?? []
+                etag = fresh.etag
+            }
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            // Leaving the app cancels the request; that isn't a failure to show.
+            if !Task.isCancelled { self.error = error.localizedDescription }
         }
         loaded = true
     }
