@@ -16,6 +16,9 @@ struct ArtifactView: View {
     @State private var text: String?
     @State private var document: MarkdownDocument?
     @State private var error: String?
+    @State private var contentFrame: CGRect = .zero
+    @State private var sketchBase: SketchBase?
+    @State private var notice: String?
 
     private static let pollSeconds: Duration = .seconds(5)
 
@@ -40,6 +43,33 @@ struct ArtifactView: View {
             }
         }
         .task { await followNewestRevision() }
+        .fullScreenCover(item: $sketchBase) { base in
+            SketchEditor(base: base.image, action: "Send") { sketch in
+                try await client.comment(on: current, body: sketch.note, sketch: sketch.base64)
+                notice = "Sent to the agent"
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let notice {
+                Text(notice)
+                    .font(.ui(.subheadline).weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 24)
+                    .transition(.opacity)
+                    .task {
+                        try? await Task.sleep(for: .seconds(2.5))
+                        self.notice = nil
+                    }
+            }
+        }
+    }
+
+    /// Freezes what's on screen so the pen never scrolls the page under it.
+    private func annotate() {
+        guard let image = ScreenCapture.image(of: contentFrame) else { return }
+        sketchBase = SketchBase(image: image)
     }
 
     private var phoneLayout: some View {
@@ -92,6 +122,8 @@ struct ArtifactView: View {
     }
 
     @ViewBuilder private var actions: some View {
+        Button { annotate() } label: { headerIcon("pencil.tip.crop.circle") }
+            .accessibilityLabel("Draw on it for the agent")
         Link(destination: client.permalink(current)) { headerIcon("safari") }
             .accessibilityLabel("Open in the viewer")
         ShareLink(item: client.permalink(current)) { headerIcon("square.and.arrow.up") }
@@ -134,9 +166,11 @@ struct ArtifactView: View {
                 .frame(maxWidth: .infinity)
             }
             .onTapGesture { toggleBars() }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
             .task(id: current.id) { await loadText() }
         } else {
             ArtifactWebView(url: client.storeURL(current)) { toggleBars() }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
         }
     }
 

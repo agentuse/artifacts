@@ -227,6 +227,7 @@ struct InboxRow: View {
         var text = Text("You: ")
         if let label { text = text + Text(label).bold().foregroundStyle(.primary) }
         if let note = reply.text, !note.isEmpty { text = text + Text(label == nil ? "“\(note)”" : " · “\(note)”") }
+        if reply.sketch != nil { text = text + Text(label == nil && (reply.text ?? "").isEmpty ? "a drawing" : " + drawing") }
         return text + Text(" · \(reply.deliveryLabel.lowercased())")
     }
 }

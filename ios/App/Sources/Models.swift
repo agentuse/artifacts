@@ -67,6 +67,8 @@ struct HandbackReply: Decodable, Identifiable, Hashable {
     let text: String?
     /// A checklist answered step by step.
     let steps: [StepResult]?
+    /// What the user drew, served from /api/sketches/:name.
+    let sketch: String?
     let createdAt: Date
     let deliveredAt: Date?
     let readAt: Date?

@@ -17,6 +17,10 @@ struct HandbackDetailView: View {
     @State private var drafts: [String: AskDraft] = [:]
     @State private var sending = false
     @State private var sendError: String?
+    /// A drawing waiting to go with the answers, on the first question.
+    @State private var sketch: Sketch?
+    @State private var sketchBase: SketchBase?
+    @State private var contentFrame: CGRect = .zero
 
     private var index: Int? { order.firstIndex { $0.id == handback.id } }
     private var images: [Int] { (handback.media ?? []).indices.filter { handback.media![$0].type == .image } }
@@ -97,6 +101,7 @@ struct HandbackDetailView: View {
                         open: open
                     )
                 }
+                if let sketch { attachedSketch(sketch) }
                 if pending.count > 1 {
                     HStack(spacing: 12) {
                         Spacer(minLength: 0)
@@ -119,6 +124,7 @@ struct HandbackDetailView: View {
             .frame(maxWidth: Platform.isMac ? 784 : 720, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
         .background(Color(.systemBackground))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -127,19 +133,26 @@ struct HandbackDetailView: View {
                     pagerCount
                     pagerButtons
                 }
+                if !pending.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) { annotateButton }
+                }
             }
         }
         .macHidesNavigationBar()
         .onChange(of: handback.id) {
             drafts = [:]
             sendError = nil
+            sketch = nil
+        }
+        .fullScreenCover(item: $sketchBase) { base in
+            SketchEditor(base: base.image, action: "Attach", notePlaceholder: "Note for the agent (optional)") { sketch = $0 }
         }
         .fullScreenCover(item: $report) { entry in
             if let client = model.client { ArtifactView(entry: entry, client: client) }
         }
         .fullScreenCover(item: $viewing) { start in
             if let client = model.client {
-                FullScreenImages(handback: handback, client: client, indexes: images, start: start.index)
+                FullScreenImages(handback: handback, client: client, indexes: images, start: start.index, attach: pending.isEmpty ? nil : { sketch = $0 })
             }
         }
     }
@@ -173,7 +186,10 @@ struct HandbackDetailView: View {
     private func draftBinding(_ ask: HandbackAsk) -> Binding<AskDraft> {
         Binding(get: { draft(ask) }, set: { drafts[ask.id] = $0 })
     }
-    private var readyCount: Int { pending.filter { draft($0).isReady(for: $0) }.count }
+    /// The drawing answers the first question on its own, as a note would.
+    private var readyCount: Int {
+        pending.filter { draft($0).isReady(for: $0) || (sketch != nil && $0.id == pending.first?.id) }.count
+    }
     private var canSend: Bool { !sending && !pending.isEmpty && readyCount == pending.count }
 
     private var sendButton: some View {
@@ -198,16 +214,56 @@ struct HandbackDetailView: View {
         guard canSend else { return }
         sending = true
         sendError = nil
-        let answers = pending.map { draft($0).answer(for: $0) }
+        var answers = pending.map { draft($0).answer(for: $0) }
+        if let sketch, !answers.isEmpty {
+            answers[0]["sketch"] = sketch.base64
+            if !sketch.note.isEmpty {
+                answers[0]["text"] = [answers[0]["text"] as? String, sketch.note].compactMap { $0 }.joined(separator: "\n")
+            }
+        }
         Task {
             do {
                 try await model.reply(to: handback, answers: answers)
                 drafts = [:]
+                sketch = nil
             } catch {
                 // Whatever was typed and marked stays, to send again.
                 sendError = error.localizedDescription
             }
             sending = false
+        }
+    }
+
+    private var annotateButton: some View {
+        Button {
+            if let image = ScreenCapture.image(of: contentFrame) { sketchBase = SketchBase(image: image) }
+        } label: {
+            Image(systemName: "pencil.tip.crop.circle")
+        }
+        .accessibilityLabel("Draw on this for the agent")
+    }
+
+    private func attachedSketch(_ sketch: Sketch) -> some View {
+        HStack(spacing: 12) {
+            Image(uiImage: sketch.image)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 64, height: 64)
+                .background(BlockStyle.soft)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(BlockStyle.line))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Drawing attached").font(.ui(.subheadline).weight(.semibold))
+                Text(sketch.note.isEmpty ? "Goes with your answer when you send." : sketch.note)
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Theme.tertiaryText)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Button("Remove") { self.sketch = nil }
+                .buttonStyle(.bordered)
+                .disabled(sending)
         }
     }
 
@@ -236,6 +292,7 @@ struct HandbackDetailView: View {
                     // its own under the window's tabs was a second header.
                     Spacer(minLength: 12)
                     HStack(spacing: 2) {
+                        if !pending.isEmpty { annotateButton }
                         pagerCount
                         pagerButtons
                     }
@@ -320,6 +377,7 @@ struct AskView: View {
     /// Beside the note when this is the only question left.
     let sendButton: AnyView?
     let open: (Int) -> Void
+    @Environment(AppModel.self) private var model
 
     private var answerable: Bool { handback.state != .superseded && reply == nil }
     private var checklist: Bool { ask.kind == .steps }
@@ -409,6 +467,7 @@ struct AskView: View {
                     Text(label).font(.ui(.body).weight(.semibold))
                 }
                 if let text = reply.text, !text.isEmpty { Text(text).font(.ui(.body)) }
+                if let name = reply.sketch, let client = model.client { SketchThumbnail(url: client.sketchURL(name)) }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(BlockStyle.soft, in: RoundedRectangle(cornerRadius: 20))

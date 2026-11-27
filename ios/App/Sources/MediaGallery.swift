@@ -61,12 +61,16 @@ struct FullScreenImages: View {
     let client: APIClient
     let indexes: [Int]
     @State var start: Int
+    /// Set while the handback waits on an answer: a drawing on the image goes with it.
+    let attach: ((Sketch) -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @State private var sketchBase: SketchBase?
 
-    init(handback: Handback, client: APIClient, indexes: [Int], start: Int) {
+    init(handback: Handback, client: APIClient, indexes: [Int], start: Int, attach: ((Sketch) -> Void)? = nil) {
         self.handback = handback
         self.client = client
         self.indexes = indexes
+        self.attach = attach
         _start = State(initialValue: start)
     }
 
@@ -94,10 +98,29 @@ struct FullScreenImages: View {
                 ToolbarItem(placement: .principal) {
                     Text(handback.media?[safe: start]?.name ?? "").font(.ui(.subheadline)).foregroundStyle(.white)
                 }
+                if attach != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { Task { await annotate() } } label: { Image(systemName: "pencil.tip.crop.circle") }
+                            .accessibilityLabel("Draw on this image for the agent")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                 }
             }
         }
+        .fullScreenCover(item: $sketchBase) { base in
+            SketchEditor(base: base.image, action: "Attach", notePlaceholder: "Note for the agent (optional)") { sketch in
+                attach?(sketch)
+                dismiss()
+            }
+        }
+    }
+
+    /// The image itself at full size, not a picture of the screen.
+    private func annotate() async {
+        guard let (data, _) = try? await URLSession.shared.data(from: client.mediaURL(handback, start)),
+              let image = UIImage(data: data) else { return }
+        sketchBase = SketchBase(image: image)
     }
 }

@@ -91,6 +91,13 @@ struct APIClient {
         _ = try await write("/api/handbacks/\(handback.id)/replies", ["answers": answers])
     }
 
+    /// A comment on the revision being viewed, with what the user drew on it.
+    func comment(on entry: FeedEntry, body: String, sketch: String?) async throws {
+        var payload: [String: Any] = ["body": body]
+        if let sketch { payload["sketch"] = sketch }
+        _ = try await write("/api/entry/\(entry.id)/comments", payload)
+    }
+
     /// Puts a waiting handback aside, or brings it back. The agent isn't told.
     func setDismissed(_ handback: Handback, _ dismissed: Bool) async throws {
         var request = URLRequest(url: url("/api/handbacks/\(handback.id)/dismiss"))
@@ -145,6 +152,9 @@ struct APIClient {
 
     /// One attached screenshot or recording, streamed with byte ranges.
     func mediaURL(_ handback: Handback, _ index: Int) -> URL { url("/api/handbacks/\(handback.id)/media/\(index)") }
+
+    /// A drawing sent with a comment or a reply.
+    func sketchURL(_ name: String) -> URL { url("/api/sketches/\(AppLink.pathSegment(name))") }
 
     /// The stored file itself, sanitized by the viewer for HTML.
     func storeURL(_ entry: FeedEntry) -> URL { url("/api/store/\(entry.id)/") }
