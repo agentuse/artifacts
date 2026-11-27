@@ -25,7 +25,7 @@ import { deliverPendingComments, deliverPendingReplies, settleHandledHandbacks }
 import { rootDir, servePidPath } from "./paths.js";
 import { buildSafeSrcdoc, META_CSP } from "./sanitize.js";
 import { PREVIEW_WIDTHS, previewPath, resolveBundleFile } from "./store.js";
-import { allowShareRequest, deleteArtifactAndShare, forgetProjectAndShares, isSharingConfigured, listSharedArtifacts, removeSharedArtifact, sharingState, shareArtifact, ShareError, syncSharedArtifacts } from "./share.js";
+import { allowShareRequest, deleteArtifactAndShare, deleteHandbackAndReport, forgetProjectAndShares, isSharingConfigured, listSharedArtifacts, removeSharedArtifact, sharingState, shareArtifact, ShareError, syncSharedArtifacts } from "./share.js";
 
 export const DEFAULT_PORT = 7878;
 const HOST = "127.0.0.1";
@@ -581,6 +581,22 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       sendJson(res, { state: handback.state }, { "cache-control": "no-store" });
     } catch (e) {
       send(res, e instanceof CliError && e.code === "INVALID_INPUT" ? 400 : 500, (e as Error).message);
+    }
+    return;
+  }
+
+  // Deletes a handback and its report for good. Gated like deleting an artifact.
+  const handbackDelete = /^\/api\/handbacks\/(hb_[a-f0-9]+)$/.exec(pathname);
+  if (handbackDelete && req.method === "DELETE") {
+    if (!allowShareRequest(req)) {
+      send(res, 403, "Deleting requires a request from the viewer.");
+      return;
+    }
+    try {
+      sendJson(res, await deleteHandbackAndReport(handbackDelete[1]!), { "cache-control": "no-store" });
+    } catch (e) {
+      const missing = e instanceof CliError && e.code === "INVALID_INPUT";
+      send(res, missing ? 404 : e instanceof ShareError ? e.status : 500, (e as Error).message);
     }
     return;
   }

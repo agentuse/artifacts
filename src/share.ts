@@ -4,7 +4,9 @@ import { createHash, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { CliError } from "./errors.js";
 import { feedEntryRevisions, latestPerSlug, readFeedEntries, type ArtifactRef, type FeedEntry } from "./feed.js";
+import { deleteHandback, findHandback, readHandbacks } from "./handbacks.js";
 import { rootDir } from "./paths.js";
+import { forgetPushed } from "./push.js";
 import { bundleDir, deleteArtifact, forgetProjectArtifacts, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES } from "./store.js";
 
 export interface SharedArtifact { id: string; url: string }
@@ -294,6 +296,29 @@ export async function deleteArtifactAndShare(artifact: ArtifactRef) {
   if (!newest) throw new CliError("INVALID_INPUT", `no artifact "${artifact.slug}" in project ${artifact.projectId}`);
   const shareRevoked = await revokeArtifactShare(newest);
   return { ...await deleteArtifact(artifact), shareRevoked };
+}
+
+/**
+ * Deletes a handback for good, with the report attached to it: the report
+ * first, like any artifact delete (its share revoked before anything goes, so
+ * a failed revoke deletes nothing), unless another handback still shows the
+ * same report. Then every Inbox line and file of the handback, and its push
+ * record. What the agent itself kept (its transcript) is out of reach here.
+ */
+export async function deleteHandbackAndReport(handbackId: string) {
+  const handback = findHandback(handbackId);
+  if (!handback) throw new CliError("INVALID_INPUT", "That handback doesn't exist.");
+  const entries = readFeedEntries();
+  const reportOf = (entryId: string | undefined) => (entryId ? entries.find((e) => e.id === entryId) : undefined);
+  const report = reportOf(handback.visual?.entryId);
+  const reportInUse = !!report && readHandbacks().some((other) => {
+    const theirs = other.id !== handbackId ? reportOf(other.visual?.entryId) : undefined;
+    return theirs?.projectId === report.projectId && theirs.slug === report.slug;
+  });
+  const reportDeleted = report && !reportInUse ? await deleteArtifactAndShare(report) : undefined;
+  await deleteHandback(handbackId);
+  forgetPushed(handbackId);
+  return { deleted: handbackId, report: reportDeleted ? "deleted" : report ? "kept" : "none" };
 }
 
 /** Links go first here too. A failed revoke deletes nothing; the links already revoked stay revoked, and a retry finishes the rest. */

@@ -6,10 +6,11 @@ import { parseHandbackBlocks, writeHandbackBlocks } from "./handbackBlocks.js";
 import { CliError } from "./errors.js";
 import { appendJsonLine } from "./feed.js";
 import { captureOrigin, type AgentOrigin } from "./notify.js";
-import { handbackHtmlPath, handbackMediaDir, handbacksPath } from "./paths.js";
+import { withLock } from "./lock.js";
+import { handbackBlocksPath, handbackHtmlPath, handbackMediaDir, handbacksPath } from "./paths.js";
 import { resolveProject } from "./project.js";
 import { submitArtifact } from "./store.js";
-import { decodeSketch, saveSketch, sketchFile, type DecodedSketch } from "./sketches.js";
+import { decodeSketch, removeSketches, saveSketch, sketchFile, type DecodedSketch } from "./sketches.js";
 
 /**
  * A handback is what an agent leaves when it hands the thread back: a fixed
@@ -577,6 +578,45 @@ export function setHandbackDismissed(handbackId: string, dismissed: boolean): Ha
   }
   append({ type: dismissed ? "dismissed" : "restored", id: handbackId, at: new Date().toISOString() });
   return findHandback(handbackId)!;
+}
+
+/**
+ * Removes a handback from this Mac's Inbox as if it was never posted: every
+ * log line about it (the handback, its replies, their delivery and reads, its
+ * dismiss and supersede lines), its media, card HTML and components, and the
+ * drawings sent with its replies. A locked rewrite of the log, not a "deleted"
+ * line, because the user asked for it gone, not hidden; other lines are kept
+ * byte for byte, malformed ones included. Returns what was removed, so the
+ * caller can drop the attached report and the push record too.
+ */
+export async function deleteHandback(handbackId: string): Promise<Handback> {
+  return withLock(() => {
+    const handback = findHandback(handbackId);
+    if (!handback) throw new CliError("INVALID_INPUT", "That handback doesn't exist.");
+    const replyIds = new Set(handback.replies.map((r) => r.id));
+    const raw = fs.readFileSync(handbacksPath(), "utf8");
+    const kept = raw.split("\n").filter((text) => {
+      const line = parseLine(text);
+      if (!line) return text.trim() !== "";
+      if (line.type === "reply") return line.handbackId !== handbackId;
+      if (line.type === "delivered" || line.type === "read") return !replyIds.has(line.id);
+      return line.id !== handbackId;
+    });
+    const tmp = `${handbacksPath()}.tmp.${process.pid}`;
+    const fd = fs.openSync(tmp, "w");
+    try {
+      fs.writeFileSync(fd, kept.length ? kept.join("\n") + "\n" : "");
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, handbacksPath());
+    fs.rmSync(handbackMediaDir(handbackId), { recursive: true, force: true });
+    fs.rmSync(handbackHtmlPath(handbackId), { force: true });
+    fs.rmSync(handbackBlocksPath(handbackId), { force: true });
+    removeSketches(handback.replies.flatMap((r) => (r.sketch ? [r.sketch] : [])));
+    return handback;
+  });
 }
 
 /**

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileText } from "lucide-react";
-import { setHandbackDismissed } from "../api";
+import { deleteHandback, setHandbackDismissed } from "../api";
 import { ArtifactPreview } from "./Render";
 import { CardHtml } from "./CardHtml";
 import { Answers, Blocks, Lightbox, Mosaic, mediaShownElsewhere, replyState } from "./HandbackParts";
@@ -269,6 +269,17 @@ export function Inbox(props: {
     else props.onSelect(undefined);
   };
 
+  // Delete has its own confirm, so a mis-tap costs nothing, and there is no
+  // Undo: it is the "gone for good" the user asked for. It moves on like Dismiss.
+  const remove = async (h: Handback) => {
+    await deleteHandback(h.id);
+    if (undo?.id === h.id) setUndo(null);
+    const next = order[index + 1] ?? order[index - 1];
+    if (wide && next) props.onSelect(next.id, true);
+    else props.onSelect(undefined);
+    props.onReplied();
+  };
+
   return (
     <div className={"ib" + (props.focusId ? " ib-has-open" : "")}>
       <header className="ib-head">
@@ -343,6 +354,7 @@ export function Inbox(props: {
               onReplied={props.onReplied}
               onDismiss={(dismissed) => void dismiss(open, dismissed)}
               dismissError={dismissError}
+              onDelete={() => remove(open)}
             />
           )}
         </main>
@@ -458,6 +470,7 @@ function HandbackDetail(props: {
   onReplied: () => void;
   onDismiss: (dismissed: boolean) => void;
   dismissError: string | null;
+  onDelete: () => Promise<void>;
 }) {
   const h = props.handback;
   const report = h.visualEntry;
@@ -552,6 +565,7 @@ function HandbackDetail(props: {
           </div>
         )}
         {props.dismissError && <p className="hb-error">{props.dismissError}</p>}
+        <DeleteHandback waiting={waiting} hasReport={!!report} onDelete={props.onDelete} />
 
         {props.keys && (
           <p className="ib-keys">
@@ -562,6 +576,46 @@ function HandbackDetail(props: {
       </div>
       {lightbox !== null && <Lightbox handback={h} images={images} open={lightbox} onOpen={setLightbox} />}
     </article>
+  );
+}
+
+/** The quiet way out for good, behind a confirm that says what goes. */
+function DeleteHandback(props: { waiting: boolean; hasReport: boolean; onDelete: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!confirming) {
+    return (
+      <div className="ib-delete">
+        <button type="button" className="ib-delete-open" onClick={() => setConfirming(true)}>Delete handback…</button>
+      </div>
+    );
+  }
+  const confirm = async () => {
+    setDeleting(true);
+    setError(null);
+    try {
+      await props.onDelete();
+    } catch (e) {
+      setError((e as Error).message || "Delete failed. Try again.");
+      setDeleting(false);
+    }
+  };
+  return (
+    <div className="ib-delete-confirm" role="alertdialog" aria-labelledby="ib-delete-title" aria-describedby="ib-delete-text">
+      <p id="ib-delete-title"><b>Delete this handback for good?</b></p>
+      <p id="ib-delete-text">
+        Its replies, screenshots{props.hasReport ? ", report" : ""} and drawings are removed from this Mac and can't be brought back.
+        {props.waiting && " The agent is still waiting and won't get an answer."}
+      </p>
+      <div className="ib-delete-actions">
+        <button type="button" className="btn" disabled={deleting} onClick={() => setConfirming(false)}>Keep</button>
+        <button type="button" className="btn btn-danger" disabled={deleting} onClick={() => void confirm()}>
+          {deleting ? "Deleting…" : "Delete"}
+        </button>
+      </div>
+      {error && <p className="hb-error">{error}</p>}
+    </div>
   );
 }
 

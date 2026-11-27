@@ -21,6 +21,8 @@ struct HandbackDetailView: View {
     @State private var sketch: Sketch?
     @State private var sketchBase: SketchBase?
     @State private var contentFrame: CGRect = .zero
+    @State private var confirmingDelete = false
+    @State private var deleteError: String?
 
     private var index: Int? { order.firstIndex { $0.id == handback.id } }
     private var images: [Int] { (handback.media ?? []).indices.filter { handback.media![$0].type == .image } }
@@ -117,6 +119,19 @@ struct HandbackDetailView: View {
                 if handback.needsYou {
                     quietAction("Answered it in the terminal, or nothing to say?", button: "Dismiss") { dismiss() }
                 }
+                HStack {
+                    Spacer(minLength: 0)
+                    Button(role: .destructive) { confirmingDelete = true } label: {
+                        Text("Delete handback…")
+                            .font(.ui(.subheadline))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                }
+                if let deleteError {
+                    Text(deleteError).font(.ui(.footnote)).foregroundStyle(Theme.badText)
+                }
             }
             .padding(.horizontal, Platform.isMac ? 32 : 16)
             .padding(.top, Platform.isMac ? 16 : 4)
@@ -126,6 +141,12 @@ struct HandbackDetailView: View {
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
         .background(Color(.systemBackground))
+        .confirmationDialog("Delete this handback for good?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { delete() }
+            Button("Keep", role: .cancel) {}
+        } message: {
+            Text(deleteMessage)
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !Platform.isMac {
@@ -323,6 +344,25 @@ struct HandbackDetailView: View {
         Task {
             await model.setDismissed(handback, true)
             if let next { select(next.id) } else { close() }
+        }
+    }
+
+    private var deleteMessage: String {
+        let what = handback.visualEntry == nil ? "Its replies, screenshots and drawings" : "Its replies, screenshots, report and drawings"
+        let waiting = handback.needsYou ? " The agent is still waiting and won't get an answer." : ""
+        return "\(what) are removed from the Mac and can't be brought back.\(waiting)"
+    }
+
+    /// Like Dismiss, it moves on to the next handback, or back to the list.
+    private func delete() {
+        let next = index.flatMap { i in order.indices.contains(i + 1) ? order[i + 1] : i > 0 ? order[i - 1] : nil }
+        Task {
+            do {
+                try await model.delete(handback)
+                if let next { select(next.id) } else { close() }
+            } catch {
+                deleteError = error.localizedDescription
+            }
         }
     }
 

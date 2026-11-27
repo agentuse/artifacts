@@ -66,6 +66,14 @@ final class AppModel {
         }
     }
 
+    /// Gone for good. No Undo: the confirm before it is the safety.
+    func delete(_ handback: Handback) async throws {
+        guard let client else { return }
+        try await client.deleteHandback(handback)
+        if undoDismiss?.id == handback.id { undoDismiss = nil }
+        await refresh()
+    }
+
     // MARK: Push
 
     func registerPush(token: String) async {

@@ -293,6 +293,12 @@ function writeState(state: PushState): void {
   fs.renameSync(tmp, pushStatePath());
 }
 
+/** Drops a deleted handback from the record of what was pushed. */
+export function forgetPushed(handbackId: string): void {
+  const state = readState();
+  if (state?.pushed.includes(handbackId)) writeState({ pushed: state.pushed.filter((id) => id !== handbackId) });
+}
+
 /** Apple says this token will never work again. */
 function tokenIsDead(result: PushResult): boolean {
   return result.status === 410 || result.reason === "BadDeviceToken" || result.reason === "Unregistered" || result.reason === "DeviceTokenNotForTopic";

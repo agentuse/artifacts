@@ -194,6 +194,14 @@ export async function deleteArtifact(entryId: string): Promise<void> {
     throw new Error("The artifact server is out of date. Rebuild and restart it.");
   }
 }
+/** Deletes a handback for good, with its replies, files and attached report. */
+export async function deleteHandback(id: string): Promise<void> {
+  const response = await fetch(`/api/handbacks/${encodeURIComponent(id)}`, { method: "DELETE", headers: managementHeaders });
+  if (!response.ok) throw new Error(await response.text());
+  if (!response.headers.get("content-type")?.includes("application/json")) {
+    throw new Error("The artifact server is out of date. Rebuild and restart it.");
+  }
+}
 export async function removeSharedArtifact(id: string): Promise<void> {
   const response = await fetch(`/api/shares/${encodeURIComponent(id)}`, { method: "DELETE", headers: managementHeaders });
   if (!response.ok) throw new Error(await response.text());

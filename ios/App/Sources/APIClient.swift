@@ -112,6 +112,16 @@ struct APIClient {
         _ = try await send(request)
     }
 
+    /// Deletes a handback for good, with its replies, files and attached report.
+    func deleteHandback(_ handback: Handback) async throws {
+        var request = URLRequest(url: url("/api/handbacks/\(handback.id)"))
+        request.httpMethod = "DELETE"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "x-artifacts-share")
+        request.setValue(origin, forHTTPHeaderField: "Origin")
+        _ = try await send(request)
+    }
+
     /// Tells the Mac where to push. Returns whether the Mac has its APNs key.
     func registerDevice(token: String) async throws -> Bool {
         #if DEBUG
