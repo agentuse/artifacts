@@ -1944,3 +1944,17 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
 .ib-lightbox-bar { display: flex; align-items: center; gap: 8px; color: #fff; }
 .ib-lightbox-name { font-size: 14px; opacity: 0.85; max-width: 50vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ib-lightbox-btn { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0 12px; border: none; border-radius: 10px; background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+
+/* A drawing sent from the app, inside a comment or a reply bubble. */
+.sketch-image {
+  display: block;
+  margin: 6px 0;
+  max-width: 100%;
+}
+.sketch-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+}

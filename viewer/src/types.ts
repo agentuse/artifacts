@@ -60,6 +60,8 @@ export interface Comment {
   rev: number;
   body: string;
   quote?: CommentQuote;
+  /** What the user drew, served from /api/sketches/:name. */
+  sketch?: string;
   createdAt: string;
   notifiedAt?: string;
   resolvedAt?: string;
@@ -114,6 +116,8 @@ export interface HandbackReply {
   text?: string;
   /** A checklist answered step by step. */
   steps?: StepResult[];
+  /** What the user drew, served from /api/sketches/:name. */
+  sketch?: string;
   createdAt: string;
   deliveredAt?: string;
   readAt?: string;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 
 import { X } from "lucide-react";
 import { postComment, resolveComment } from "../api";
 import { RelativeTime } from "./RelativeTime";
+import { SketchImage } from "./SketchImage";
 import type { Comment, CommentQuote, FeedEntry } from "../types";
 
 /**
@@ -121,7 +122,8 @@ export function CommentsSheet(props: {
           props.comments.map((comment) => (
             <article key={comment.id} className={"comment" + (comment.resolvedAt ? " resolved" : "")}>
               {comment.quote ? <blockquote className="comment-quote">{comment.quote.text}</blockquote> : null}
-              <p className="comment-body">{comment.body}</p>
+              {comment.sketch ? <SketchImage name={comment.sketch} /> : null}
+              {comment.body ? <p className="comment-body">{comment.body}</p> : null}
               <div className="comment-meta">
                 <span>{commentStatus(comment)}</span>
                 <span aria-hidden="true">·</span>

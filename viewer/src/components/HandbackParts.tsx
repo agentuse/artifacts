@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowUp, Check, ChevronLeft, ChevronRight, CircleCheck, Info, MoveHorizontal, OctagonAlert, X } from "lucide-react";
 import { postHandbackReplies, type ReplyAnswer } from "../api";
+import { SketchImage } from "./SketchImage";
 import type { Handback, HandbackAsk, HandbackBlock, HandbackOption, HandbackReply, StepResult } from "../types";
 
 /**
@@ -510,6 +511,7 @@ function Ask(props: {
               <b>{broken.length ? words.someBroken(broken.join(", ")) : words.allWorks}</b>
             )}
             {reply.text && <span>{reply.text}</span>}
+            {reply.sketch && <SketchImage name={reply.sketch} />}
           </div>
           <span className="hbx-sent">{replyState(reply)}</span>
         </div>

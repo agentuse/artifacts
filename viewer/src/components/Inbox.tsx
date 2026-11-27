@@ -422,6 +422,7 @@ function InboxRow(props: { handback: Handback; selected: boolean; time: string; 
               You: {chosen ? <strong>{chosen}</strong> : null}
               {chosen && lastReply.text ? " · " : null}
               {lastReply.text ? `“${lastReply.text}”` : null}
+              {lastReply.sketch ? (chosen || lastReply.text ? " + drawing" : "a drawing") : null}
               {` · ${replyState(lastReply).toLowerCase()}`}
             </span>
           </span>
