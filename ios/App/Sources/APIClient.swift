@@ -109,7 +109,9 @@ struct APIClient {
         #else
         let environment = "production"
         #endif
-        let data = try await write("/api/devices", ["token": token, "environment": environment, "name": UIDevice.current.name])
+        var body: [String: Any] = ["token": token, "environment": environment, "name": UIDevice.current.name]
+        if Platform.isMac { body["platform"] = "mac" }
+        let data = try await write("/api/devices", body)
         struct Reply: Decodable { let pushConfigured: Bool }
         return try JSONDecoder.api.decode(Reply.self, from: data).pushConfigured
     }

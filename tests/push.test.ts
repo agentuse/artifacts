@@ -98,6 +98,39 @@ describe("push notifications", () => {
     }
   });
 
+  it("rings the Mac app while the user is at the Mac and the phone while away, never both", async () => {
+    const apns = await fakeApns();
+    process.env.ARTIFACTS_APNS_HOST = apns.url;
+    const mac = "b".repeat(64);
+    try {
+      addDevice({ token: TOKEN, environment: "development", name: "iPhone" });
+      addDevice({ token: mac, environment: "development", name: "iPad", platform: "mac" });
+      await deliverPendingPushes(); // baseline
+      let atMac: boolean | undefined = true;
+      const ask = async () => atMac;
+      await postHandback(decide, { cwd: project });
+      expect(await deliverPendingPushes(Date.now(), ask)).toBe(1);
+      atMac = false;
+      await postHandback({ ...decide, title: "Away" }, { cwd: tempProjectDir() });
+      expect(await deliverPendingPushes(Date.now(), ask)).toBe(1);
+      atMac = undefined;
+      await postHandback({ ...decide, title: "Unknown" }, { cwd: tempProjectDir() });
+      expect(await deliverPendingPushes(Date.now(), ask)).toBe(2);
+      expect(apns.received.slice(0, 2).map((r) => r.path)).toEqual([`/3/device/${mac}`, `/3/device/${TOKEN}`]);
+      expect(new Set(apns.received.slice(2).map((r) => r.path))).toEqual(new Set([`/3/device/${mac}`, `/3/device/${TOKEN}`]));
+    } finally {
+      await apns.close();
+    }
+  });
+
+  it("writes nothing when an app registers again unchanged", () => {
+    addDevice({ token: TOKEN, environment: "development", name: "iPhone" });
+    addDevice({ token: TOKEN, environment: "development", name: "iPhone" });
+    expect(fs.readFileSync(path.join(root, "devices.jsonl"), "utf8").trim().split("\n")).toHaveLength(1);
+    addDevice({ token: TOKEN, environment: "development", name: "iPhone", platform: "mac" });
+    expect(readDevices()).toMatchObject([{ platform: "mac" }]);
+  });
+
   it("drops a device Apple says is gone", async () => {
     const apns = await fakeApns(410, "Unregistered");
     process.env.ARTIFACTS_APNS_HOST = apns.url;

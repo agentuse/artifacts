@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { execFile } from "node:child_process";
 import http2 from "node:http2";
 import path from "node:path";
 import { CliError } from "./errors.js";
@@ -24,6 +25,8 @@ export interface Device {
   name?: string;
   /** Debug builds get development tokens, which only Apple's sandbox accepts. */
   environment: ApnsEnvironment;
+  /** The Mac app (Mac Catalyst). Missing means a phone or an iPad. */
+  platform?: "mac";
   addedAt: string;
   removed?: boolean;
 }
@@ -53,7 +56,7 @@ export function readDevices(): Device[] {
   return [...byToken.values()].filter((d) => !d.removed);
 }
 
-export function parseDeviceInput(input: unknown): Pick<Device, "token" | "name" | "environment"> {
+export function parseDeviceInput(input: unknown): Pick<Device, "token" | "name" | "environment" | "platform"> {
   const body = (input ?? {}) as Record<string, unknown>;
   const token = typeof body.token === "string" ? body.token.trim().toLowerCase() : "";
   if (!TOKEN.test(token)) throw new CliError("INVALID_INPUT", "`token` must be the device token in hex.");
@@ -62,7 +65,7 @@ export function parseDeviceInput(input: unknown): Pick<Device, "token" | "name" 
     throw new CliError("INVALID_INPUT", "`environment` must be development or production.");
   }
   const name = typeof body.name === "string" ? body.name.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 80) : undefined;
-  return { token, environment, ...(name ? { name } : {}) };
+  return { token, environment, ...(name ? { name } : {}), ...(body.platform === "mac" ? { platform: "mac" as const } : {}) };
 }
 
 function appendDevice(device: Device): void {
@@ -70,8 +73,12 @@ function appendDevice(device: Device): void {
   fs.appendFileSync(devicesPath(), JSON.stringify(device) + "\n");
 }
 
+/** The app registers on every launch, so an unchanged registration writes nothing. */
 export function addDevice(input: unknown): Device {
-  const device: Device = { ...parseDeviceInput(input), addedAt: new Date().toISOString() };
+  const parsed = parseDeviceInput(input);
+  const known = readDevices().find((d) => d.token === parsed.token);
+  if (known && known.environment === parsed.environment && known.name === parsed.name && known.platform === parsed.platform) return known;
+  const device: Device = { ...parsed, addedAt: new Date().toISOString() };
   appendDevice(device);
   return device;
 }
@@ -242,6 +249,32 @@ export async function sendPush(config: ApnsConfig, device: Device, payload: Reco
 
 // ---------------------------------------------------------------- delivery
 
+/** Active at this Mac within this long counts as being at it. */
+const AT_MAC_IDLE_MS = 2 * 60 * 1000;
+
+/** Whether someone used this Mac's keyboard or mouse lately; undefined when it can't tell. */
+export function userIsAtMac(): Promise<boolean | undefined> {
+  return new Promise((resolve) => {
+    execFile("ioreg", ["-c", "IOHIDSystem", "-d", "4"], { timeout: 5_000 }, (error, stdout) => {
+      const idleNs = /"HIDIdleTime" = (\d+)/.exec(stdout ?? "")?.[1];
+      resolve(error || !idleNs ? undefined : Number(idleNs) / 1e6 < AT_MAC_IDLE_MS);
+    });
+  });
+}
+
+/**
+ * The server runs on the user's Mac, so it knows where they are: at the Mac,
+ * only the Mac app rings; away, only the phones do. Ringing both was every
+ * handback arriving twice. Unknown presence, or only one kind registered,
+ * sends to all.
+ */
+export function pushTargets(devices: Device[], atMac: boolean | undefined): Device[] {
+  const macs = devices.filter((d) => d.platform === "mac");
+  const others = devices.filter((d) => d.platform !== "mac");
+  if (!macs.length || !others.length || atMac === undefined) return devices;
+  return atMac ? macs : others;
+}
+
 interface PushState { pushed: string[] }
 
 function readState(): PushState | undefined {
@@ -270,7 +303,7 @@ function tokenIsDead(result: PushResult): boolean {
  * records what exists, so turning push on doesn't replay the Inbox. A send that
  * fails on the network is retried on the next run, for up to an hour.
  */
-export async function deliverPendingPushes(now = Date.now()): Promise<number> {
+export async function deliverPendingPushes(now = Date.now(), atMac: () => Promise<boolean | undefined> = userIsAtMac): Promise<number> {
   const config = apnsConfig();
   if (!config) return 0;
   const all = readHandbacks();
@@ -282,7 +315,8 @@ export async function deliverPendingPushes(now = Date.now()): Promise<number> {
   const done = new Set(state.pushed);
   const fresh = all.filter((h) => !done.has(h.id)).reverse(); // oldest first
   if (!fresh.length) return 0;
-  const devices = readDevices();
+  const registered = readDevices();
+  const devices = registered.some((d) => d.platform === "mac") ? pushTargets(registered, await atMac()) : registered;
   const waiting = waitingCount(all);
   let sent = 0;
   for (const h of fresh) {
