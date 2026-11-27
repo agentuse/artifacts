@@ -30,10 +30,10 @@ import { inferFileType, inferType, type ArtifactType } from "./validation.js";
  * mean "this is what was submitted at that moment", which a mutable file
  * cannot promise. The copy makes both true, and makes revisions free.
  */
-export const MAX_BUNDLE_BYTES = 25 * 1024 * 1024;
-export const MAX_BUNDLE_FILES = 200;
-/** One submitted file (a final render, a recording) may be far bigger than a bundle. */
 export const MAX_SINGLE_FILE_BYTES = 2 * 1024 * 1024 * 1024;
+/** A bundle streams like a single file, so it gets the same byte cap; sharing has its own, smaller one. */
+export const MAX_BUNDLE_BYTES = MAX_SINGLE_FILE_BYTES;
+export const MAX_BUNDLE_FILES = 200;
 const IMAGE_HEADER_BYTES = 256 * 1024;
 export const DEFAULT_KEEP_REVISIONS = 3;
 /** Every width a thumbnail can be generated at. */

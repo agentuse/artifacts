@@ -7,7 +7,7 @@ import { feedEntryRevisions, latestPerSlug, readFeedEntries, type ArtifactRef, t
 import { deleteHandback, findHandback, readHandbacks } from "./handbacks.js";
 import { rootDir } from "./paths.js";
 import { forgetPushed } from "./push.js";
-import { bundleDir, deleteArtifact, forgetProjectArtifacts, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES } from "./store.js";
+import { bundleDir, deleteArtifact, forgetProjectArtifacts, MAX_BUNDLE_FILES } from "./store.js";
 
 export interface SharedArtifact { id: string; url: string }
 interface ShareRecord extends SharedArtifact { rev: number; contentHash: string }
@@ -176,6 +176,9 @@ async function upload(entry: FeedEntry, origin: string, key: string, scope: stri
   return shared;
 }
 
+/** The cloud's own limit, and prepareBundle holds every file in memory, so it stays well under the local cap. */
+const MAX_SHARE_BYTES = 25 * 1024 * 1024;
+
 function prepareBundle(entry: FeedEntry) {
   const root = bundleDir(entry);
   const files: Array<{ path: string; bytes: Buffer }> = [];
@@ -189,7 +192,7 @@ function prepareBundle(entry: FeedEntry) {
       if (!ent.isFile()) throw new ShareError(400, "The stored bundle contains an unsupported filesystem entry.");
       // Check before reading so externally modified stores cannot exhaust memory.
       size += fs.statSync(abs).size;
-      if (size > MAX_BUNDLE_BYTES || files.length >= MAX_BUNDLE_FILES) throw new ShareError(413, "The artifact exceeds the 25 MiB or 200-file sharing limit.");
+      if (size > MAX_SHARE_BYTES || files.length >= MAX_BUNDLE_FILES) throw new ShareError(413, "The artifact exceeds the 25 MiB or 200-file sharing limit.");
       files.push({ path: rel, bytes: fs.readFileSync(abs) });
     }
   }

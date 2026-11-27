@@ -185,7 +185,7 @@ describe("submitArtifact", () => {
     const clip = write(project, "big/clip.mp4", "");
     fs.truncateSync(clip, MAX_BUNDLE_BYTES);
     await expect(submitArtifact({ target: path.join(project, "big") })).rejects.toThrow(
-      /bundle is larger than 25MB/i,
+      /bundle is larger than 2048MB/i,
     );
     expect(fs.existsSync(storeDir())).toBe(false);
     expect(readFeedEntries()).toHaveLength(0);

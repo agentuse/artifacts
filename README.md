@@ -70,7 +70,7 @@ The agent writes the file, then submits it:
 npx @agentuse/artifacts submit tmp/customer-report --tag client-acme
 ```
 
-A directory is submitted as one bundle: `index.html` plus its CSS, images, fonts, audio, video, and `.vtt` captions, so relative paths keep working. Media files are support assets, never entry candidates, and count toward the 25 MiB and 200-file bundle limits. Oversized bundles fail before copying. A single file works too. `submit` prints the artifact's URL.
+A directory is submitted as one bundle: `index.html` plus its CSS, images, fonts, audio, video, and `.vtt` captions, so relative paths keep working. Media files are support assets, never entry candidates, and count toward the 2 GiB and 200-file bundle limits. Oversized bundles fail before copying. A single file works too. `submit` prints the artifact's URL.
 
 Open the feed:
 
@@ -109,8 +109,8 @@ Submit a directory to include supplementary files. CSV, TSV, text, Office
 documents (`.xlsx`, `.docx`, `.pptx`), ZIP files, PDFs, and supported visual assets
 are retained with the bundle. Reference them using relative links such as
 `./supplements/data.csv`. Files outside the submitted directory are not uploaded.
-The existing 25 MiB and 200-file bundle limits apply. The initial cloud renderer
-also limits HTML/Markdown files to 2 MiB and displays static content: scripts and
+Sharing allows bundles up to 25 MiB and 200 files, smaller than the 2 GiB a
+local bundle may be. The initial cloud renderer also limits HTML/Markdown files to 2 MiB and displays static content: scripts and
 external CDN resources are blocked, so JavaScript dashboards may differ from the
 local viewer.
 

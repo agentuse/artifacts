@@ -78,7 +78,7 @@ tmp/customer-report/
 
 If a directory has several renderable files and no `index.*`, `submit` fails and asks for one. That is deliberate: an artifact has exactly one thing to open.
 
-Limits: 25MB and 200 files per directory bundle, including media and captions; 2GB for a single file. Oversized bundles fail before copying. `node_modules`, `.git`, `dist`, `build`, and dotfiles are skipped.
+Limits: 2GB and 200 files per directory bundle, including media and captions; 2GB for a single file. Sharing a bundle to the cloud is limited to 25MB. Oversized bundles fail before copying. `node_modules`, `.git`, `dist`, `build`, and dotfiles are skipped.
 
 A file named `sample-1.mp4` or `final-link.mp4` gets a useless humanized title, so always pass `--title` for media and plain files: say what it is and which piece or task it belongs to (`--title "ChatGPT routine short: sample 1"`).
 
