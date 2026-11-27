@@ -64,18 +64,30 @@ struct FeedView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Picker("Project", selection: $project) {
-                            Text("All projects").tag(String?.none)
-                            ForEach(projects, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
-                        }
-                        .pickerStyle(.menu)
-                        Picker("Tag", selection: $tag) {
-                            Text("Any tag").tag(String?.none)
-                            ForEach(tags, id: \.tag) { facet in
-                                Text("\(facet.tag)  \(facet.count)").tag(String?.some(facet.tag))
+                        // Submenus, not menu-style pickers: under the Mac idiom a menu
+                        // picker turns into a pop-up button and the Tag one never showed.
+                        Menu {
+                            Picker("Project", selection: $project) {
+                                Text("All projects").tag(String?.none)
+                                ForEach(projects, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
                             }
+                            .pickerStyle(.inline)
+                        } label: {
+                            Text("Project")
+                            Text(project.map { id in projects.first { $0.id == id }?.name ?? "This project" } ?? "All projects")
                         }
-                        .pickerStyle(.menu)
+                        Menu {
+                            Picker("Tag", selection: $tag) {
+                                Text("Any tag").tag(String?.none)
+                                ForEach(tags, id: \.tag) { facet in
+                                    Text("\(facet.tag)  \(facet.count)").tag(String?.some(facet.tag))
+                                }
+                            }
+                            .pickerStyle(.inline)
+                        } label: {
+                            Text("Tag")
+                            Text(tag ?? "Any tag")
+                        }
                         if isFiltered {
                             Button("Clear filters", systemImage: "xmark.circle", action: clearFilters)
                         }
