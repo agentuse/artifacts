@@ -440,7 +440,7 @@ function removePreviews(entry: FeedEntry): void {
   for (const width of PREVIEW_WIDTHS) fs.rmSync(previewPath(entry, width), { force: true });
 }
 
-function removeBundle(entry: FeedEntry): void {
+export function removeBundle(entry: FeedEntry): void {
   removePreviews(entry);
   rmDir(bundleDir(entry));
   // Drop the slug directory too once its last revision is gone.

@@ -6,6 +6,7 @@ import { CliError } from "./errors.js";
 import { feedEntryRevisions, latestPerSlug, readFeedEntries, type ArtifactRef, type FeedEntry } from "./feed.js";
 import { deleteHandback, findHandback, readHandbacks } from "./handbacks.js";
 import { rootDir } from "./paths.js";
+import { readPurges } from "./purge.js";
 import { forgetPushed } from "./push.js";
 import { bundleDir, deleteArtifact, forgetProjectArtifacts, MAX_BUNDLE_FILES } from "./store.js";
 
@@ -109,7 +110,7 @@ export async function syncSharedArtifacts(): Promise<{ updated: number; failed: 
   const result = { updated: 0, failed: [] as Array<{ entry: FeedEntry; error: unknown }> };
   if (!isSharingConfigured()) return result;
   for (const entry of latestPerSlug(readFeedEntries())) {
-    if (sharingState(entry).state !== "update") continue;
+    if (sharingState(entry).state !== "update" || readPurges().entries.has(entry.id)) continue;
     try { await shareArtifact(entry, { existingOnly: true }); result.updated++; }
     catch (error) {
       // Revoked in the cloud: the card is back to "share", which is not a failure.

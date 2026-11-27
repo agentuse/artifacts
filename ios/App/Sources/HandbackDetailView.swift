@@ -25,7 +25,7 @@ struct HandbackDetailView: View {
     @State private var deleteError: String?
 
     private var index: Int? { order.firstIndex { $0.id == handback.id } }
-    private var images: [Int] { (handback.media ?? []).indices.filter { handback.media![$0].type == .image } }
+    private var images: [Int] { (handback.media ?? []).indices.filter { handback.media![$0].type == .image && !handback.isPurged($0) } }
 
     var body: some View {
         ScrollView {
@@ -68,7 +68,7 @@ struct HandbackDetailView: View {
                             Image(systemName: "doc.text")
                                 .frame(width: 36, height: 36)
                                 .background(BlockStyle.soft, in: RoundedRectangle(cornerRadius: 10))
-                            Text("Open report: \(entry.title)").font(.ui(.body).weight(.semibold)).multilineTextAlignment(.leading)
+                            Text(entry.purgedAt == nil ? "Open report: \(entry.title)" : "Report deleted to free space: \(entry.title)").font(.ui(.body).weight(.semibold)).multilineTextAlignment(.leading)
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Theme.tertiaryText)
                         }
@@ -622,7 +622,7 @@ struct OptionCard: View {
             .buttonStyle(.plain)
             .disabled(!enabled)
             .accessibilityAddTraits(chosen ? .isSelected : [])
-            if let m = option.media, handback.media?[safe: m]?.type == .image, let client = model.client {
+            if let m = option.media, handback.media?[safe: m]?.type == .image, !handback.isPurged(m), let client = model.client {
                 Button { open(m) } label: {
                     AsyncImage(url: client.mediaURL(handback, m)) { phase in
                         if let image = phase.image { image.resizable().scaledToFill() } else { BlockStyle.soft2 }

@@ -182,6 +182,7 @@ Every command supports `--json`.
 | `artifacts import [dir]` | Submit everything already in the project-local `<dir>/.agentuse/artifacts/`. |
 | `artifacts delete <slug> [--project <id>]` | Delete one artifact: every revision, its comments and pin, and any cloud share. |
 | `artifacts prune [--keep N]` | Delete superseded revisions from the store (default: keep 3). |
+| `artifacts purge [--larger-than SIZE] [--older-than AGE] [--dry-run]` | Free disk: delete stored revisions and handback media by size and age, largest first. The feed and Inbox show them as deleted. Skips pinned artifacts and handbacks waiting for an answer. |
 | `artifacts open [--port N] [--detach] [--no-browser]` | Start or reuse the viewer and open this project's feed. |
 | `artifacts url [--all]` | Print the feed URL, filtered to the current project unless `--all`. |
 | `artifacts serve [--port N] [--detach] [--stop] [--fail-if-running]` | Manage only the local viewer server. |

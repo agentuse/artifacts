@@ -42,6 +42,7 @@ Everything lives under `rootDir()` (default `~/.agentuse/artifacts/`, overridabl
 - `apns/`, the APNs key and its settings, owner-only.
 - `pins.jsonl`, the append-only pin log (`src/pins.ts`). The last line per project + slug wins.
 - `handbacks.jsonl`, the append-only handback log (`src/handbacks.ts`). Replies, their delivery and a superseded handback are later lines, folded on read.
+- `purges.jsonl`, what `artifacts purge` deleted to free space (`src/purge.ts`): an entry id, or a handback id + media index. The feed line and the handback stay.
 - `preview-cache/`, generated WebP thumbnails, keyed by entry id + contentHash + width.
 - `.lock`, advisory lock for whole-file feed rewrites.
 - `.serve.pid`, JSON record of the running viewer server (pid + port + startedAt).
@@ -71,6 +72,10 @@ The cost is disk. `pruneStore()` (CLI: `artifacts prune`) keeps the newest N rev
 - The copy goes to a `.tmp.<pid>` sibling and is renamed into place, so a crash mid-copy can't leave a half-written bundle behind a feed line that points at it.
 - **Dedupe requires content *and* metadata to match.** Same `contentHash` + same title + same tags → return the existing entry, `deduped: true`, no new line. A changed title or tag is a real edit and becomes a revision. This is what keeps agent re-runs from spamming the feed while still letting a re-tag land.
 - `deriveTitle()` precedence: `--title`, frontmatter `title:`, first `#` heading (fenced code blocks skipped, READMEs are full of `# comment` lines), HTML `<title>` then `<h1>`, humanized slug.
+
+### Purging to free space (`src/purge.ts`)
+
+`artifacts purge --larger-than 20MB --older-than 14d [--dry-run]` deletes the stored files of artifact revisions and single handback screenshots or videos, largest first; given both filters, an item must match both, and it refuses to run with neither. Unlike `prune` and `delete` it keeps the feed line and the handback, so both clients can say "Deleted to free space" where the file was instead of a broken page or a silent gap. It writes a `purges.jsonl` line before removing the files. The server adds `purgedAt` to entries and media, answers 410 for their files, and folds `purgesStamp()` into the feed, entry and handback ETags. It skips pinned artifacts and handbacks still in Needs you, with their reports, because those are what the user still needs. Resubmitting identical content after a purge makes a new revision (dedupe needs the bundle on disk), and share sync skips a purged revision. Run by hand for now; nothing schedules it.
 
 ### Feed-rewrite concurrency
 

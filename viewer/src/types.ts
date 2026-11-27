@@ -32,6 +32,8 @@ export interface FeedEntry {
   naturalHeight?: number;
   /** A published cloud copy exists, including when this revision needs an update. */
   cloudShared?: boolean;
+  /** `artifacts purge` deleted the stored files to free space; the entry stays so the history reads true. */
+  purgedAt?: string;
 }
 
 export interface FeedPage {
@@ -153,7 +155,7 @@ export interface Handback {
   agent?: string;
   visual?: { entryId: string; slug: string };
   /** Screenshots and recordings, served from /api/handbacks/:id/media/:index. */
-  media?: Array<{ name: string; type: "image" | "video"; bytes: number }>;
+  media?: Array<{ name: string; type: "image" | "video"; bytes: number; purgedAt?: string }>;
   /** The card carries its own HTML, fetched from /api/handbacks/:id/html. */
   hasHtml?: boolean;
   blocks?: HandbackBlock[];

@@ -43,6 +43,10 @@ export function handbackMediaDir(id: string): string {
 export function sketchesDir(): string {
   return path.join(rootDir(), "sketches");
 }
+/** Append-only log of what `artifacts purge` deleted to free space. The feed line and handback stay. */
+export function purgesPath(): string {
+  return path.join(rootDir(), "purges.jsonl");
+}
 /** Append-only pin log. A pin outlives any one revision, so it isn't feed state. */
 export function pinsPath(): string {
   return path.join(rootDir(), "pins.jsonl");

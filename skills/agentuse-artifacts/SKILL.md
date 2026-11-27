@@ -101,6 +101,7 @@ Re-submitting byte-identical content with the same title and tags is a no-op, it
 | `import [dir]` | One-shot migration: submit everything already in the project-local `<dir>/.agentuse/artifacts/`. |
 | `delete <slug> [--project <id>]` | Delete one artifact: every revision, its comments and pin, and any cloud share. Only when the user asks. |
 | `prune [--keep N]` | Delete superseded revisions from the store (default: keep 3 per artifact). |
+| `purge [--larger-than SIZE] [--older-than AGE] [--dry-run]` | Free disk by deleting stored files by size and age; the feed and Inbox show them as deleted. Only when the user asks; run `--dry-run` first and show the list. |
 | `open [--port N] [--detach] [--no-browser]` | Ensure the viewer is running, open the feed filtered to this project. |
 | `url [--all]` | Print the feed URL, filtered to the current project unless `--all`. |
 | `serve [--port N] [--detach] [--stop] [--fail-if-running]` | Start/stop the viewer server only. |

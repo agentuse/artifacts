@@ -342,7 +342,7 @@ function DetailHead(props: {
       ) : (
         <h1 className="detail-title plain">{props.title}</h1>
       )}
-      {entry && props.sharingEnabled && <ShareButton key={entry.id} entryId={entry.id} sharing={props.sharing} />}
+      {entry && props.sharingEnabled && !entry.purgedAt && <ShareButton key={entry.id} entryId={entry.id} sharing={props.sharing} />}
       {/* One way in per artifact: HTML starts at picking, whose bar links to the full list. */}
       {props.onTogglePickElement ? (
         <button
@@ -544,6 +544,7 @@ function Actions(props: {
             <FileText size={14} strokeWidth={2} />
             <span>Copy source path</span>
           </button>
+          {props.entry.purgedAt ? null : <>
           {isTextEntry(props.entry) || isPlainTextEntry(props.entry) || props.entry.type === "html" ? (
             <button
               type="button"
@@ -583,6 +584,7 @@ function Actions(props: {
             <FileText size={14} strokeWidth={2} />
             <span>Open standalone</span>
           </a>
+          </>}
           {props.sharedUrl ? (
             <button
               type="button"

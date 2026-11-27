@@ -84,6 +84,12 @@ struct ArtifactPreview: View {
     var body: some View {
         GeometryReader { proxy in
             Group {
+                if entry.purgedAt != nil {
+                    Text("Deleted to free space")
+                        .font(.ui(.footnote))
+                        .foregroundStyle(Theme.tertiaryText)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                } else {
                 switch preview {
                 case .some(.image(let image)):
                     if isPage {
@@ -121,10 +127,12 @@ struct ArtifactPreview: View {
                 case .none:
                     Color.clear
                 }
+                }
             }
             .clipped()
         }
         .task(id: entry.id) {
+            guard entry.purgedAt == nil else { return }
             preview = await PreviewStore.shared.preview(for: entry, client: client)
         }
     }

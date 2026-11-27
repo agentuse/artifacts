@@ -104,6 +104,8 @@ struct HandbackMedia: Decodable, Hashable {
     let name: String
     let type: Kind
     let bytes: Int
+    /// `artifacts purge` deleted the file to free space; the handback keeps its place.
+    let purgedAt: Date?
 }
 
 struct Handback: Decodable, Identifiable, Hashable {
@@ -191,6 +193,8 @@ struct FeedEntry: Decodable, Identifiable, Hashable {
     let type: String
     let entry: String
     let submittedAt: Date
+    /// `artifacts purge` deleted the stored files to free space; the entry stays so the history reads true.
+    let purgedAt: Date?
 }
 
 struct FeedPage: Decodable {

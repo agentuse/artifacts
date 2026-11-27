@@ -23,6 +23,7 @@ import { cardPage } from "./cardStyles.js";
 import { addDevice, apnsConfig, appSiteAssociation, deliverPendingPushes, iosAppId, parseDeviceInput, removeDevice } from "./push.js";
 import { deliverPendingComments, deliverPendingReplies, settleHandledHandbacks } from "./notify.js";
 import { rootDir, servePidPath } from "./paths.js";
+import { purgesStamp, readPurges } from "./purge.js";
 import { buildSafeSrcdoc, META_CSP } from "./sanitize.js";
 import { PREVIEW_WIDTHS, previewPath, resolveBundleFile } from "./store.js";
 import { allowShareRequest, deleteArtifactAndShare, deleteHandbackAndReport, forgetProjectAndShares, isSharingConfigured, listSharedArtifacts, removeSharedArtifact, sharingState, shareArtifact, ShareError, syncSharedArtifacts } from "./share.js";
@@ -247,10 +248,17 @@ function sendNotModified(res: http.ServerResponse, etag: string, cacheControl: s
   res.end();
 }
 
-/** Which pane and session made an artifact is the server's business, not the viewer's. */
-function publicEntry(entry: FeedEntry): Omit<FeedEntry, "origin"> {
+/** Which pane and session made an artifact is the server's business, not the viewer's. A purged revision says when its files went. */
+function publicEntry(entry: FeedEntry): Omit<FeedEntry, "origin"> & { purgedAt?: string } {
   const { origin: _origin, ...rest } = entry;
-  return rest;
+  const purgedAt = readPurges().entries.get(entry.id);
+  return purgedAt ? { ...rest, purgedAt } : rest;
+}
+
+const PURGED_MESSAGE = "Deleted to free space.";
+
+function isPurgedEntry(entry: FeedEntry): boolean {
+  return readPurges().entries.has(entry.id);
 }
 
 /**
@@ -265,7 +273,11 @@ function publicHandback(
   const { origin: _origin, ...rest } = handback;
   const visual = handback.visual ? entries.get(handback.visual.entryId) : undefined;
   const blocks = readHandbackBlocks(handback);
-  return { ...rest, ...(visual ? { visualEntry: publicEntry(visual) } : {}), ...(blocks ? { blocks } : {}) };
+  const purged = readPurges().media.get(handback.id);
+  const media = purged && rest.media
+    ? rest.media.map((m, i) => (purged.has(i) ? { ...m, purgedAt: purged.get(i)! } : m))
+    : rest.media;
+  return { ...rest, ...(media ? { media } : {}), ...(visual ? { visualEntry: publicEntry(visual) } : {}), ...(blocks ? { blocks } : {}) };
 }
 
 const MAX_JSON_BODY_BYTES = 64 * 1024;
@@ -465,7 +477,7 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
   // wakes an agent, so it takes the same gate as comments.
   if (pathname === "/api/handbacks" && req.method === "GET") {
     const all = url.searchParams.get("all") === "1";
-    const etag = etagOf(handbacksStamp(), feedStamp(), all ? "all" : "live");
+    const etag = etagOf(handbacksStamp(), feedStamp(), purgesStamp(), all ? "all" : "live");
     if (req.headers["if-none-match"] === etag) {
       res.writeHead(304, { etag, "cache-control": "no-cache" });
       res.end();
@@ -515,7 +527,12 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
   const handbackMedia = /^\/api\/handbacks\/(hb_[a-f0-9]+)\/media\/(\d+)$/.exec(pathname);
   if (handbackMedia && isRead(req)) {
     const handback = findHandback(handbackMedia[1]!);
-    const file = handback ? handbackMediaFile(handback, Number(handbackMedia[2])) : undefined;
+    const index = Number(handbackMedia[2]);
+    if (handback && readPurges().media.get(handback.id)?.has(index)) {
+      send(res, 410, PURGED_MESSAGE);
+      return;
+    }
+    const file = handback ? handbackMediaFile(handback, index) : undefined;
     const mime = file ? mediaMime(file) : undefined;
     if (!file || !mime) {
       send(res, 404, "That handback has no such media.");
@@ -703,6 +720,7 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       const etag = etagOf(
         feedStamp(),
         pinsStamp(),
+        purgesStamp(),
         url.search,
         [...pinned, ...entries].map((entry) => `${entry.id}:${entry.cloudShared}`).join(","),
       );
@@ -742,7 +760,7 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
         return;
       }
       const sharing = sharingState(entry);
-      const etag = etagOf(feedStamp(), commentsStamp(), pinsStamp(), entry.id, String(sharingEnabled), JSON.stringify(sharing));
+      const etag = etagOf(feedStamp(), commentsStamp(), pinsStamp(), purgesStamp(), entry.id, String(sharingEnabled), JSON.stringify(sharing));
       if (req.headers["if-none-match"] === etag) {
         sendNotModified(res, etag, "no-store");
         return;
@@ -772,6 +790,10 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
         send(res, 404, "not found");
         return;
       }
+      if (isPurgedEntry(entry)) {
+        send(res, 410, PURGED_MESSAGE);
+        return;
+      }
       sendBundleFile(req, res, resolveBundleFile(entry, storeMatch[2] ?? ""));
     } catch (e) {
       const code = e instanceof CliError && e.code === "INVALID_INPUT" ? 400 : 500;
@@ -788,6 +810,10 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       const entry = findEntry(previewMatch[1]!);
       if (!entry) {
         send(res, 404, "not found");
+        return;
+      }
+      if (isPurgedEntry(entry)) {
+        send(res, 410, PURGED_MESSAGE);
         return;
       }
       if (!isImageType(entry.type)) {
@@ -829,6 +855,10 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       const entry = findEntry(rawMatch[1]!);
       if (!entry) {
         send(res, 404, "not found");
+        return;
+      }
+      if (isPurgedEntry(entry)) {
+        send(res, 410, PURGED_MESSAGE);
         return;
       }
       const absPath = resolveBundleFile(entry, entry.entry);

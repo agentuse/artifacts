@@ -199,6 +199,7 @@ function HtmlBody(props: { entry: FeedEntry; comments?: FrameComments }) {
  */
 export function ArtifactBody(props: { entry: FeedEntry; comments?: FrameComments }) {
   const { entry } = props;
+  if (entry.purgedAt) return <PurgedBody entry={entry} />;
   if (entry.type === "html") return <HtmlBody entry={entry} comments={props.comments} />;
   if (entry.type === "pdf") {
     return (
@@ -237,6 +238,21 @@ export function ArtifactBody(props: { entry: FeedEntry; comments?: FrameComments
   }
   if (entry.type === "file") return <FileBody entry={entry} />;
   return <MarkdownBody entry={entry} />;
+}
+
+/** `artifacts purge` took the files to free space. Say so plainly, instead of a broken page. */
+function PurgedBody(props: { entry: FeedEntry }) {
+  const day = new Date(props.entry.purgedAt!).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return (
+    <div className="body file">
+      <div className="file-card purged">
+        <span className="file-card-type">Deleted to free space</span>
+        <span className="file-card-name">{fileName(props.entry)}</span>
+        <span className="file-card-size">{fmtSize(props.entry.size)} · deleted {day}</span>
+        <span className="file-card-hint">Submit it again to bring it back.</span>
+      </div>
+    </div>
+  );
 }
 
 /** A kind the browser can't show: say what it is and hand it over. */
@@ -352,6 +368,7 @@ export const ArtifactPreview = memo(function ArtifactPreview(props: {
   width: number;
 }) {
   const { entry } = props;
+  if (entry.purgedAt) return <span className="card-preview-purged">Deleted to free space</span>;
   if (isImageEntry(entry)) {
     return (
       <img

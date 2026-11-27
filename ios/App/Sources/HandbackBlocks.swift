@@ -55,6 +55,8 @@ enum HandbackBlock: Decodable, Hashable {
 
 extension Handback {
     /// Attached media no component or option shows, in order: these lead the handback.
+    func isPurged(_ index: Int) -> Bool { media?[safe: index]?.purgedAt != nil }
+
     var looseMedia: [Int] {
         var used = Set((blocks ?? []).flatMap(\.mediaUsed))
         for ask in asks { for option in ask.options { if let m = option.media { used.insert(m) } } }
@@ -110,6 +112,8 @@ struct BlockView: View {
             }
         case .gallery(let media, let caption):
             MediaMosaic(handback: handback, client: client, indexes: media, caption: caption, open: open)
+        case .compare(let before, let after, let caption) where handback.isPurged(before) || handback.isPurged(after):
+            MediaMosaic(handback: handback, client: client, indexes: [before, after], caption: caption, open: open)
         case .compare(let before, let after, let caption):
             CompareSlider(before: client.mediaURL(handback, before), after: client.mediaURL(handback, after), caption: caption)
         case .stats(let stats):
@@ -163,8 +167,10 @@ struct MediaMosaic: View {
     let open: (Int) -> Void
 
     private var all: [HandbackMedia] { handback.media ?? [] }
-    private var videos: [Int] { indexes.filter { all.indices.contains($0) && all[$0].type == .video } }
-    private var images: [Int] { indexes.filter { all.indices.contains($0) && all[$0].type == .image } }
+    private var present: [Int] { indexes.filter { all.indices.contains($0) } }
+    private var videos: [Int] { present.filter { all[$0].type == .video && all[$0].purgedAt == nil } }
+    private var images: [Int] { present.filter { all[$0].type == .image && all[$0].purgedAt == nil } }
+    private var purged: [Int] { present.filter { all[$0].purgedAt != nil } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -181,6 +187,7 @@ struct MediaMosaic: View {
                 }
             }
             mosaic
+            ForEach(purged, id: \.self) { i in PurgedMediaTile(media: all[i]) }
             if let caption {
                 Text(caption).font(.ui(.footnote)).foregroundStyle(Theme.tertiaryText)
             }
@@ -246,6 +253,22 @@ struct MediaMosaic: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open \(all[i].name)")
+    }
+}
+
+/// Where a screenshot or video was until `artifacts purge` deleted it to free space.
+struct PurgedMediaTile: View {
+    let media: HandbackMedia
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(media.type == .video ? "Video" : "Image") deleted to free space").font(.ui(.subheadline).weight(.semibold))
+            Text(media.name).font(.ui(.footnote)).foregroundStyle(Theme.tertiaryText)
+        }
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+        .padding(.horizontal, 16)
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(BlockStyle.line, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -381,7 +404,7 @@ struct ItemsView: View {
             HStack(alignment: .top, spacing: 12) {
                 ForEach(items, id: \.self) { item in
                     VStack(alignment: .leading, spacing: 4) {
-                        if let m = item.media {
+                        if let m = item.media, !handback.isPurged(m) {
                             Button { open(m) } label: {
                                 Color.clear.aspectRatio(5 / 4, contentMode: .fit)
                                     .overlay {

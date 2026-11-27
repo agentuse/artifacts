@@ -15,6 +15,20 @@ export function mediaSrc(handbackId: string, index: number): string {
   return `/api/handbacks/${encodeURIComponent(handbackId)}/media/${index}`;
 }
 
+/** `artifacts purge` deleted this file to free space; the handback keeps its place for it. */
+export function isPurged(h: Handback, index: number): boolean {
+  return !!h.media?.[index]?.purgedAt;
+}
+
+function PurgedMedia(props: { name: string; type: "image" | "video" }) {
+  return (
+    <div className="hbx-purged" role="img" aria-label={`${props.name}: deleted to free space`}>
+      <b>{props.type === "video" ? "Video" : "Image"} deleted to free space</b>
+      <span>{props.name}</span>
+    </div>
+  );
+}
+
 /** Media a block or option shows in its own place, so the top gallery doesn't repeat it. */
 export function mediaShownElsewhere(h: Handback): Set<number> {
   const used = new Set<number>();
@@ -72,8 +86,10 @@ export function Lightbox(props: { handback: Handback; images: number[]; open: nu
 export function Mosaic(props: { handback: Handback; media: number[]; onOpen: (i: number) => void; caption?: string }) {
   const all = props.handback.media ?? [];
   const items = props.media.filter((i) => all[i]);
-  const videos = items.filter((i) => all[i]!.type === "video");
-  const images = items.filter((i) => all[i]!.type === "image");
+  const gone = items.filter((i) => all[i]!.purgedAt);
+  const live = items.filter((i) => !all[i]!.purgedAt);
+  const videos = live.filter((i) => all[i]!.type === "video");
+  const images = live.filter((i) => all[i]!.type === "image");
   const shown = images.slice(0, 3);
   const more = images.length - shown.length;
   return (
@@ -91,6 +107,7 @@ export function Mosaic(props: { handback: Handback; media: number[]; onOpen: (i:
           ))}
         </div>
       )}
+      {gone.map((i) => <PurgedMedia key={i} name={all[i]!.name} type={all[i]!.type} />)}
       {props.caption && <figcaption className="hbx-cap">{props.caption}</figcaption>}
     </figure>
   );
@@ -164,6 +181,9 @@ function Block(props: { handback: Handback; block: HandbackBlock; onOpen: (i: nu
     case "gallery":
       return <Mosaic handback={h} media={b.media} caption={b.caption} onOpen={props.onOpen} />;
     case "compare":
+      if (isPurged(h, b.before) || isPurged(h, b.after)) {
+        return <Mosaic handback={h} media={[b.before, b.after]} caption={b.caption} onOpen={props.onOpen} />;
+      }
       return <CompareSlider handback={h} before={b.before} after={b.after} caption={b.caption} />;
     case "stats":
       return (
@@ -202,7 +222,7 @@ function Block(props: { handback: Handback; block: HandbackBlock; onOpen: (i: nu
         <div className="hbx-items" role="list">
           {b.items.map((it, i) => (
             <div key={i} className="hbx-item" role="listitem">
-              {it.media !== undefined && h.media?.[it.media] && (
+              {it.media !== undefined && h.media?.[it.media] && !isPurged(h, it.media) && (
                 <button type="button" className="hbx-item-img" onClick={() => props.onOpen(it.media!)} aria-label={`Open ${it.title}`}>
                   <img src={mediaSrc(h.id, it.media)} alt="" loading="lazy" />
                 </button>
@@ -256,7 +276,7 @@ export function replyState(reply: HandbackReply): string {
 
 function OptionCard(props: { handback: Handback; option: HandbackOption; marked: boolean; disabled: boolean; onPick: () => void; onOpen: (i: number) => void }) {
   const { option: o, handback: h } = props;
-  const thumb = o.media !== undefined && h.media?.[o.media]?.type === "image" ? o.media : undefined;
+  const thumb = o.media !== undefined && h.media?.[o.media]?.type === "image" && !isPurged(h, o.media) ? o.media : undefined;
   return (
     <div className={"hbx-card" + (props.marked ? " chosen" : "")}>
       <button

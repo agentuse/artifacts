@@ -147,7 +147,18 @@ struct ArtifactView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if isText {
+        if let purgedAt = current.purgedAt {
+            VStack(spacing: 8) {
+                Text("Deleted to free space").font(.ui(.headline))
+                Text("\(current.title) was deleted \(purgedAt.formatted(date: .abbreviated, time: .omitted)). Submit it again to bring it back.")
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(Theme.secondaryText)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: 420)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if isText {
             ScrollView {
                 Group {
                     if let document {

@@ -479,7 +479,7 @@ function HandbackDetail(props: {
   // the screenshots are usually the result itself.
   const elsewhere = mediaShownElsewhere(h);
   const loose = media.map((_, i) => i).filter((i) => !elsewhere.has(i));
-  const images = media.map((m, i) => (m.type === "image" ? i : -1)).filter((i) => i >= 0);
+  const images = media.map((m, i) => (m.type === "image" && !m.purgedAt ? i : -1)).filter((i) => i >= 0);
   const [lightbox, setLightbox] = useState<number | null>(null);
   const waiting = needsYou(h);
   const statusClass = waiting ? "" : h.status === "failed" ? " ib-chip-bad" : " ib-chip-quiet";
@@ -529,7 +529,7 @@ function HandbackDetail(props: {
             </span>
             <span className="hb-visual-foot">
               <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span>Open report</span>
+              <span>{report.purgedAt ? "Report deleted to free space" : "Open report"}</span>
               <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
             </span>
           </button>

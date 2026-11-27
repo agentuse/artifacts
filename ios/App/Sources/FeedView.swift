@@ -166,7 +166,7 @@ struct FeedView: View {
                 TypeTile(type: entry.type)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.title).font(.ui(.headline)).foregroundStyle(.primary)
-                    Text("\(entry.projectName) · \(entry.submittedAt.shortAge)")
+                    Text("\(entry.projectName) · \(entry.submittedAt.shortAge)\(entry.purgedAt == nil ? "" : " · Deleted")")
                         .font(.ui(.footnote))
                         .foregroundStyle(Theme.tertiaryText)
                 }

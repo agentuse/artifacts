@@ -13,6 +13,7 @@ import { resolveProject } from "./project.js";
 import { openBrowser } from "./browser.js";
 import { deleteArtifactAndShare, forgetProjectAndShares } from "./share.js";
 import { DEFAULT_KEEP_REVISIONS, importLocalArtifacts, pruneStore, submitArtifact } from "./store.js";
+import { parseAge, parseSize, purge, type PurgeItem } from "./purge.js";
 import {
   DEFAULT_PORT,
   isServerRunning,
@@ -59,6 +60,13 @@ function fmtSize(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / 1024 / 1024).toFixed(2)} MB`;
+}
+
+function fmtPurgeItem(item: PurgeItem): string {
+  const what = item.kind === "artifact"
+    ? `artifact  ${item.title} (rev ${item.rev})`
+    : `media     ${item.name}, in handback "${item.title}"`;
+  return `  ${fmtSize(item.bytes).padStart(10)}  ${item.createdAt.slice(0, 10)}  ${what}`;
 }
 
 function fmtEntry(entry: FeedEntry): string {
@@ -380,6 +388,31 @@ export async function runCli(argv: string[]): Promise<void> {
         emit(global.json, out, () =>
           human(`✓ removed ${out.removed.length} revision(s), freed ${fmtSize(out.freedBytes)}`),
         );
+      } catch (e) {
+        fail(global.json, e);
+      }
+    });
+
+  program
+    .command("purge")
+    .description("Free disk: delete stored artifact revisions and handback media by size and age; the feed and Inbox show them as deleted")
+    .option("--larger-than <size>", "only items bigger than this, e.g. 20MB, 500KB, 1GB")
+    .option("--older-than <age>", "only items older than this, e.g. 12h, 30d, 2w")
+    .option("--dry-run", "list what would be deleted, delete nothing")
+    .action(async (opts: { largerThan?: string; olderThan?: string; dryRun?: boolean }) => {
+      const global = program.opts<GlobalOpts>();
+      try {
+        const out = await purge({
+          largerThan: opts.largerThan === undefined ? undefined : parseSize(opts.largerThan),
+          olderThanMs: opts.olderThan === undefined ? undefined : parseAge(opts.olderThan),
+          dryRun: opts.dryRun,
+        });
+        emit(global.json, out, () => {
+          const n = `${out.items.length} item(s), ${fmtSize(out.freedBytes)}`;
+          human(out.dryRun ? `Would delete ${n}. Nothing was deleted (--dry-run).` : `✓ deleted ${n}`);
+          for (const item of out.items) human(fmtPurgeItem(item));
+          if (out.items.length) human("Skipped: pinned artifacts, and handbacks still waiting for an answer with their reports.");
+        });
       } catch (e) {
         fail(global.json, e);
       }
