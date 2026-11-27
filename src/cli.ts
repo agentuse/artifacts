@@ -4,6 +4,7 @@ import { postHandback, takeReplies, type StepResult } from "./handbacks.js";
 import { runMcpServer } from "./mcp.js";
 import { captureOrigin } from "./notify.js";
 import { commentsFor, openCommentsFor, resolveComments, type Comment } from "./comments.js";
+import { sketchFile } from "./sketches.js";
 import { CliError, ErrorEnvelope, envelope, exitCodeFor } from "./errors.js";
 import { viewerEntryUrl, viewerFeedUrl, viewerHandbackUrl, viewerLatestUrl } from "./artifacts.js";
 import { feedEntryRevisions, queryFeed, readFeedEntries, type FeedEntry } from "./feed.js";
@@ -65,6 +66,12 @@ function fmtEntry(entry: FeedEntry): string {
   return `  ${entry.submittedAt}  ${entry.projectName}  ${entry.title}${tags}  (${entry.id})`;
 }
 
+/** For --json: the absolute path an agent opens, next to the stored name. */
+function withSketchFile(c: Comment): Comment & { sketchFile?: string } {
+  const sketch = c.sketch ? sketchFile(c.sketch) : undefined;
+  return sketch ? { ...c, sketchFile: sketch } : c;
+}
+
 function printComments(comments: Comment[]): void {
   for (const c of comments) {
     const state = c.resolvedAt ? ", resolved" : "";
@@ -74,7 +81,9 @@ function printComments(comments: Comment[]): void {
       human(`    About this passage: ${passage.replace(/\s*\n\s*/g, " ")}`);
       if (c.quote.selector) human(`    Reported location: ${c.quote.selector}`);
     }
-    for (const line of c.body.split("\n")) human(`    ${line}`);
+    if (c.body) for (const line of c.body.split("\n")) human(`    ${line}`);
+    const sketch = c.sketch ? sketchFile(c.sketch) : undefined;
+    if (sketch) human(`    The user drew on it. Open the image: ${sketch}`);
   }
   if (comments.some((c) => !c.resolvedAt)) human(`  When you have dealt with one, run: artifacts resolve <id>`);
 }
@@ -142,7 +151,7 @@ export async function runCli(argv: string[]): Promise<void> {
         // Resubmitting is when an agent is working on this artifact, so this is
         // the one place every agent is guaranteed to see what the user asked for.
         const openComments = openCommentsFor(result.entry.projectId, result.entry.slug);
-        emit(global.json, { ...result, url, revisionUrl, openComments }, () => {
+        emit(global.json, { ...result, url, revisionUrl, openComments: openComments.map(withSketchFile) }, () => {
           const what = result.deduped ? "unchanged" : `rev ${result.entry.rev}`;
           human(`✓ ${result.entry.title} (${what})`);
           human(`  ${url}`);
@@ -197,7 +206,7 @@ export async function runCli(argv: string[]): Promise<void> {
       try {
         const projectId = opts.project ?? resolveProject().projectId;
         const comments = opts.all ? commentsFor(projectId, slug) : openCommentsFor(projectId, slug);
-        emit(global.json, { projectId, comments }, () => {
+        emit(global.json, { projectId, comments: comments.map(withSketchFile) }, () => {
           if (!comments.length) {
             human(opts.all ? "(no comments)" : "(no open comments)");
             return;
@@ -293,6 +302,7 @@ export async function runCli(argv: string[]): Promise<void> {
             if (r.option) human(`    Chose: ${r.option}`);
             for (const c of r.checked ?? []) human(`    ${stepMark(c.result, r.checklist)}  ${c.step}`);
             if (r.text) for (const line of r.text.split("\n")) human(`    ${line}`);
+            if (r.sketchFile) human(`    The user drew on it. Open the image: ${r.sketchFile}`);
           }
         });
       } catch (e) {

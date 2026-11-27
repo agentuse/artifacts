@@ -9,6 +9,7 @@ import { captureOrigin, type AgentOrigin } from "./notify.js";
 import { handbackHtmlPath, handbackMediaDir, handbacksPath } from "./paths.js";
 import { resolveProject } from "./project.js";
 import { submitArtifact } from "./store.js";
+import { decodeSketch, saveSketch, sketchFile, type DecodedSketch } from "./sketches.js";
 
 /**
  * A handback is what an agent leaves when it hands the thread back: a fixed
@@ -82,6 +83,8 @@ export interface HandbackReply {
   text?: string;
   /** On a steps ask: each step as marked, in order. */
   steps?: StepResult[];
+  /** What the user drew, as a file in the sketches folder. */
+  sketch?: string;
   createdAt: string;
   /** The agent's pane accepted a pointer to this reply. */
   deliveredAt?: string;
@@ -588,7 +591,7 @@ export function settleHandback(handbackId: string, reason: HandledElsewhere): bo
   return true;
 }
 
-export type ReplyInput = { askId?: unknown; optionId?: unknown; text?: unknown; steps?: unknown };
+export type ReplyInput = { askId?: unknown; optionId?: unknown; text?: unknown; steps?: unknown; sketch?: unknown };
 
 /** The user's answer to one ask. Options are checked against what the agent offered. */
 export function addHandbackReply(handbackId: string, raw: ReplyInput): HandbackReply {
@@ -609,12 +612,13 @@ export function addHandbackReplies(handbackId: string, answers: ReplyInput[]): H
   if (!answers.length) throw new CliError("INVALID_INPUT", "Pick an option or write a reply first.");
   const askIds = answers.map((a) => a.askId);
   if (new Set(askIds).size !== askIds.length) throw new CliError("INVALID_INPUT", "Each question takes one answer.");
-  const replies = answers.map((raw) => buildReply(handback, raw));
+  const built = answers.map((raw) => buildReply(handback, raw));
+  const replies = built.map(({ reply, sketch }) => (sketch ? { ...reply, sketch: saveSketch(sketch) } : reply));
   for (const reply of replies) append({ type: "reply", ...reply });
   return replies;
 }
 
-function buildReply(handback: Handback, raw: ReplyInput): HandbackReply {
+function buildReply(handback: Handback, raw: ReplyInput): { reply: HandbackReply; sketch?: DecodedSketch } {
   const ask = handback.asks.find((a) => a.id === raw.askId);
   if (!ask) throw new CliError("INVALID_INPUT", "That question isn't part of this handback.");
   const optionId = typeof raw.optionId === "string" && raw.optionId ? raw.optionId : undefined;
@@ -631,7 +635,8 @@ function buildReply(handback: Handback, raw: ReplyInput): HandbackReply {
     }
     steps = raw.steps as StepResult[];
   }
-  if (!optionId && !replyText && !steps) throw new CliError("INVALID_INPUT", "Pick an option or write a reply first.");
+  const sketch = decodeSketch(raw.sketch);
+  if (!optionId && !replyText && !steps && !sketch) throw new CliError("INVALID_INPUT", "Pick an option or write a reply first.");
   const reply: HandbackReply = {
     id: `rp_${randomBytes(8).toString("hex")}`,
     handbackId: handback.id,
@@ -641,7 +646,7 @@ function buildReply(handback: Handback, raw: ReplyInput): HandbackReply {
     ...(steps ? { steps } : {}),
     createdAt: new Date().toISOString(),
   };
-  return reply;
+  return { reply, ...(sketch ? { sketch } : {}) };
 }
 
 export function markRepliesDelivered(ids: string[]): void {
@@ -657,6 +662,8 @@ export interface ReadReply extends HandbackReply {
   checked?: { step: string; result: StepResult }[];
   /** The checklist was actions to do, so works reads as done and broken as stuck. */
   checklist?: "todo";
+  /** Absolute path of the sketch, for the agent to open. */
+  sketchFile?: string;
 }
 
 /**
@@ -681,7 +688,8 @@ export function takeReplies(scope: { handbackId?: string; sessionId?: string; pr
         ? reply.steps.map((result, i) => ({ step: ask.steps[i] ?? `Step ${i + 1}`, result }))
         : undefined;
       append({ type: "read", id: reply.id, at });
-      out.push({ ...reply, readAt: at, question: ask?.question ?? "", ...(option ? { option } : {}), ...(checked ? { checked } : {}), ...(ask?.kind === "steps" && ask.checklist ? { checklist: ask.checklist } : {}) });
+      const sketchAt = reply.sketch ? sketchFile(reply.sketch) : undefined;
+      out.push({ ...reply, ...(sketchAt ? { sketchFile: sketchAt } : {}), readAt: at, question: ask?.question ?? "", ...(option ? { option } : {}), ...(checked ? { checked } : {}), ...(ask?.kind === "steps" && ask.checklist ? { checklist: ask.checklist } : {}) });
     }
   }
   return out;

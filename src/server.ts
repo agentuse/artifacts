@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { addComment, commentsFor, commentsStamp, resolveComments } from "./comments.js";
+import { MAX_SKETCH_BODY_BYTES, sketchFile, sketchMime } from "./sketches.js";
 import { isPinned, pinsStamp, readPins, setPinned } from "./pins.js";
 import { CliError } from "./errors.js";
 import {
@@ -269,12 +270,12 @@ function publicHandback(
 
 const MAX_JSON_BODY_BYTES = 64 * 1024;
 
-async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+async function readJsonBody(req: http.IncomingMessage, maxBytes = MAX_JSON_BODY_BYTES): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_JSON_BODY_BYTES) throw new CliError("INVALID_INPUT", "Request is too large.");
+    if (size > maxBytes) throw new CliError("INVALID_INPUT", "Request is too large.");
     chunks.push(chunk as Buffer);
   }
   try {
@@ -451,8 +452,8 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       }
       const entry = findEntry(commentPost![1]!);
       if (!entry) { send(res, 404, "Artifact not found."); return; }
-      const { body, quote } = await readJsonBody(req);
-      sendJson(res, addComment(entry, typeof body === "string" ? body : "", quote), { "cache-control": "no-store" });
+      const { body, quote, sketch } = await readJsonBody(req, MAX_SKETCH_BODY_BYTES);
+      sendJson(res, addComment(entry, typeof body === "string" ? body : "", quote, sketch), { "cache-control": "no-store" });
       kickCommentDelivery();
     } catch (e) {
       send(res, e instanceof CliError && e.code === "INVALID_INPUT" ? 400 : 500, (e as Error).message);
@@ -494,6 +495,18 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       "cache-control": "no-cache",
     });
     res.end(sanitizeCardHtml(html));
+    return;
+  }
+  // What the user drew on an artifact or a handback. A sketch is never edited.
+  const sketchMatch = /^\/api\/sketches\/([A-Za-z0-9_.]+)$/.exec(pathname);
+  if (sketchMatch && isRead(req)) {
+    const file = sketchFile(sketchMatch[1]!);
+    if (!file) {
+      send(res, 404, "No such sketch.");
+      return;
+    }
+    const mime = sketchMime(file);
+    sendFile(req, res, file, { "content-type": mime, "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff" }, { csp: inertCsp(mime) });
     return;
   }
   // Screenshots and recordings attached to a handback. Streamed with byte
@@ -579,13 +592,13 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
       return;
     }
     try {
-      const { askId, optionId, text, steps, answers } = await readJsonBody(req);
+      const { askId, optionId, text, steps, sketch, answers } = await readJsonBody(req, MAX_SKETCH_BODY_BYTES);
       // `answers` is every question at once; a single answer is what older clients send.
       if (answers !== undefined) {
         if (!Array.isArray(answers)) throw new CliError("INVALID_INPUT", "answers must be a list.");
         sendJson(res, { replies: addHandbackReplies(handbackReply[1]!, answers.map((a: unknown) => (a && typeof a === "object" ? a : {}))) }, { "cache-control": "no-store" });
       } else {
-        sendJson(res, addHandbackReply(handbackReply[1]!, { askId, optionId, text, steps }), { "cache-control": "no-store" });
+        sendJson(res, addHandbackReply(handbackReply[1]!, { askId, optionId, text, steps, sketch }), { "cache-control": "no-store" });
       }
       kickCommentDelivery();
     } catch (e) {

@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { CliError } from "./errors.js";
 import { appendJsonLine, type FeedEntry } from "./feed.js";
 import { commentsPath } from "./paths.js";
+import { decodeSketch, isSketchName, removeSketches, saveSketch } from "./sketches.js";
 
 /**
  * Comments belong to the artifact (project + slug), not to one revision, so
@@ -27,6 +28,8 @@ export interface Comment {
   body: string;
   /** The passage the user highlighted, when the comment is about one. */
   quote?: CommentQuote;
+  /** What the user drew on the artifact, as a file in the sketches folder. */
+  sketch?: string;
   createdAt: string;
   /** The agent accepted a message saying this comment exists. */
   notifiedAt?: string;
@@ -86,6 +89,7 @@ function parseLine(raw: string): CommentLine | undefined {
         typeof line.body === "string" && typeof line.createdAt === "string";
       if (!valid) return undefined;
       if (typeof line.quote?.text !== "string") delete line.quote;
+      if (!isSketchName(line.sketch)) delete line.sketch;
       return line;
     }
     if (line.type === "notified" || line.type === "resolved") {
@@ -137,13 +141,16 @@ export function addComment(
   entry: Pick<FeedEntry, "projectId" | "slug" | "rev">,
   rawBody: string,
   rawQuote?: unknown,
+  rawSketch?: unknown,
 ): Comment {
   const body = stripControls(rawBody).trim();
-  if (!body) throw new CliError("INVALID_INPUT", "Write a comment first.");
+  const drawn = decodeSketch(rawSketch);
+  if (!body && !drawn) throw new CliError("INVALID_INPUT", "Write a comment first.");
   if (Buffer.byteLength(body) > MAX_COMMENT_BYTES) {
     throw new CliError("INVALID_INPUT", "That comment is too long. The limit is 4 KB.");
   }
   const quote = cleanQuote(rawQuote);
+  const sketch = drawn ? saveSketch(drawn) : undefined;
   const comment: Comment = {
     id: `cmt_${randomBytes(8).toString("hex")}`,
     projectId: entry.projectId,
@@ -151,6 +158,7 @@ export function addComment(
     rev: entry.rev,
     body,
     ...(quote ? { quote } : {}),
+    ...(sketch ? { sketch } : {}),
     createdAt: new Date().toISOString(),
   };
   appendJsonLine(commentsPath(), { type: "comment", ...comment }, "That comment is too long.");
@@ -194,4 +202,5 @@ export function dropComments(projectId: string, slug?: string): void {
     fs.closeSync(fd);
   }
   fs.renameSync(tmp, commentsPath());
+  removeSketches(lines.flatMap((line) => (line.type === "comment" && dropped.has(line.id) && line.sketch ? [line.sketch] : [])));
 }

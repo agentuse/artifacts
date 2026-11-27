@@ -122,7 +122,7 @@ export function createMcpServer(version: string): McpServer {
       title: "Read the user's replies",
       description:
         "Read the user's answers to your handbacks and mark them read. Pass the handback id from the message in your terminal, " +
-        "or nothing for every unread reply to this session.",
+        "or nothing for every unread reply to this session. A reply with sketchFile carries a drawing the user made: open that image.",
       inputSchema: { id: z.string().optional() },
     },
     async ({ id }) => {

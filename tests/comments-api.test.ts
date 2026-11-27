@@ -3,6 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readComments } from "../src/comments.js";
+import { MAX_SKETCH_BODY_BYTES } from "../src/sketches.js";
 import { appendFeedEntry, type FeedEntry } from "../src/feed.js";
 import { handle } from "../src/server.js";
 import { rmStorageRoot, tempProjectDir, tempStorageRoot } from "./helpers.js";
@@ -90,7 +91,7 @@ describe("comment routes", () => {
     expect((await post("/api/entry/art_1/comments", { body: 5 })).status).toBe(400);
     expect((await post("/api/entry/art_none/comments", { body: "x" })).status).toBe(404);
     expect((await post("/api/comments/cmt_abc/resolve", {})).status).toBe(400);
-    const huge = await fetch(`${base}/api/entry/art_1/comments`, { method: "POST", headers: allowed, body: "x".repeat(70_000) });
+    const huge = await fetch(`${base}/api/entry/art_1/comments`, { method: "POST", headers: allowed, body: "x".repeat(MAX_SKETCH_BODY_BYTES + 1) });
     expect(huge.status).toBe(400);
   });
 

@@ -39,6 +39,10 @@ export function pushStatePath(): string {
 export function handbackMediaDir(id: string): string {
   return path.join(rootDir(), "handback-media", id);
 }
+/** Drawings the user sent with a comment or a reply, one image each. */
+export function sketchesDir(): string {
+  return path.join(rootDir(), "sketches");
+}
 /** Append-only pin log. A pin outlives any one revision, so it isn't feed state. */
 export function pinsPath(): string {
   return path.join(rootDir(), "pins.jsonl");
