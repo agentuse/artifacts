@@ -14,32 +14,48 @@ struct FeedView: View {
     @State private var query = ""
     /// The project id the list is filtered to.
     @State private var project: String?
+    /// List rows or preview cards; kept across launches.
+    @AppStorage("artifacts.feedLayout") private var layout: Layout = .list
+
+    enum Layout: String { case list, cards }
 
     var body: some View {
         NavigationStack {
-            List {
-                if let error {
-                    Label(error, systemImage: "wifi.exclamationmark")
-                        .font(.ui(.subheadline))
-                        .foregroundStyle(Theme.secondaryText)
-                }
-                if !filteredPinned.isEmpty {
-                    Section("Pinned") { ForEach(filteredPinned) { row($0) } }
-                }
-                ForEach(days, id: \.title) { day in
-                    Section(day.title) { ForEach(day.entries) { row($0) } }
-                }
-                if loaded && days.isEmpty && filteredPinned.isEmpty && error == nil {
-                    ContentUnavailableView.search(text: query)
-                        .listRowBackground(Color.clear)
+            Group {
+                if layout == .cards, let client = model.client {
+                    ScrollView {
+                        if let error { errorLabel(error).padding(.horizontal, 16) }
+                        FeedCardGrid(sections: sections, client: client) { model.openArtifact = $0 }
+                        if isEmpty { ContentUnavailableView.search(text: query) }
+                    }
+                    .background(Color(.systemGroupedBackground))
+                } else {
+                    List {
+                        if let error { errorLabel(error) }
+                        ForEach(sections, id: \.title) { section in
+                            Section(section.title) { ForEach(section.entries) { row($0) } }
+                        }
+                        if isEmpty {
+                            ContentUnavailableView.search(text: query)
+                                .listRowBackground(Color.clear)
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                    .macReadableWidth()
                 }
             }
-            .listStyle(.insetGrouped)
-            .macReadableWidth()
             .navigationTitle("Artifacts")
             .macDropsTitle()
             .searchable(text: $query)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        layout = layout == .list ? .cards : .list
+                    } label: {
+                        Label(layout == .list ? "Show as cards" : "Show as list",
+                              systemImage: layout == .list ? "square.grid.2x2" : "list.bullet")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Project", selection: $project) {
@@ -76,6 +92,19 @@ struct FeedView: View {
                 }
             }
         }
+    }
+
+    private func errorLabel(_ error: String) -> some View {
+        Label(error, systemImage: "wifi.exclamationmark")
+            .font(.ui(.subheadline))
+            .foregroundStyle(Theme.secondaryText)
+    }
+
+    private var isEmpty: Bool { loaded && sections.isEmpty && error == nil }
+
+    /// Pinned first, then a section per day; the same sections in both layouts.
+    private var sections: [(title: String, entries: [FeedEntry])] {
+        (filteredPinned.isEmpty ? [] : [("Pinned", filteredPinned)]) + days
     }
 
     private func row(_ entry: FeedEntry) -> some View {
