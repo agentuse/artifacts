@@ -21,11 +21,14 @@ function parseRoute(href: string): Route {
   const url = new URL(href);
   const parts = url.pathname.split("/").filter(Boolean);
   let detail: EntryTarget | undefined;
+  let linkedProject: string | undefined;
   try {
     if (parts[0] === "a" && parts[1]) detail = { kind: "entry", id: decodeURIComponent(parts[1]) };
     if (parts[0] === "p" && parts[1] && parts[2]) {
       detail = { kind: "latest", projectId: decodeURIComponent(parts[1]), slug: decodeURIComponent(parts[2]) };
     }
+    // `/p/:projectId` alone is the project's feed: agents link to it for "everything I made here".
+    if (parts[0] === "p" && parts[1] && !parts[2]) linkedProject = decodeURIComponent(parts[1]);
   } catch { /* A malformed link falls back to the feed. */ }
   return {
     detail,
@@ -35,7 +38,7 @@ function parseRoute(href: string): Route {
       ? safeDecode(parts[1])
       : detail && url.searchParams.get("from") === "inbox" ? url.searchParams.get("hb") ?? undefined : undefined,
     filter: {
-      projectId: url.searchParams.get("project") ?? undefined,
+      projectId: linkedProject ?? url.searchParams.get("project") ?? undefined,
       tag: url.searchParams.get("tag") ?? undefined,
       q: url.searchParams.get("q") ?? undefined,
     },
@@ -87,6 +90,12 @@ export function App() {
     if (path === window.location.pathname + window.location.search) return;
     if (replace) window.history.replaceState({}, "", path);
     else window.history.pushState({}, "", path);
+  }, []);
+
+  useEffect(() => {
+    if (/^\/p\/[^/]+\/?$/.test(window.location.pathname)) window.history.replaceState({}, "", routePath(route));
+    // Only the first route: a project link becomes the feed filter it stands for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

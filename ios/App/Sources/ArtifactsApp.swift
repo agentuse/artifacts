@@ -82,6 +82,9 @@ struct RootView: View {
             .onChange(of: model.openArtifact) { _, entry in
                 if entry != nil { tab = .artifacts }
             }
+            .onChange(of: model.openProject) { _, id in
+                if id != nil { tab = .artifacts }
+            }
         }
     }
 

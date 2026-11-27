@@ -9,6 +9,7 @@ struct FeedView: View {
     @State private var loaded = false
     @State private var error: String?
     @State private var query = ""
+    /// The project id the list is filtered to.
     @State private var project: String?
 
     var body: some View {
@@ -40,15 +41,22 @@ struct FeedView: View {
                     Menu {
                         Picker("Project", selection: $project) {
                             Text("All projects").tag(String?.none)
-                            ForEach(projects, id: \.self) { Text($0).tag(String?.some($0)) }
+                            ForEach(projects, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
                         }
                     } label: {
-                        Label(project ?? "All projects", systemImage: "line.3.horizontal.decrease")
+                        Label(projectName ?? "All projects", systemImage: "line.3.horizontal.decrease")
                     }
                 }
             }
             .overlay { if !loaded && error == nil { ProgressView() } }
             .task { await load() }
+            // Initial too: on a phone this tab may first appear because a project link opened it.
+            .onChange(of: model.openProject, initial: true) { _, id in
+                guard let id else { return }
+                project = id
+                query = ""
+                model.openProject = nil
+            }
             .refreshable { await load() }
             .fullScreenCover(item: Bindable(model).openArtifact) { entry in
                 if let client = model.client { ArtifactView(entry: entry, client: client) }
@@ -89,14 +97,20 @@ struct FeedView: View {
     }
 
     private func matches(_ entry: FeedEntry) -> Bool {
-        (project == nil || entry.projectName == project) &&
+        (project == nil || entry.projectId == project) &&
             (query.isEmpty || entry.title.localizedCaseInsensitiveContains(query) || entry.tags.contains { $0.localizedCaseInsensitiveContains(query) })
     }
 
     private var filteredPinned: [FeedEntry] { pinned.filter(matches) }
 
-    private var projects: [String] {
-        Array(Set((pinned + entries).map(\.projectName))).sorted()
+    private var projects: [(id: String, name: String)] {
+        let names = Dictionary((pinned + entries).map { ($0.projectId, $0.projectName) }) { first, _ in first }
+        return names.map { (id: $0.key, name: $0.value) }.sorted { $0.name < $1.name }
+    }
+
+    private var projectName: String? {
+        guard let project else { return nil }
+        return projects.first { $0.id == project }?.name ?? "This project"
     }
 
     private var days: [(title: String, entries: [FeedEntry])] {

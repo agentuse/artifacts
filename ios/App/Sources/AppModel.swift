@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 import UserNotifications
 
 /// The app's state: which Mac it talks to, and what that Mac's Inbox holds.
@@ -21,6 +22,8 @@ final class AppModel {
     var openRequest: String?
     /// The artifact open full screen, from the Artifacts list or a tapped link.
     var openArtifact: FeedEntry?
+    /// A project a link asked to show; the Artifacts list filters to it.
+    var openProject: String?
     /// Why a tapped link didn't open.
     var linkError: String?
     /// The token this iPhone gave the Mac, so Forget can take it back.
@@ -85,7 +88,15 @@ final class AppModel {
     /// A tapped viewer link. Before the app is connected, the link's own host is
     /// the address: iOS only hands over links to the viewer the app was built for.
     func open(_ url: URL) async {
-        guard let link = AppLink(url) else { return }
+        guard let link = AppLink(url) else {
+            // A viewer page the app has no screen for still opens, in the browser.
+            if url.scheme == AppLink.scheme {
+                linkError = "The app can't open that link."
+            } else {
+                await UIApplication.shared.open(url)
+            }
+            return
+        }
         if client == nil {
             guard url.scheme != AppLink.scheme else {
                 linkError = "Connect to the viewer first, then open the link again."
@@ -99,6 +110,9 @@ final class AppModel {
         switch link {
         case .handback(let id):
             open(handbackId: id)
+        case .project(let id):
+            openArtifact = nil
+            openProject = id
         case .artifact(let apiPath):
             guard let client else { return }
             do {
