@@ -112,6 +112,11 @@ describe("buildSafeSrcdoc", () => {
     expect(ARTIFACT_RUNTIME_SHIM).toContain("execCommand");
   });
 
+  it("runtime shim starts a #t= poster-frame video from 0 on first play", () => {
+    expect(ARTIFACT_RUNTIME_SHIM).toContain(`document.addEventListener("play"`);
+    expect(ARTIFACT_RUNTIME_SHIM).toContain("media.currentTime = 0");
+  });
+
   it("scrubs and CSP-injects in one pass", () => {
     const out = buildSafeSrcdoc(
       `<html><head><meta http-equiv="refresh" content="0;url=x"></head><body><img src="https://attacker.test/?leak"></body></html>`,

@@ -150,6 +150,18 @@ export const ARTIFACT_RUNTIME_SHIM = `<script>
   } catch {
     try { navigator.clipboard.writeText = copyViaExecCommand; } catch {}
   }
+
+  // Agents write video.mp4#t=0.6 so the paused video shows a frame instead of
+  // black, which also makes the first play skip the opening. A lone start time
+  // is a poster frame, so the first play rewinds; a #t=10,20 clip is left alone.
+  const playedMedia = new WeakSet();
+  document.addEventListener("play", (event) => {
+    const media = event.target;
+    if (!(media instanceof HTMLMediaElement) || playedMedia.has(media)) return;
+    playedMedia.add(media);
+    const start = /#t=(?:npt:)?([0-9.]+)$/.exec(media.currentSrc || "");
+    if (start && Math.abs(media.currentTime - Number(start[1])) < 0.1) media.currentTime = 0;
+  }, true);
 })();
 </script>`;
 
