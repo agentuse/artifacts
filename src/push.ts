@@ -288,8 +288,7 @@ function readState(): PushState | undefined {
 function writeState(state: PushState): void {
   fs.mkdirSync(rootDir(), { recursive: true });
   const tmp = `${pushStatePath()}.tmp.${process.pid}`;
-  // Ids only need to outlive MAX_AGE_MS; the newest 500 is plenty.
-  fs.writeFileSync(tmp, JSON.stringify({ pushed: state.pushed.slice(-500) }));
+  fs.writeFileSync(tmp, JSON.stringify(state));
   fs.renameSync(tmp, pushStatePath());
 }
 
@@ -312,22 +311,24 @@ function tokenIsDead(result: PushResult): boolean {
 export async function deliverPendingPushes(now = Date.now(), atMac: () => Promise<boolean | undefined> = userIsAtMac): Promise<number> {
   const config = apnsConfig();
   if (!config) return 0;
-  const all = readHandbacks();
+  // Anything older than MAX_AGE_MS is never pushed, so the record only has to
+  // cover recent handbacks. Capping it by count instead dropped recent ids once
+  // the log passed the cap, and they were pushed again on every run.
+  const recent = readHandbacks().filter((h) => now - Date.parse(h.createdAt) <= MAX_AGE_MS);
   const state = readState();
   if (!state) {
-    writeState({ pushed: all.map((h) => h.id) });
+    writeState({ pushed: recent.map((h) => h.id) });
     return 0;
   }
   const done = new Set(state.pushed);
-  const fresh = all.filter((h) => !done.has(h.id)).reverse(); // oldest first
+  const fresh = recent.filter((h) => !done.has(h.id)).reverse(); // oldest first
   if (!fresh.length) return 0;
   const registered = readDevices();
   const devices = registered.some((d) => d.platform === "mac") ? pushTargets(registered, await atMac()) : registered;
-  const waiting = waitingCount(all);
+  const waiting = waitingCount(readHandbacks());
   let sent = 0;
   for (const h of fresh) {
-    const tooOld = now - Date.parse(h.createdAt) > MAX_AGE_MS;
-    if (!shouldPush(h) || tooOld || !devices.length) {
+    if (!shouldPush(h) || !devices.length) {
       done.add(h.id);
       continue;
     }
@@ -345,6 +346,6 @@ export async function deliverPendingPushes(now = Date.now(), atMac: () => Promis
     }
     if (!retry) done.add(h.id);
   }
-  writeState({ pushed: [...done] });
+  writeState({ pushed: recent.filter((h) => done.has(h.id)).map((h) => h.id) });
   return sent;
 }

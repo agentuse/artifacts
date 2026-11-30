@@ -123,6 +123,28 @@ describe("push notifications", () => {
     }
   });
 
+  it("never pushes a handback twice, however many came after it", async () => {
+    const apns = await fakeApns();
+    process.env.ARTIFACTS_APNS_HOST = apns.url;
+    try {
+      addDevice({ token: TOKEN, environment: "development" });
+      await deliverPendingPushes(); // baseline
+      const first = await postHandback(decide, { cwd: project });
+      expect(await deliverPendingPushes()).toBe(1);
+      // A long history behind it, as the real log has.
+      const statePath = path.join(root, "push-state.json");
+      const junk = Array.from({ length: 600 }, (_, i) => `hb_old${i}`);
+      fs.writeFileSync(statePath, JSON.stringify({ pushed: [first.id, ...junk] }));
+      await postHandback({ ...decide, title: "Second" }, { cwd: tempProjectDir() });
+      expect(await deliverPendingPushes()).toBe(1);
+      expect(await deliverPendingPushes()).toBe(0);
+      expect(apns.received).toHaveLength(2);
+      expect(JSON.parse(fs.readFileSync(statePath, "utf8")).pushed).toHaveLength(2);
+    } finally {
+      await apns.close();
+    }
+  });
+
   it("writes nothing when an app registers again unchanged", () => {
     addDevice({ token: TOKEN, environment: "development", name: "iPhone" });
     addDevice({ token: TOKEN, environment: "development", name: "iPhone" });
