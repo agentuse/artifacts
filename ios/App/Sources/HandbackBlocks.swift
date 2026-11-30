@@ -404,7 +404,10 @@ struct ItemsView: View {
             HStack(alignment: .top, spacing: 12) {
                 ForEach(items, id: \.self) { item in
                     VStack(alignment: .leading, spacing: 4) {
-                        if let m = item.media, !handback.isPurged(m) {
+                        if let m = item.media, handback.media?[safe: m]?.type == .video, !handback.isPurged(m) {
+                            InlineVideo(url: client.mediaURL(handback, m), height: nil)
+                                .accessibilityLabel(item.title)
+                        } else if let m = item.media, !handback.isPurged(m) {
                             Button { open(m) } label: {
                                 Color.clear.aspectRatio(5 / 4, contentMode: .fit)
                                     .overlay {

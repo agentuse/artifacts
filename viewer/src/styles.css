@@ -1730,6 +1730,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
 .hbx-item b { margin-top: 6px; font-size: 15px; color: var(--fg); }
 .hbx-item-img { padding: 0; border: none; border-radius: 16px; overflow: hidden; background: var(--hbx-soft); cursor: zoom-in; }
 .hbx-item-img img { display: block; width: 100%; aspect-ratio: 5 / 4; object-fit: cover; }
+.hbx-item-video { display: block; width: 100%; aspect-ratio: 5 / 4; border-radius: 16px; background: #000; object-fit: contain; }
 .hbx-rec { align-self: flex-start; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--hbx-line); border-radius: 999px; background: var(--bg); color: var(--fg); font-size: 12px; font-weight: 600; white-space: nowrap; }
 
 .hbx-facts { margin: 0; }

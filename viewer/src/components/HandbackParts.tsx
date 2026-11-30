@@ -223,9 +223,13 @@ function Block(props: { handback: Handback; block: HandbackBlock; onOpen: (i: nu
           {b.items.map((it, i) => (
             <div key={i} className="hbx-item" role="listitem">
               {it.media !== undefined && h.media?.[it.media] && !isPurged(h, it.media) && (
-                <button type="button" className="hbx-item-img" onClick={() => props.onOpen(it.media!)} aria-label={`Open ${it.title}`}>
-                  <img src={mediaSrc(h.id, it.media)} alt="" loading="lazy" />
-                </button>
+                h.media[it.media]!.type === "video" ? (
+                  <video className="hbx-item-video" src={mediaSrc(h.id, it.media)} controls playsInline preload="metadata" aria-label={it.title} />
+                ) : (
+                  <button type="button" className="hbx-item-img" onClick={() => props.onOpen(it.media!)} aria-label={`Open ${it.title}`}>
+                    <img src={mediaSrc(h.id, it.media)} alt="" loading="lazy" />
+                  </button>
+                )
               )}
               <b>{it.title}</b>
               {it.text && <span>{it.text}</span>}
