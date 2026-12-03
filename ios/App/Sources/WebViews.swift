@@ -74,10 +74,12 @@ struct CardWebView: UIViewRepresentable {
 /// which the viewer's injected script restores, as the web viewer does.
 struct ArtifactWebView: UIViewRepresentable {
     let url: URL
-    /// A canvas zooms its own board. On a Mac the trackpad pinch never reaches the
-    /// page's scripts (the web view takes it as page zoom, which the board turns
-    /// off), so the app hands it over as an `agentuse:native-zoom` event.
-    var bridgesPinch = false
+    /// A canvas zooms and pans its own board. On a Mac the trackpad pinch never
+    /// reaches the page's scripts (the web view takes it as page zoom, which the
+    /// board turns off), and two-finger scrolling may not either, so the app hands
+    /// both over as `agentuse:native-zoom` and `agentuse:native-pan` events. The
+    /// page ignores them while it gets the same input itself.
+    var bridgesTrackpad = false
     var onTap: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(scope: url, onTap: onTap) }
@@ -92,10 +94,16 @@ struct ArtifactWebView: UIViewRepresentable {
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
         tap.delegate = context.coordinator
         view.addGestureRecognizer(tap)
-        if bridgesPinch {
+        if bridgesTrackpad {
             let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pinched(_:)))
             pinch.delegate = context.coordinator
             view.addGestureRecognizer(pinch)
+            // Trackpad scrolling only: clicks and drags stay the page's.
+            let scroll = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.scrolled(_:)))
+            scroll.allowedScrollTypesMask = .continuous
+            scroll.allowedTouchTypes = []
+            scroll.delegate = context.coordinator
+            view.addGestureRecognizer(scroll)
             context.coordinator.webView = view
         }
         view.load(URLRequest(url: url))
@@ -135,8 +143,25 @@ struct ArtifactWebView: UIViewRepresentable {
             let factor = pinch.scale / lastPinchScale
             lastPinchScale = pinch.scale
             let at = pinch.location(in: webView)
-            let js = "window.dispatchEvent(new CustomEvent('agentuse:native-zoom', { detail: { factor: \(Double(factor)), x: \(Double(at.x)), y: \(Double(at.y)) } }))"
-            webView.evaluateJavaScript(js, completionHandler: nil)
+            send("agentuse:native-zoom", ["factor": Double(factor), "x": Double(at.x), "y": Double(at.y)], to: webView)
+        }
+
+        private var lastScroll: CGPoint = .zero
+
+        @objc func scrolled(_ pan: UIPanGestureRecognizer) {
+            guard let webView else { return }
+            if pan.state == .began { lastScroll = .zero }
+            guard pan.state == .changed else { return }
+            let total = pan.translation(in: webView)
+            let delta = CGPoint(x: total.x - lastScroll.x, y: total.y - lastScroll.y)
+            lastScroll = total
+            let at = pan.location(in: webView)
+            send("agentuse:native-pan", ["dx": Double(delta.x), "dy": Double(delta.y), "x": Double(at.x), "y": Double(at.y)], to: webView)
+        }
+
+        private func send(_ event: String, _ detail: [String: Double], to webView: WKWebView) {
+            let fields = detail.map { "\($0.key): \($0.value)" }.joined(separator: ", ")
+            webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('\(event)', { detail: { \(fields) } }))", completionHandler: nil)
         }
 
         // The page keeps its own taps (links, buttons); this one only watches.

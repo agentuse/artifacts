@@ -192,7 +192,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
     window.history.replaceState(window.history.state, "", `${pathname}${search}#page=${encodeURIComponent(name)}`);
   };
 
-  useBoardGestures(viewportRef, setView, (index) => setSelected(index));
+  useZoomPan(viewportRef, setView, { frames: ".canvas-frame iframe", active: () => !inFullscreen(), onSelect: setSelected });
   useNoPageZoom();
 
   useEffect(() => {
@@ -410,9 +410,10 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
 }
 
 /**
- * One frame filling the window at its own proportions, live, with the page's
- * other frames a step away. Rendered into <body> so no transform or header
- * of the board or the detail page sits over it.
+ * One frame filling the window at its own proportions, with the page's other
+ * frames a step away. At fit size the frame is live; zoomed in past that, it
+ * goes inert so scrolling and dragging pan it, as on the board. Rendered into
+ * <body> so no transform or header of the board or the detail page sits over it.
  */
 function FrameFullscreen(props: {
   entry: FeedEntry;
@@ -425,10 +426,26 @@ function FrameFullscreen(props: {
   const frame = frames[index]!;
   const stageRef = useRef<HTMLDivElement>(null);
   const size = useSize(stageRef);
-  const room = size && { width: size.width - STAGE_PADDING * 2, height: size.height - STAGE_PADDING * 2 };
-  const scale = room ? Math.max(0.01, Math.min(MAX_FULLSCREEN_SCALE, room.width / frame.width, room.height / frame.height)) : 0;
+  const fit = useMemo(
+    () => (size ? fitView({ x: 0, y: 0, width: frame.width, height: frame.height }, size, STAGE_PADDING, MAX_FULLSCREEN_SCALE) : null),
+    [size, frame.width, frame.height],
+  );
+  const [view, setView] = useState<View | null>(null);
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
+  const resetToFit = useCallback(() => setView(fitRef.current), []);
+  // A new frame, or a resized window, starts at fit.
+  useLayoutEffect(() => setView(fit), [fit, index]);
+
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => closeRef.current?.focus(), []);
+  const setViewSafe = useCallback((update: (v: View) => View) => setView((v) => (v ? update(v) : v)), []);
+  useZoomPan(stageRef, setViewSafe, { frames: ".canvas-fullscreen-frame iframe", active: () => true });
+
+  const zoomed = !!(view && fit && view.scale > fit.scale * 1.01);
+  const zoomBy = (factor: number) => {
+    if (size) setViewSafe((v) => zoomAt(v, factor, size.width / 2, size.height / 2));
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -436,6 +453,9 @@ function FrameFullscreen(props: {
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowLeft" && index > 0) onIndex(index - 1);
       else if (e.key === "ArrowRight" && index < frames.length - 1) onIndex(index + 1);
+      else if (e.key === "+" || e.key === "=") zoomBy(KEY_ZOOM);
+      else if (e.key === "-" || e.key === "_") zoomBy(1 / KEY_ZOOM);
+      else if (e.key === "0") resetToFit();
       else return;
       // Ahead of the board's and the detail page's own keys.
       e.preventDefault();
@@ -443,7 +463,7 @@ function FrameFullscreen(props: {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [index, frames.length, onIndex, onClose]);
+  });
 
   return createPortal(
     <div className="canvas-fullscreen" role="dialog" aria-modal="true" aria-label={`${frame.title}, full screen`}>
@@ -465,6 +485,15 @@ function FrameFullscreen(props: {
         >
           <ChevronRight size={18} strokeWidth={1.75} />
         </button>
+        <button
+          type="button"
+          className="canvas-zoom"
+          onClick={resetToFit}
+          aria-label={`Zoom ${Math.round((view?.scale ?? 1) * 100)}%, fit to screen`}
+          title="Fit to screen (0)"
+        >
+          {Math.round((view?.scale ?? 1) * 100)}%
+        </button>
         <a
           className="icon-btn"
           href={bundleUrl(props.entry, frame.file)}
@@ -479,12 +508,17 @@ function FrameFullscreen(props: {
           <X size={18} strokeWidth={1.75} />
         </button>
       </header>
-      <div className="canvas-fullscreen-stage" ref={stageRef}>
-        {scale > 0 ? (
-          <div className="canvas-fullscreen-frame" style={{ width: frame.width * scale, height: frame.height * scale }}>
-            <div style={{ width: frame.width, height: frame.height, transform: `scale(${scale})`, transformOrigin: "0 0" }}>
-              <FrameContent key={frame.file} entry={props.entry} frame={frame} interactive />
-            </div>
+      <div className={"canvas-fullscreen-stage" + (zoomed ? " zoomed" : "")} ref={stageRef}>
+        {view ? (
+          <div
+            className="canvas-fullscreen-frame"
+            style={{
+              width: frame.width,
+              height: frame.height,
+              transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+            }}
+          >
+            <FrameContent key={frame.file} entry={props.entry} frame={frame} interactive />
           </div>
         ) : null}
       </div>
@@ -548,29 +582,42 @@ function FrameContent(props: {
   );
 }
 
+/** When the page last saw a wheel or a gesture event, so the Mac app's bridged copies of the same input don't count twice. */
+let lastWheelAt = 0;
+let lastGestureAt = 0;
+const BRIDGE_QUIET_MS = 300;
+if (typeof window !== "undefined") {
+  window.addEventListener("wheel", () => (lastWheelAt = Date.now()), { capture: true, passive: true });
+}
+
+interface ZoomPanOptions {
+  /** Selector for the live frames inside the surface, whose pinches arrive as agentuse:zoom. */
+  frames: string;
+  /** Page-wide input (pinch, the Mac app's trackpad) goes to whichever surface is active. */
+  active: () => boolean;
+  onSelect?: (index: number | null) => void;
+}
+
 /**
  * Drag pans, pinch and ctrl-wheel zoom at the pointer, plain wheel pans (a
  * trackpad's two-finger scroll), Safari's trackpad pinch arrives as gesture
- * events. A press that doesn't move selects the frame under it.
+ * events, and the Mac app hands over its trackpad's pinch and scroll. A press
+ * that doesn't move selects the frame under it.
  */
-function useBoardGestures(
-  ref: RefObject<HTMLDivElement>,
-  setView: (update: (view: View) => View) => void,
-  onSelect: (index: number | null) => void,
-) {
-  const onSelectRef = useRef(onSelect);
-  onSelectRef.current = onSelect;
+function useZoomPan(ref: RefObject<HTMLDivElement>, setView: (update: (view: View) => View) => void, options: ZoomPanOptions) {
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const active = () => optionsRef.current.active();
     const local = (e: { clientX: number; clientY: number }) => {
       const rect = el.getBoundingClientRect();
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     };
     const onControls = (target: EventTarget | null) =>
       target instanceof Element && !!target.closest(".canvas-ui, button, a");
-    const inFullscreen = () => !!document.querySelector(".canvas-fullscreen");
     const clampedLocal = (e: { clientX: number; clientY: number }) => {
       const rect = el.getBoundingClientRect();
       return {
@@ -583,6 +630,7 @@ function useBoardGestures(
       const bounded = Math.min(MAX_STEP_ZOOM, Math.max(1 / MAX_STEP_ZOOM, factor));
       setView((v) => zoomAt(v, bounded, at.x, at.y));
     };
+    const panBy = (dx: number, dy: number) => setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
 
     const pointers = new Map<number, { x: number; y: number }>();
     let press: { index: number | null; startX: number; startY: number; moved: boolean } | null = null;
@@ -624,34 +672,31 @@ function useBoardGestures(
       if (!press) return;
       if (!press.moved && Math.hypot(at.x - press.startX, at.y - press.startY) < CLICK_SLOP) return;
       press.moved = true;
-      const dx = at.x - last.x;
-      const dy = at.y - last.y;
-      setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
+      panBy(at.x - last.x, at.y - last.y);
     };
     const up = (e: PointerEvent) => {
       if (!pointers.delete(e.pointerId)) return;
       if (pointers.size < 2) pinch = null;
       if (pointers.size > 0) return;
-      if (press && !press.moved && e.type === "pointerup") onSelectRef.current(press.index);
+      if (press && !press.moved && e.type === "pointerup") optionsRef.current.onSelect?.(press.index);
       press = null;
     };
     const unitOf = (e: WheelEvent) => (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1);
-    // Plain wheel pans the board when over it. A pinch (ctrl-wheel) anywhere on
-    // the page zooms the board, never the page: over the header or a toolbar
+    // Plain wheel pans when over the surface. A pinch (ctrl-wheel) anywhere on
+    // the page zooms the surface, never the page: over the header or a toolbar
     // the browser would otherwise scale the whole viewer.
     const wheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey || onControls(e.target)) return;
       e.preventDefault();
       const unit = unitOf(e);
-      setView((v) => ({ ...v, x: v.x - e.deltaX * unit, y: v.y - e.deltaY * unit }));
+      panBy(-e.deltaX * unit, -e.deltaY * unit);
     };
     const pageWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
-      if (!inFullscreen()) zoomAround(Math.exp(-e.deltaY * unitOf(e) * 0.01), clampedLocal(e));
+      if (active()) zoomAround(Math.exp(-e.deltaY * unitOf(e) * 0.01), clampedLocal(e));
     };
     let gestureScale = 1;
-    let lastGestureAt = 0;
     const gestureStart = (e: Event) => {
       e.preventDefault();
       gestureScale = 1;
@@ -662,21 +707,31 @@ function useBoardGestures(
       const g = e as Event & { scale: number; clientX: number; clientY: number };
       const factor = g.scale / gestureScale;
       gestureScale = g.scale;
-      if (!inFullscreen()) zoomAround(factor, clampedLocal(g));
+      if (active()) zoomAround(factor, clampedLocal(g));
     };
-    // The Mac app's trackpad pinch, which its web view never shows the page.
-    // Ignored while the page gets the same pinch as gesture events, so it can't count twice.
+    // The Mac app's trackpad pinch and two-finger scroll, which its web view may
+    // not show the page. Ignored while the page gets the same input itself.
     const nativeZoom = (e: Event) => {
       const detail = (e as CustomEvent<{ factor?: unknown; x?: unknown; y?: unknown }>).detail;
-      if (!detail || inFullscreen() || Date.now() - lastGestureAt < 300) return;
+      if (!detail || !active() || Date.now() - lastGestureAt < BRIDGE_QUIET_MS) return;
       if (typeof detail.factor !== "number" || typeof detail.x !== "number" || typeof detail.y !== "number") return;
       zoomAround(detail.factor, clampedLocal({ clientX: detail.x, clientY: detail.y }));
+    };
+    const nativePan = (e: Event) => {
+      const detail = (e as CustomEvent<{ dx?: unknown; dy?: unknown; x?: unknown; y?: unknown }>).detail;
+      if (!detail || !active() || Date.now() - lastWheelAt < BRIDGE_QUIET_MS) return;
+      if (typeof detail.dx !== "number" || typeof detail.dy !== "number" || typeof detail.x !== "number" || typeof detail.y !== "number") return;
+      const hit = document.elementFromPoint(detail.x, detail.y);
+      if (!hit || !el.contains(hit) || onControls(hit)) return;
+      // A live frame under the fingers scrolls itself.
+      if (hit instanceof HTMLIFrameElement && getComputedStyle(hit).pointerEvents !== "none") return;
+      panBy(detail.dx, detail.dy);
     };
     // The same pinch made over a live frame, reported by the frame's injected script.
     const frameZoom = (e: MessageEvent) => {
       const data = e.data as { type?: unknown; factor?: unknown; x?: unknown; y?: unknown } | null;
-      if (!data || data.type !== "agentuse:zoom" || inFullscreen()) return;
-      const frame = [...el.querySelectorAll<HTMLIFrameElement>(".canvas-frame iframe")].find(
+      if (!data || data.type !== "agentuse:zoom" || !active()) return;
+      const frame = [...el.querySelectorAll<HTMLIFrameElement>(optionsRef.current.frames)].find(
         (f) => f.contentWindow === e.source,
       );
       if (!frame || typeof data.factor !== "number" || typeof data.x !== "number" || typeof data.y !== "number") return;
@@ -695,6 +750,7 @@ function useBoardGestures(
     window.addEventListener("gesturechange", gestureChange);
     window.addEventListener("message", frameZoom);
     window.addEventListener("agentuse:native-zoom", nativeZoom);
+    window.addEventListener("agentuse:native-pan", nativePan);
     return () => {
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
@@ -706,9 +762,12 @@ function useBoardGestures(
       window.removeEventListener("gesturechange", gestureChange);
       window.removeEventListener("message", frameZoom);
       window.removeEventListener("agentuse:native-zoom", nativeZoom);
+      window.removeEventListener("agentuse:native-pan", nativePan);
     };
   }, [ref, setView]);
 }
+
+const inFullscreen = () => !!document.querySelector(".canvas-fullscreen");
 
 /** Feed card: the first page in miniature. Only the first few frames load, with scripts off. */
 export function CanvasPreview(props: { entry: FeedEntry }) {

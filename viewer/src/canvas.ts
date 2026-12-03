@@ -117,17 +117,22 @@ export function clampScale(scale: number): number {
 }
 
 /**
- * The view that shows `rect` whole and centred, never enlarged past 100%.
+ * The view that shows `rect` whole and centred, never enlarged past `maxScale`.
  * `left` is room the viewport keeps clear on its left, for a panel over the board.
  */
-export function fitView(rect: Rect, viewport: { width: number; height: number; left?: number }, padding: number): View {
+export function fitView(
+  rect: Rect,
+  viewport: { width: number; height: number; left?: number },
+  padding: number,
+  maxScale = 1,
+): View {
   const left = viewport.left ?? 0;
   const width = viewport.width - left;
   const scale = clampScale(
     Math.min(
       (width - padding * 2) / Math.max(rect.width, 1),
       (viewport.height - padding * 2) / Math.max(rect.height, 1),
-      1,
+      maxScale,
     ),
   );
   return {
