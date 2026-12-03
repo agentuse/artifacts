@@ -651,16 +651,26 @@ function useBoardGestures(
       if (!inFullscreen()) zoomAround(Math.exp(-e.deltaY * unitOf(e) * 0.01), clampedLocal(e));
     };
     let gestureScale = 1;
+    let lastGestureAt = 0;
     const gestureStart = (e: Event) => {
       e.preventDefault();
       gestureScale = 1;
     };
     const gestureChange = (e: Event) => {
       e.preventDefault();
+      lastGestureAt = Date.now();
       const g = e as Event & { scale: number; clientX: number; clientY: number };
       const factor = g.scale / gestureScale;
       gestureScale = g.scale;
       if (!inFullscreen()) zoomAround(factor, clampedLocal(g));
+    };
+    // The Mac app's trackpad pinch, which its web view never shows the page.
+    // Ignored while the page gets the same pinch as gesture events, so it can't count twice.
+    const nativeZoom = (e: Event) => {
+      const detail = (e as CustomEvent<{ factor?: unknown; x?: unknown; y?: unknown }>).detail;
+      if (!detail || inFullscreen() || Date.now() - lastGestureAt < 300) return;
+      if (typeof detail.factor !== "number" || typeof detail.x !== "number" || typeof detail.y !== "number") return;
+      zoomAround(detail.factor, clampedLocal({ clientX: detail.x, clientY: detail.y }));
     };
     // The same pinch made over a live frame, reported by the frame's injected script.
     const frameZoom = (e: MessageEvent) => {
@@ -684,6 +694,7 @@ function useBoardGestures(
     window.addEventListener("gesturestart", gestureStart);
     window.addEventListener("gesturechange", gestureChange);
     window.addEventListener("message", frameZoom);
+    window.addEventListener("agentuse:native-zoom", nativeZoom);
     return () => {
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
@@ -694,6 +705,7 @@ function useBoardGestures(
       window.removeEventListener("gesturestart", gestureStart);
       window.removeEventListener("gesturechange", gestureChange);
       window.removeEventListener("message", frameZoom);
+      window.removeEventListener("agentuse:native-zoom", nativeZoom);
     };
   }, [ref, setView]);
 }

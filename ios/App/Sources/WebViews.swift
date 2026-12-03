@@ -74,6 +74,10 @@ struct CardWebView: UIViewRepresentable {
 /// which the viewer's injected script restores, as the web viewer does.
 struct ArtifactWebView: UIViewRepresentable {
     let url: URL
+    /// A canvas zooms its own board. On a Mac the trackpad pinch never reaches the
+    /// page's scripts (the web view takes it as page zoom, which the board turns
+    /// off), so the app hands it over as an `agentuse:native-zoom` event.
+    var bridgesPinch = false
     var onTap: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(scope: url, onTap: onTap) }
@@ -88,6 +92,12 @@ struct ArtifactWebView: UIViewRepresentable {
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
         tap.delegate = context.coordinator
         view.addGestureRecognizer(tap)
+        if bridgesPinch {
+            let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pinched(_:)))
+            pinch.delegate = context.coordinator
+            view.addGestureRecognizer(pinch)
+            context.coordinator.webView = view
+        }
         view.load(URLRequest(url: url))
         return view
     }
@@ -114,6 +124,20 @@ struct ArtifactWebView: UIViewRepresentable {
         }
 
         @objc func tapped() { onTap() }
+
+        weak var webView: WKWebView?
+        private var lastPinchScale: CGFloat = 1
+
+        @objc func pinched(_ pinch: UIPinchGestureRecognizer) {
+            guard let webView else { return }
+            if pinch.state == .began { lastPinchScale = 1 }
+            guard pinch.state == .changed, pinch.scale > 0 else { return }
+            let factor = pinch.scale / lastPinchScale
+            lastPinchScale = pinch.scale
+            let at = pinch.location(in: webView)
+            let js = "window.dispatchEvent(new CustomEvent('agentuse:native-zoom', { detail: { factor: \(Double(factor)), x: \(Double(at.x)), y: \(Double(at.y)) } }))"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
 
         // The page keeps its own taps (links, buttons); this one only watches.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
