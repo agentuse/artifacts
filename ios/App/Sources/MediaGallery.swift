@@ -65,6 +65,7 @@ struct FullScreenImages: View {
     let attach: ((Sketch) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var sketchBase: SketchBase?
+    @State private var position: Int?
 
     init(handback: Handback, client: APIClient, indexes: [Int], start: Int, attach: ((Sketch) -> Void)? = nil) {
         self.handback = handback
@@ -72,23 +73,36 @@ struct FullScreenImages: View {
         self.indexes = indexes
         self.attach = attach
         _start = State(initialValue: start)
+        _position = State(initialValue: start)
     }
 
     var body: some View {
         NavigationStack {
-            TabView(selection: $start) {
-                ForEach(indexes, id: \.self) { index in
-                    AsyncImage(url: client.mediaURL(handback, index)) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFit()
-                        } else {
-                            ProgressView().tint(.white)
+            // A paging scroll view, not a page TabView: the TabView moves its
+            // dots but not the picture when the selection changes in code.
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(indexes, id: \.self) { index in
+                        AsyncImage(url: client.mediaURL(handback, index)) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFit()
+                            } else {
+                                ProgressView().tint(.white)
+                            }
                         }
+                        .containerRelativeFrame([.horizontal, .vertical])
                     }
-                    .tag(index)
                 }
+                .scrollTargetLayout()
             }
-            .tabViewStyle(.page(indexDisplayMode: indexes.count > 1 ? .always : .never))
+            .scrollTargetBehavior(.paging)
+            .scrollIndicators(.hidden)
+            .scrollPosition(id: $position)
+            .onChange(of: position) { _, now in
+                if let now { start = now }
+            }
+            .overlay(alignment: .bottom) { pageDots }
+            .background { arrowKeys }
             .background(Color.black)
             .ignoresSafeArea(edges: .bottom)
             .navigationBarTitleDisplayMode(.inline)
@@ -106,6 +120,7 @@ struct FullScreenImages: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
             }
         }
@@ -114,6 +129,40 @@ struct FullScreenImages: View {
                 attach?(sketch)
                 dismiss()
             }
+        }
+    }
+
+    /// Left and Right page through the set on a keyboard (Mac, iPad); a page
+    /// TabView only answers swipes. Invisible buttons, because a shortcut needs one.
+    @ViewBuilder private var arrowKeys: some View {
+        if indexes.count > 1 {
+            Group {
+                Button("Previous image") { step(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
+                Button("Next image") { step(1) }.keyboardShortcut(.rightArrow, modifiers: [])
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func step(_ by: Int) {
+        guard let at = indexes.firstIndex(of: start) else { return }
+        let next = indexes[(at + by + indexes.count) % indexes.count]
+        withAnimation { position = next }
+    }
+
+    @ViewBuilder private var pageDots: some View {
+        if indexes.count > 1 {
+            HStack(spacing: 8) {
+                ForEach(indexes, id: \.self) { index in
+                    Circle()
+                        .fill(index == start ? Color.white : Color.white.opacity(0.35))
+                        .frame(width: 7, height: 7)
+                }
+            }
+            .padding(.bottom, 12)
+            .accessibilityElement()
+            .accessibilityLabel("Image \((indexes.firstIndex(of: start) ?? 0) + 1) of \(indexes.count)")
         }
     }
 
