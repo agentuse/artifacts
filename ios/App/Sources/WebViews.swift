@@ -121,6 +121,8 @@ struct ArtifactWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url else { return .cancel }
             if url.host() == scope.host(), url.path().hasPrefix(scope.path()) { return .allow }
+            // A canvas's frames are the viewer's own sandboxed iframes; only the top page is held to its scope.
+            if action.targetFrame?.isMainFrame == false, url.host() == scope.host() { return .allow }
             if action.navigationType == .linkActivated, ["http", "https", "mailto"].contains(url.scheme ?? "") {
                 await UIApplication.shared.open(url)
             }

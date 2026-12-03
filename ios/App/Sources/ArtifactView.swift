@@ -180,7 +180,7 @@ struct ArtifactView: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
             .task(id: current.id) { await loadText() }
         } else {
-            ArtifactWebView(url: client.storeURL(current)) { toggleBars() }
+            ArtifactWebView(url: current.type == "canvas" ? client.canvasURL(current) : client.storeURL(current)) { toggleBars() }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
         }
     }
