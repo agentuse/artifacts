@@ -2009,10 +2009,16 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   cursor: grab;
   background-color: var(--pane-bg);
-  background-image: radial-gradient(circle, var(--border-strong) 1px, transparent 1.2px);
   overscroll-behavior: contain;
+}
+.canvas-grid {
+  position: absolute;
+  background-image: radial-gradient(circle, var(--border-strong) 1px, transparent 1.2px);
+  pointer-events: none;
+  will-change: transform;
 }
 .body.canvas:active { cursor: grabbing; }
 .canvas-world {
@@ -2039,6 +2045,13 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
 }
 .canvas-frame img { object-fit: contain; }
 .canvas-frame.selected iframe { pointer-events: auto; }
+.canvas-frame img,
+.canvas-fullscreen-frame img { -webkit-user-drag: none; }
+/* On a touch screen a selected frame stays part of the board, so a drag over it
+   always pans; its page is used in full screen. */
+@media (hover: none) {
+  .canvas-frame.selected iframe { pointer-events: none; }
+}
 .canvas-frame:not(.selected):hover { outline: calc(2px / var(--canvas-scale, 1)) solid var(--accent); }
 .canvas-overlay { position: absolute; inset: 0; pointer-events: none; }
 .canvas-label {
@@ -2233,6 +2246,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
   overscroll-behavior: contain;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .canvas-fullscreen-stage.zoomed { cursor: grab; }
 .canvas-fullscreen-stage.zoomed:active { cursor: grabbing; }
@@ -2243,6 +2257,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
   top: 0;
   left: 0;
   transform-origin: 0 0;
+  will-change: transform;
   overflow: hidden;
   background: #fff;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.06);

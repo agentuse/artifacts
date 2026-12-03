@@ -182,7 +182,8 @@ struct ArtifactView: View {
         } else {
             ArtifactWebView(
                 url: current.type == "canvas" ? client.canvasURL(current) : client.storeURL(current),
-                bridgesTrackpad: current.type == "canvas" && Platform.isMac
+                bridgesTrackpad: current.type == "canvas" && Platform.isMac,
+                pageOwnsScrolling: current.type == "canvas"
             ) { toggleBars() }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
         }

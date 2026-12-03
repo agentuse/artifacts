@@ -80,6 +80,9 @@ struct ArtifactWebView: UIViewRepresentable {
     /// both over as `agentuse:native-zoom` and `agentuse:native-pan` events. The
     /// page ignores them while it gets the same input itself.
     var bridgesTrackpad = false
+    /// The page pans and zooms itself (a canvas), so the web view's own scrolling
+    /// and bounce would only fight its drags.
+    var pageOwnsScrolling = false
     var onTap: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(scope: url, onTap: onTap) }
@@ -91,6 +94,10 @@ struct ArtifactWebView: UIViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = false
+        if pageOwnsScrolling {
+            view.scrollView.isScrollEnabled = false
+            view.scrollView.bounces = false
+        }
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
         tap.delegate = context.coordinator
         view.addGestureRecognizer(tap)

@@ -237,8 +237,17 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
     <div
       className="body canvas"
       ref={viewportRef}
-      style={{ backgroundSize: `${grid}px ${grid}px`, backgroundPosition: `${view.x}px ${view.y}px` }}
     >
+      {/* Its own layer, moved by a transform, so panning never repaints the dots. */}
+      <div
+        className="canvas-grid"
+        aria-hidden="true"
+        style={{
+          inset: -grid,
+          backgroundSize: `${grid}px ${grid}px`,
+          transform: `translate(${positiveMod(view.x, grid)}px, ${positiveMod(view.y, grid)}px)`,
+        }}
+      />
       <div
         className="canvas-world"
         style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, ["--canvas-scale" as string]: view.scale }}
@@ -604,13 +613,26 @@ interface ZoomPanOptions {
  * events, and the Mac app hands over its trackpad's pinch and scroll. A press
  * that doesn't move selects the frame under it.
  */
-function useZoomPan(ref: RefObject<HTMLDivElement>, setView: (update: (view: View) => View) => void, options: ZoomPanOptions) {
+function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: View) => View) => void, options: ZoomPanOptions) {
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // Pointer and wheel events can outrun the display; apply them once per frame.
+    let queued: ((view: View) => View)[] = [];
+    let frameRequest = 0;
+    const setView = (update: (view: View) => View) => {
+      queued.push(update);
+      if (frameRequest) return;
+      frameRequest = requestAnimationFrame(() => {
+        frameRequest = 0;
+        const updates = queued;
+        queued = [];
+        applyView((v) => updates.reduce((next, apply) => apply(next), v));
+      });
+    };
     const active = () => optionsRef.current.active();
     const local = (e: { clientX: number; clientY: number }) => {
       const rect = el.getBoundingClientRect();
@@ -763,9 +785,12 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, setView: (update: (view: Vie
       window.removeEventListener("message", frameZoom);
       window.removeEventListener("agentuse:native-zoom", nativeZoom);
       window.removeEventListener("agentuse:native-pan", nativePan);
+      cancelAnimationFrame(frameRequest);
     };
-  }, [ref, setView]);
+  }, [ref, applyView]);
 }
+
+const positiveMod = (value: number, step: number) => ((value % step) + step) % step;
 
 const inFullscreen = () => !!document.querySelector(".canvas-fullscreen");
 
