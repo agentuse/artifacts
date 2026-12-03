@@ -7,6 +7,52 @@ struct ViewingMedia: Identifiable {
     var id: Int { index }
 }
 
+/// Left, Right and Escape for the full-screen images. A SwiftUI shortcut never
+/// fired on the Mac: the cover doesn't take the keyboard's first responder there,
+/// and arrow keys go to scrolling first. This controller takes first responder
+/// when the cover appears and claims the keys ahead of the system.
+struct PagerKeys: UIViewControllerRepresentable {
+    let onStep: (Int) -> Void
+    let onClose: () -> Void
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.onStep = onStep
+        controller.onClose = onClose
+    }
+
+    final class Controller: UIViewController {
+        var onStep: (Int) -> Void = { _ in }
+        var onClose: () -> Void = {}
+
+        override var canBecomeFirstResponder: Bool { true }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            becomeFirstResponder()
+        }
+
+        override var keyCommands: [UIKeyCommand]? {
+            [
+                command(UIKeyCommand.inputLeftArrow, #selector(previousImage)),
+                command(UIKeyCommand.inputRightArrow, #selector(nextImage)),
+                command(UIKeyCommand.inputEscape, #selector(close)),
+            ]
+        }
+
+        private func command(_ input: String, _ action: Selector) -> UIKeyCommand {
+            let command = UIKeyCommand(input: input, modifierFlags: [], action: action)
+            command.wantsPriorityOverSystemBehavior = true
+            return command
+        }
+
+        @objc private func previousImage() { onStep(-1) }
+        @objc private func nextImage() { onStep(1) }
+        @objc private func close() { onClose() }
+    }
+}
+
 /// AVKit's own player controller, because SwiftUI's VideoPlayer has no full screen button.
 struct PlayerView: UIViewControllerRepresentable {
     let player: AVPlayer?
@@ -102,7 +148,7 @@ struct FullScreenImages: View {
                 if let now { start = now }
             }
             .overlay(alignment: .bottom) { pageDots }
-            .background { arrowKeys }
+            .background { PagerKeys(onStep: step, onClose: { dismiss() }) }
             .background(Color.black)
             .ignoresSafeArea(edges: .bottom)
             .navigationBarTitleDisplayMode(.inline)
@@ -132,21 +178,8 @@ struct FullScreenImages: View {
         }
     }
 
-    /// Left and Right page through the set on a keyboard (Mac, iPad); a page
-    /// TabView only answers swipes. Invisible buttons, because a shortcut needs one.
-    @ViewBuilder private var arrowKeys: some View {
-        if indexes.count > 1 {
-            Group {
-                Button("Previous image") { step(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
-                Button("Next image") { step(1) }.keyboardShortcut(.rightArrow, modifiers: [])
-            }
-            .opacity(0)
-            .accessibilityHidden(true)
-        }
-    }
-
     private func step(_ by: Int) {
-        guard let at = indexes.firstIndex(of: start) else { return }
+        guard indexes.count > 1, let at = indexes.firstIndex(of: start) else { return }
         let next = indexes[(at + by + indexes.count) % indexes.count]
         withAnimation { position = next }
     }
