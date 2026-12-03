@@ -1978,6 +1978,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
   background: rgba(0, 0, 0, 0.95);
+  touch-action: pinch-zoom;
 }
 .ib-lightbox img { max-width: 100%; max-height: calc(100% - 64px); object-fit: contain; border-radius: 8px; }
 .ib-lightbox-bar { display: flex; align-items: center; gap: 8px; color: #fff; }

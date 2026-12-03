@@ -43,7 +43,7 @@ export function mediaShownElsewhere(h: Handback): Set<number> {
   return used;
 }
 
-/** Full-screen images, paged with the arrow keys. */
+/** Full-screen images, paged with the arrow keys or a horizontal swipe. */
 export function Lightbox(props: { handback: Handback; images: number[]; open: number; onOpen: (i: number | null) => void }) {
   const { handback, images, open } = props;
   const name = handback.media?.[open]?.name ?? "";
@@ -52,17 +52,38 @@ export function Lightbox(props: { handback: Handback; images: number[]; open: nu
     const next = images[(at + by + images.length) % images.length];
     if (next !== undefined) props.onOpen(next);
   };
+  const swipeFrom = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") props.onOpen(null);
       else if (e.key === "ArrowRight") step(1);
       else if (e.key === "ArrowLeft") step(-1);
+      else return;
+      e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
   return (
-    <div className="ib-lightbox" role="dialog" aria-modal="true" aria-label={name} onClick={() => props.onOpen(null)}>
+    <div
+      className="ib-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label={name}
+      onClick={() => props.onOpen(null)}
+      onTouchStart={(e) => {
+        const t = e.touches[0];
+        swipeFrom.current = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY } : null;
+      }}
+      onTouchEnd={(e) => {
+        const from = swipeFrom.current;
+        const t = e.changedTouches[0];
+        swipeFrom.current = null;
+        if (!from || !t || images.length < 2) return;
+        const dx = t.clientX - from.x;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(t.clientY - from.y)) step(dx < 0 ? 1 : -1);
+      }}
+    >
       <img src={mediaSrc(handback.id, open)} alt={name} onClick={(e) => e.stopPropagation()} />
       <div className="ib-lightbox-bar" onClick={(e) => e.stopPropagation()}>
         {images.length > 1 && (
