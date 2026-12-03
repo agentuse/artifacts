@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { ExternalLink, Focus, Layers, Minus, Plus, Scan } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ChevronLeft, ChevronRight, ExternalLink, Focus, Layers, Maximize2, Minus, Plus, Scan, X } from "lucide-react";
 import { bundleUrl, fetchText } from "../api";
 import {
   boundsOf,
@@ -19,7 +20,11 @@ const FRAME_FIT_PADDING = 24;
 /** Below this on-screen width a frame is a grey box: a live page that small shows nothing and costs a renderer. */
 const MIN_LIVE_WIDTH = 48;
 const MIN_LABEL_WIDTH = 56;
+/** Narrower than this, the label keeps its room for the title; the toolbar still offers full screen once selected. */
+const MIN_LABEL_BUTTON_WIDTH = 100;
 const KEY_ZOOM = 1.25;
+/** One wheel or gesture event never zooms more than this, whatever a frame reports. */
+const MAX_STEP_ZOOM = 2;
 /** The pages panel's width plus its margins. */
 const PANEL_ROOM = 272;
 const WIDE_BOARD = 800;
@@ -28,6 +33,10 @@ const CLICK_SLOP = 4;
 const FRAME_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
 const PREVIEW_HEIGHT = 200;
 const PREVIEW_LIVE_FRAMES = 6;
+/** A small frame shown full screen may grow, but not into a blur. */
+const MAX_FULLSCREEN_SCALE = 2;
+/** Matches .canvas-fullscreen-stage's padding. */
+const STAGE_PADDING = 16;
 
 /** The last good canvas.json stays on screen while the next revision's loads, so a resubmit never flashes. */
 function useCanvasDoc(entry: FeedEntry): { doc: CanvasDoc | null; error: string | null } {
@@ -116,6 +125,9 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
   const size = useSize(viewportRef);
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [selected, setSelected] = useState<number | null>(null);
+  const [fullscreen, setFullscreen] = useState<number | null>(null);
+  const fullscreenRef = useRef(fullscreen);
+  fullscreenRef.current = fullscreen;
   const [panelOpen, setPanelOpen] = useState(() => window.matchMedia("(min-width: 800px)").matches);
   const mounted = useRef(new Set<string>());
   const fittedPage = useRef<string | null>(null);
@@ -181,10 +193,12 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
   };
 
   useBoardGestures(viewportRef, setView, (index) => setSelected(index));
+  useNoPageZoom();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+      if (fullscreenRef.current != null) return;
       if (e.key === "Escape" && selectedRef.current != null) {
         // Before the detail page's own Escape, which would leave the artifact.
         e.preventDefault();
@@ -241,7 +255,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
         ))}
       </div>
 
-      <div className="canvas-overlay" aria-hidden="true">
+      <div className="canvas-overlay">
         {frames.map((frame, index) =>
           frame.width * view.scale < MIN_LABEL_WIDTH ? null : (
             <div
@@ -251,10 +265,19 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
               style={{
                 left: view.x + frame.x * view.scale,
                 top: view.y + frame.y * view.scale,
-                maxWidth: frame.width * view.scale,
+                width: frame.width * view.scale,
               }}
             >
-              {frame.title}
+              <span className="canvas-label-title">{frame.title}</span>
+              {frame.width * view.scale < MIN_LABEL_BUTTON_WIDTH ? null : <button
+                type="button"
+                className="canvas-label-btn"
+                onClick={() => setFullscreen(index)}
+                aria-label={`Show ${frame.title} full screen`}
+                title="Full screen"
+              >
+                <Maximize2 size={12} strokeWidth={2} />
+              </button>}
             </div>
           ),
         )}
@@ -334,6 +357,9 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
             <button type="button" className="icon-btn" onClick={() => zoomToFrame(selected)} aria-label="Zoom to frame" title="Zoom to frame (shift 2)">
               <Focus size={18} strokeWidth={1.75} />
             </button>
+            <button type="button" className="icon-btn" onClick={() => setFullscreen(selected)} aria-label="Full screen" title="Full screen">
+              <Maximize2 size={18} strokeWidth={1.75} />
+            </button>
             <a
               className="icon-btn"
               href={bundleUrl(entry, selectedFrame.file)}
@@ -367,8 +393,120 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
           </button>
         </div>
       </div>
+      {fullscreen != null && frames[fullscreen] ? (
+        <FrameFullscreen
+          entry={entry}
+          frames={frames}
+          index={fullscreen}
+          onIndex={(index) => {
+            setFullscreen(index);
+            setSelected(index);
+          }}
+          onClose={() => setFullscreen(null)}
+        />
+      ) : null}
     </div>
   );
+}
+
+/**
+ * One frame filling the window at its own proportions, live, with the page's
+ * other frames a step away. Rendered into <body> so no transform or header
+ * of the board or the detail page sits over it.
+ */
+function FrameFullscreen(props: {
+  entry: FeedEntry;
+  frames: CanvasFrame[];
+  index: number;
+  onIndex: (index: number) => void;
+  onClose: () => void;
+}) {
+  const { frames, index, onIndex, onClose } = props;
+  const frame = frames[index]!;
+  const stageRef = useRef<HTMLDivElement>(null);
+  const size = useSize(stageRef);
+  const room = size && { width: size.width - STAGE_PADDING * 2, height: size.height - STAGE_PADDING * 2 };
+  const scale = room ? Math.max(0.01, Math.min(MAX_FULLSCREEN_SCALE, room.width / frame.width, room.height / frame.height)) : 0;
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => closeRef.current?.focus(), []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowLeft" && index > 0) onIndex(index - 1);
+      else if (e.key === "ArrowRight" && index < frames.length - 1) onIndex(index + 1);
+      else return;
+      // Ahead of the board's and the detail page's own keys.
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [index, frames.length, onIndex, onClose]);
+
+  return createPortal(
+    <div className="canvas-fullscreen" role="dialog" aria-modal="true" aria-label={`${frame.title}, full screen`}>
+      <header className="canvas-fullscreen-bar">
+        <span className="canvas-fullscreen-title">{frame.title}</span>
+        <span className="canvas-panel-count">
+          {index + 1}/{frames.length}
+        </span>
+        <button type="button" className="icon-btn" disabled={index === 0} onClick={() => onIndex(index - 1)} aria-label="Previous frame" title="Previous (←)">
+          <ChevronLeft size={18} strokeWidth={1.75} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          disabled={index === frames.length - 1}
+          onClick={() => onIndex(index + 1)}
+          aria-label="Next frame"
+          title="Next (→)"
+        >
+          <ChevronRight size={18} strokeWidth={1.75} />
+        </button>
+        <a
+          className="icon-btn"
+          href={bundleUrl(props.entry, frame.file)}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Open ${frame.title} on its own`}
+          title="Open on its own"
+        >
+          <ExternalLink size={18} strokeWidth={1.75} />
+        </a>
+        <button type="button" className="icon-btn" ref={closeRef} onClick={onClose} aria-label="Exit full screen" title="Exit full screen (esc)">
+          <X size={18} strokeWidth={1.75} />
+        </button>
+      </header>
+      <div className="canvas-fullscreen-stage" ref={stageRef}>
+        {scale > 0 ? (
+          <div className="canvas-fullscreen-frame" style={{ width: frame.width * scale, height: frame.height * scale }}>
+            <div style={{ width: frame.width, height: frame.height, transform: `scale(${scale})`, transformOrigin: "0 0" }}>
+              <FrameContent key={frame.file} entry={props.entry} frame={frame} interactive />
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * The board owns zooming, so the page itself must not zoom under it: the
+ * app's web view and iOS Safari would scale the header and toolbars too.
+ */
+function useNoPageZoom() {
+  useEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    if (!meta) return;
+    const before = meta.content;
+    meta.content = `${before},maximum-scale=1,user-scalable=no`;
+    return () => {
+      meta.content = before;
+    };
+  }, []);
 }
 
 function intersects(a: Rect, b: Rect): boolean {
@@ -402,6 +540,10 @@ function FrameContent(props: {
       title={props.frame.title}
       sandbox={props.interactive ? FRAME_SANDBOX : ""}
       tabIndex={props.interactive ? undefined : -1}
+      onLoad={(e) => {
+        // A pinch over the frame comes back as agentuse:zoom instead of zooming the viewer.
+        if (props.interactive) e.currentTarget.contentWindow?.postMessage({ type: "agentuse:forward-zoom" }, "*");
+      }}
     />
   );
 }
@@ -426,7 +568,21 @@ function useBoardGestures(
       const rect = el.getBoundingClientRect();
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     };
-    const onControls = (target: EventTarget | null) => target instanceof Element && !!target.closest(".canvas-ui");
+    const onControls = (target: EventTarget | null) =>
+      target instanceof Element && !!target.closest(".canvas-ui, button, a");
+    const inFullscreen = () => !!document.querySelector(".canvas-fullscreen");
+    const clampedLocal = (e: { clientX: number; clientY: number }) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        x: Math.min(rect.width, Math.max(0, e.clientX - rect.left)),
+        y: Math.min(rect.height, Math.max(0, e.clientY - rect.top)),
+      };
+    };
+    const zoomAround = (factor: number, at: { x: number; y: number }) => {
+      if (!Number.isFinite(factor) || factor <= 0) return;
+      const bounded = Math.min(MAX_STEP_ZOOM, Math.max(1 / MAX_STEP_ZOOM, factor));
+      setView((v) => zoomAt(v, bounded, at.x, at.y));
+    };
 
     const pointers = new Map<number, { x: number; y: number }>();
     let press: { index: number | null; startX: number; startY: number; moved: boolean } | null = null;
@@ -479,16 +635,20 @@ function useBoardGestures(
       if (press && !press.moved && e.type === "pointerup") onSelectRef.current(press.index);
       press = null;
     };
+    const unitOf = (e: WheelEvent) => (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1);
+    // Plain wheel pans the board when over it. A pinch (ctrl-wheel) anywhere on
+    // the page zooms the board, never the page: over the header or a toolbar
+    // the browser would otherwise scale the whole viewer.
     const wheel = (e: WheelEvent) => {
-      if (onControls(e.target)) return;
+      if (e.ctrlKey || e.metaKey || onControls(e.target)) return;
       e.preventDefault();
-      const at = local(e);
-      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
-      if (e.ctrlKey || e.metaKey) {
-        setView((v) => zoomAt(v, Math.exp(-e.deltaY * unit * 0.01), at.x, at.y));
-      } else {
-        setView((v) => ({ ...v, x: v.x - e.deltaX * unit, y: v.y - e.deltaY * unit }));
-      }
+      const unit = unitOf(e);
+      setView((v) => ({ ...v, x: v.x - e.deltaX * unit, y: v.y - e.deltaY * unit }));
+    };
+    const pageWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      if (!inFullscreen()) zoomAround(Math.exp(-e.deltaY * unitOf(e) * 0.01), clampedLocal(e));
     };
     let gestureScale = 1;
     const gestureStart = (e: Event) => {
@@ -500,8 +660,19 @@ function useBoardGestures(
       const g = e as Event & { scale: number; clientX: number; clientY: number };
       const factor = g.scale / gestureScale;
       gestureScale = g.scale;
-      const at = local(g);
-      setView((v) => zoomAt(v, factor, at.x, at.y));
+      if (!inFullscreen()) zoomAround(factor, clampedLocal(g));
+    };
+    // The same pinch made over a live frame, reported by the frame's injected script.
+    const frameZoom = (e: MessageEvent) => {
+      const data = e.data as { type?: unknown; factor?: unknown; x?: unknown; y?: unknown } | null;
+      if (!data || data.type !== "agentuse:zoom" || inFullscreen()) return;
+      const frame = [...el.querySelectorAll<HTMLIFrameElement>(".canvas-frame iframe")].find(
+        (f) => f.contentWindow === e.source,
+      );
+      if (!frame || typeof data.factor !== "number" || typeof data.x !== "number" || typeof data.y !== "number") return;
+      const rect = frame.getBoundingClientRect();
+      const ratio = rect.width / Math.max(frame.offsetWidth, 1);
+      zoomAround(data.factor, clampedLocal({ clientX: rect.left + data.x * ratio, clientY: rect.top + data.y * ratio }));
     };
 
     el.addEventListener("pointerdown", down);
@@ -509,16 +680,20 @@ function useBoardGestures(
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
     el.addEventListener("wheel", wheel, { passive: false });
-    el.addEventListener("gesturestart", gestureStart);
-    el.addEventListener("gesturechange", gestureChange);
+    window.addEventListener("wheel", pageWheel, { passive: false });
+    window.addEventListener("gesturestart", gestureStart);
+    window.addEventListener("gesturechange", gestureChange);
+    window.addEventListener("message", frameZoom);
     return () => {
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", up);
       el.removeEventListener("wheel", wheel);
-      el.removeEventListener("gesturestart", gestureStart);
-      el.removeEventListener("gesturechange", gestureChange);
+      window.removeEventListener("wheel", pageWheel);
+      window.removeEventListener("gesturestart", gestureStart);
+      window.removeEventListener("gesturechange", gestureChange);
+      window.removeEventListener("message", frameZoom);
     };
   }, [ref, setView]);
 }

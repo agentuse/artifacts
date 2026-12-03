@@ -244,6 +244,40 @@ export const ARTIFACT_SCROLL_SHIM = `<script>
     },
     { capture: true, passive: false },
   );
+
+  // On a canvas board, a pinch (ctrl-wheel, or Safari's gesture events) over a
+  // frame would zoom the whole viewer, toolbars and all. The board asks for it,
+  // so ordinary HTML artifacts keep the browser's own zoom.
+  let forwardZoom = false;
+  const postZoom = (factor, x, y) => {
+    try { window.parent.postMessage({ type: "agentuse:zoom", factor, x, y }, "*"); } catch {}
+  };
+  window.addEventListener("message", (event) => {
+    if (event.source === window.parent && event.data && event.data.type === "agentuse:forward-zoom") forwardZoom = true;
+  });
+  window.addEventListener(
+    "wheel",
+    (event) => {
+      if (!forwardZoom || !(event.ctrlKey || event.metaKey)) return;
+      if (event.cancelable) event.preventDefault();
+      event.stopPropagation();
+      postZoom(Math.exp(-event.deltaY * (event.deltaMode === 1 ? 16 : 1) * 0.01), event.clientX, event.clientY);
+    },
+    { capture: true, passive: false },
+  );
+  let gestureScale = 1;
+  window.addEventListener("gesturestart", (event) => {
+    if (!forwardZoom) return;
+    event.preventDefault();
+    gestureScale = 1;
+  }, true);
+  window.addEventListener("gesturechange", (event) => {
+    if (!forwardZoom) return;
+    event.preventDefault();
+    const factor = event.scale / gestureScale;
+    gestureScale = event.scale;
+    postZoom(factor, event.clientX, event.clientY);
+  }, true);
 })();
 </script>`;
 
