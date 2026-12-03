@@ -8,6 +8,7 @@ import { parseMarkdownFrontmatter, type FrontmatterField, type FrontmatterValue 
 import { parseScrollMessage, withScrollPosition, type ScrollPosition } from "../scroll";
 import { parseFrameCommentMessage, type SelectionAnchor } from "../quote";
 import type { CommentQuote, FeedEntry } from "../types";
+import { CanvasBody, CanvasPreview } from "./Canvas";
 
 /** Text selected inside an HTML artifact's frame, with its anchor in the viewer's coordinates. */
 export interface FrameSelection {
@@ -201,6 +202,7 @@ export function ArtifactBody(props: { entry: FeedEntry; comments?: FrameComments
   const { entry } = props;
   if (entry.purgedAt) return <PurgedBody entry={entry} />;
   if (entry.type === "html") return <HtmlBody entry={entry} comments={props.comments} />;
+  if (entry.type === "canvas") return <CanvasBody entry={entry} />;
   if (entry.type === "pdf") {
     return (
       <div className="body pdf">
@@ -388,6 +390,7 @@ export const ArtifactPreview = memo(function ArtifactPreview(props: {
       </div>
     );
   }
+  if (entry.type === "canvas") return <CanvasPreview entry={entry} />;
   if (entry.type === "video") {
     // #t= makes Safari paint a real frame instead of a black box.
     return (

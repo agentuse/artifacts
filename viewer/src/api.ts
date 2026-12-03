@@ -87,6 +87,11 @@ export function bundleUrl(entry: FeedEntry, relPath = entry.entry): string {
   return `/api/store/${encodeURIComponent(entry.id)}/${encoded}`;
 }
 
+/** A canvas alone, without the viewer around it: Open standalone, and the iPhone app's web view. */
+export function canvasPagePath(entryId: string): string {
+  return `/c/${encodeURIComponent(entryId)}`;
+}
+
 export function previewUrl(entry: FeedEntry, width: number): string {
   return `/api/preview/${encodeURIComponent(entry.id)}?w=${width}`;
 }

@@ -9,7 +9,8 @@ export type ArtifactType =
   | "video"
   | "audio"
   | "text"
-  | "file";
+  | "file"
+  | "canvas";
 
 /** One submission, as returned by /api/feed and /api/entry/:id. */
 export interface FeedEntry {

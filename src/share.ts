@@ -89,6 +89,8 @@ export function isSharingConfigured(): boolean {
 
 /** `existingOnly` pushes to an already-shared link and never creates a new one. */
 export async function shareArtifact(entry: FeedEntry, opts: { existingOnly?: boolean } = {}): Promise<SharedArtifact> {
+  // The cloud page only knows how to draw one entry file; a canvas would publish as its bare JSON.
+  if (entry.type === "canvas") throw new ShareError(400, "A canvas can't be shared to the cloud yet.");
   const { origin, key } = config();
   const scope = scopeFor(entry, origin, key);
   const existing = pending.get(scope);

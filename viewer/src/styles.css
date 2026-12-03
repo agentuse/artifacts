@@ -1997,3 +1997,181 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
   border-radius: 10px;
   border: 1px solid var(--border-strong);
 }
+
+/* ----- Canvas -----
+   A pan-and-zoom board. The world layer holds frames at their own size under
+   one transform; labels and the selection ring sit in screen space above it,
+   so they stay crisp and readable at any zoom. */
+.body.canvas {
+  position: relative;
+  overflow: hidden;
+  min-height: 70vh;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  background-color: var(--pane-bg);
+  background-image: radial-gradient(circle, var(--border-strong) 1px, transparent 1.2px);
+  overscroll-behavior: contain;
+}
+.body.canvas:active { cursor: grabbing; }
+.canvas-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.canvas-frame {
+  position: absolute;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.06);
+  cursor: default;
+}
+.canvas-frame iframe,
+.canvas-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+  pointer-events: none;
+}
+.canvas-frame img { object-fit: contain; }
+.canvas-frame.selected iframe { pointer-events: auto; }
+.canvas-frame:not(.selected):hover { outline: calc(2px / var(--canvas-scale, 1)) solid var(--accent); }
+.canvas-overlay { position: absolute; inset: 0; pointer-events: none; }
+.canvas-label {
+  position: absolute;
+  transform: translateY(calc(-100% - 6px));
+  overflow: hidden;
+  padding: 0 1px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+  cursor: default;
+}
+.canvas-label.selected { color: var(--accent); font-weight: 600; }
+.canvas-selection { position: absolute; box-shadow: 0 0 0 2px var(--accent); border-radius: 1px; }
+.canvas-empty {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  margin: 0;
+  color: var(--muted);
+  text-align: center;
+}
+.canvas-ui { position: absolute; z-index: 5; cursor: default; user-select: none; }
+.canvas-panel {
+  top: 12px;
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  width: min(260px, calc(100% - 24px));
+  max-height: calc(100% - 88px);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--tile-bg);
+  box-shadow: var(--shadow-float);
+}
+.canvas-panel-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.canvas-panel-page { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.canvas-panel-count { flex: none; color: var(--muted); font: 500 12px "Geist Mono", ui-monospace, monospace; }
+.canvas-panel-body { overflow-y: auto; padding: 0 6px 8px; border-top: 1px solid var(--border); }
+.canvas-panel-body h3 {
+  margin: 0;
+  padding: 12px 6px 6px;
+  color: var(--muted);
+  font: 600 11px "Geist Mono", ui-monospace, monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.canvas-panel-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.canvas-panel-item > span:first-child { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.canvas-panel-item:hover { background: var(--pane-bg-elev); }
+.canvas-panel-item[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.canvas-toolbar {
+  right: 12px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  display: flex;
+  gap: 8px;
+}
+.canvas-toolbar-group {
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--tile-bg);
+  box-shadow: var(--shadow-float);
+}
+.canvas-toolbar-group .icon-btn { color: var(--fg); }
+.canvas-zoom {
+  min-width: 56px;
+  min-height: 44px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: 500 13px "Geist Mono", ui-monospace, monospace;
+  cursor: pointer;
+}
+.canvas-panel-toggle:focus-visible,
+.canvas-panel-item:focus-visible,
+.canvas-zoom:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.canvas-page { position: fixed; inset: 0; display: flex; }
+.canvas-page .body.canvas { flex: 1; min-height: 0; }
+.card-preview-canvas {
+  position: relative;
+  width: 100%;
+  height: 200px;
+  overflow: hidden;
+  background-color: var(--pane-bg);
+  background-image: radial-gradient(circle, var(--border-strong) 1px, transparent 1.2px);
+  background-size: 16px 16px;
+}
+.card-preview-canvas .canvas-frame { cursor: inherit; }
+.card-preview-canvas-pages {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--tile-bg);
+  color: var(--muted);
+  font: 500 11px "Geist Mono", ui-monospace, monospace;
+}
+.hb-visual-body .card-preview-canvas { height: 320px; }

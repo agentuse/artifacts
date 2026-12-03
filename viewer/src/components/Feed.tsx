@@ -316,7 +316,7 @@ function Card(props: { entry: FeedEntry; showProject: boolean; onOpen: () => voi
   const { ref, seen } = useSeen<HTMLElement>();
   // Images, video and HTML get a thumbnail above the title; text gets an
   // excerpt below it, because a title under three lines of prose reads backwards.
-  const hasThumbnail = entry.type === "html" || entry.type === "video" || isImageEntry(entry);
+  const hasThumbnail = entry.type === "html" || entry.type === "canvas" || entry.type === "video" || isImageEntry(entry);
   const extraTags = entry.tags.length - CARD_TAGS;
 
   return (

@@ -76,6 +76,29 @@ tmp/customer-report/
   chart.png
 ```
 
+### A canvas: many HTML pages on one board, in pages
+
+For several screens or variants the user should see side by side (a flow, design options, desktop vs mobile), make a **canvas**: a directory with a `canvas.json` next to the HTML pages and images. The viewer draws it as a Figma-like board: pan and zoom, one tab per page, each frame a live sandboxed page the user can click into.
+
+```json
+{
+  "title": "Checkout redesign",
+  "pages": [
+    { "name": "Mobile flow", "frames": [
+      { "file": "mobile/cart.html", "title": "Cart", "width": 390, "height": 844 },
+      { "file": "mobile/pay.html", "width": 390, "height": 844 }
+    ]},
+    { "name": "References", "frames": [{ "file": "shots/before.png", "title": "Current checkout" }] }
+  ]
+}
+```
+
+- A frame is an HTML page or an image (png, jpg, webp, gif, svg) inside the directory. `width`/`height` are the page's viewport in CSS pixels (default 1280×800; use 390×844 for a phone). An image without a height keeps its own proportions.
+- Leave out `x`/`y` and frames line up left to right in the order listed. Give `x`/`y` only for a grid or groups.
+- Page names must be unique; `…/p/<project>/<slug>#page=Mobile%20flow` opens that page.
+- **To add frames or pages, edit `canvas.json` and submit the directory again.** It becomes a new revision and the open board picks it up without losing the user's place.
+- `submit` checks `canvas.json` and names the field that is wrong (a missing file, a typo'd key). A canvas can't be shared to the cloud yet.
+
 If a directory has several renderable files and no `index.*`, `submit` fails and asks for one. That is deliberate: an artifact has exactly one thing to open.
 
 Limits: 2GB and 200 files per directory bundle, including media and captions; 2GB for a single file. Sharing a bundle to the cloud is limited to 25MB. Oversized bundles fail before copying. `node_modules`, `.git`, `dist`, `build`, and dotfiles are skipped.

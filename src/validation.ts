@@ -12,7 +12,8 @@ export type ArtifactType =
   | "video"
   | "audio"
   | "text"
-  | "file";
+  | "file"
+  | "canvas";
 
 /** Types that can be a directory bundle's entry file. */
 const EXT_TO_TYPE: Record<string, ArtifactType> = {

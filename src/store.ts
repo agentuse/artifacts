@@ -22,6 +22,7 @@ import { captureOrigin } from "./notify.js";
 import { previewCacheDir, storeDir } from "./paths.js";
 import { resolveProject } from "./project.js";
 import { inferFileType, inferType, type ArtifactType } from "./validation.js";
+import { CANVAS_FILE, readCanvas } from "./canvas.js";
 
 /**
  * A submitted artifact is copied into the store rather than referenced in
@@ -51,7 +52,7 @@ const SKIP_DIRS = new Set([
   "__pycache__",
 ]);
 
-const ENTRY_CANDIDATES = ["index.html", "index.htm", "index.md", "index.markdown", "index.agentuse"];
+const ENTRY_CANDIDATES = [CANVAS_FILE, "index.html", "index.htm", "index.md", "index.markdown", "index.agentuse"];
 
 /** Pre-0.4 drop zone. Only `import` still reads it; nothing writes it. */
 const LOCAL_ARTIFACTS_REL = path.join(".agentuse", "artifacts");
@@ -92,7 +93,8 @@ export async function submitArtifact(opts: SubmitOptions): Promise<SubmitResult>
     throw new CliError("INVALID_INPUT", `no supported files to submit in ${opts.target}`);
   }
   const entryRel = pickEntryFile(files, stat.isDirectory());
-  const entryType = stat.isDirectory() ? inferType(entryRel) : inferFileType(entryRel);
+  const isCanvas = stat.isDirectory() && entryRel === CANVAS_FILE;
+  const entryType = isCanvas ? "canvas" : stat.isDirectory() ? inferType(entryRel) : inferFileType(entryRel);
 
   const sourceDir = stat.isDirectory() ? abs : path.dirname(abs);
   const project = resolveProject(opts.cwd ?? legacyProjectRoot(sourceDir) ?? sourceDir);
@@ -100,7 +102,8 @@ export async function submitArtifact(opts: SubmitOptions): Promise<SubmitResult>
   const contentHash = hashBundle(files);
 
   const entryAbs = files.find((f) => f.rel === entryRel)!.abs;
-  const title = opts.title?.trim() || deriveTitle(entryAbs, entryType, slug);
+  const canvasTitle = isCanvas ? readCanvas(entryAbs, new Set(files.map((f) => f.rel))).title : undefined;
+  const title = opts.title?.trim() || canvasTitle || deriveTitle(entryAbs, entryType, slug);
   const tags = normalizeTags(opts.tags ?? []);
 
   const existing = readFeedEntries();

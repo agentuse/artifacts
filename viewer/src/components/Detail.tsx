@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, Cloud, Copy, Download, FileText, History, Link, Maximize2, MessageSquare, Minimize2, MoreHorizontal, MousePointerClick, Pin, PinOff, Trash2 } from "lucide-react";
-import { bundleUrl, deleteArtifact, fetchEntry, latestTarget, rawUrl, setEntryPinned, targetPath, type EntryTarget } from "../api";
+import { bundleUrl, canvasPagePath, deleteArtifact, fetchEntry, latestTarget, rawUrl, setEntryPinned, targetPath, type EntryTarget } from "../api";
 import { ArtifactBody, isPlainTextEntry, isTextEntry, type FrameSelection } from "./Render";
 import { RelativeTime } from "./RelativeTime";
 import { ShareButton } from "./ShareButton";
@@ -342,7 +342,7 @@ function DetailHead(props: {
       ) : (
         <h1 className="detail-title plain">{props.title}</h1>
       )}
-      {entry && props.sharingEnabled && !entry.purgedAt && <ShareButton key={entry.id} entryId={entry.id} sharing={props.sharing} />}
+      {entry && props.sharingEnabled && !entry.purgedAt && entry.type !== "canvas" && <ShareButton key={entry.id} entryId={entry.id} sharing={props.sharing} />}
       {/* One way in per artifact: HTML starts at picking, whose bar links to the full list. */}
       {props.onTogglePickElement ? (
         <button
@@ -576,7 +576,7 @@ function Actions(props: {
           <a
             role="menuitem"
             className="action-menu-item"
-            href={bundleUrl(props.entry)}
+            href={props.entry.type === "canvas" ? canvasPagePath(props.entry.id) : bundleUrl(props.entry)}
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => setOpen(false)}
