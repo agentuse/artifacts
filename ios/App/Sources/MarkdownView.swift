@@ -193,7 +193,7 @@ struct MarkdownView: View {
                     .padding(.leading, CGFloat(max(0, block.depth - 1)) * 22)
                     .padding(.leading, block.quote > 0 ? 14 : 0)
                     .overlay(alignment: .leading) {
-                        if block.quote > 0 { Capsule().fill(Theme.control).frame(width: 3) }
+                        if block.quote > 0 { Capsule().fill(Studio.line).frame(width: 3) }
                     }
                     .padding(.top, topSpacing(block))
             }
@@ -211,30 +211,35 @@ struct MarkdownView: View {
         switch block.kind {
         case .heading(let level, let text):
             Text(text)
-                .font(level == 1 ? .ui(.title).bold() : level == 2 ? .ui(.title2).bold() : level == 3 ? .ui(.title3).weight(.semibold) : .ui(.headline))
+                .font(headingFont(level))
+                .foregroundStyle(Studio.ink)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text, let marker):
             if let marker {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(marker).monospacedDigit().foregroundStyle(Theme.secondaryText).frame(minWidth: 16, alignment: .trailing)
-                    Text(text).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(marker).monospacedDigit().foregroundStyle(Studio.mute).frame(minWidth: 16, alignment: .trailing)
+                    Text(text).foregroundStyle(Studio.ink).frame(maxWidth: .infinity, alignment: .leading)
                 }
+            } else if block.quote > 0 {
+                Text(text).font(.ui(.body, design: .serif)).italic().foregroundStyle(Studio.slate)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Text(text).frame(maxWidth: .infinity, alignment: .leading)
+                Text(text).font(.ui(.body, design: .serif)).lineSpacing(4).foregroundStyle(Studio.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, block.depth > 0 ? 24 : 0)
             }
         case .code(let code, let language):
             VStack(alignment: .leading, spacing: 6) {
                 if let language, !language.isEmpty {
-                    Text(language).font(.ui(.caption).weight(.semibold)).foregroundStyle(Theme.tertiaryText)
+                    Text(language).font(.ui(.caption).weight(.semibold)).foregroundStyle(Studio.mute)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
-                    Text(code).font(.ui(.footnote, design: .monospaced)).fixedSize()
+                    Text(code).font(.ui(.footnote, design: .monospaced)).foregroundStyle(Studio.ink).fixedSize()
                 }
             }
-            .padding(12)
+            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+            .background(Studio.wash, in: RoundedRectangle(cornerRadius: 12))
         case .media(let url, let alt):
             MarkdownMedia(url: url, alt: alt)
         case .table(let header, let rows):
@@ -250,9 +255,10 @@ struct MarkdownView: View {
                 }
                 .padding(12)
             }
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+            .background(Studio.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Studio.line))
         case .rule:
-            Divider()
+            Studio.line.frame(height: 1)
         }
     }
 
@@ -260,14 +266,23 @@ struct MarkdownView: View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
             ForEach(document.fields, id: \.self) { field in
                 GridRow {
-                    Text(field.key).font(.ui(.footnote).weight(.semibold)).foregroundStyle(Theme.tertiaryText)
-                    Text(field.value).font(.ui(.footnote)).foregroundStyle(Theme.secondaryText)
+                    Text(field.key).font(.ui(.footnote).weight(.semibold)).foregroundStyle(Studio.mute)
+                    Text(field.value).font(.ui(.footnote)).foregroundStyle(Studio.slate)
                 }
             }
         }
-        .padding(12)
+        .padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(alignment: .bottom) { Studio.line.frame(height: 1) }
+    }
+
+    private func headingFont(_ level: Int) -> Font {
+        switch level {
+        case 1: .serif(.largeTitle)
+        case 2: .serif(.title2)
+        case 3: .serif(.title3)
+        default: .ui(.headline)
+        }
     }
 }
 
@@ -288,7 +303,7 @@ private struct MarkdownMedia: View {
                         image.resizable().scaledToFit()
                     } else if phase.error != nil {
                         Label(alt.isEmpty ? "Image didn't load" : alt, systemImage: "photo")
-                            .font(.ui(.footnote)).foregroundStyle(Theme.tertiaryText)
+                            .font(.ui(.footnote)).foregroundStyle(Studio.mute)
                             .frame(maxWidth: .infinity, minHeight: 80)
                     } else {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 120)
@@ -296,7 +311,7 @@ private struct MarkdownMedia: View {
                 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .accessibilityLabel(alt)
     }
 }

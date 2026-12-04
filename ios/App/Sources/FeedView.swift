@@ -33,13 +33,17 @@ struct FeedView: View {
                         FeedCardGrid(sections: sections, client: client) { model.openArtifact = $0 }
                         if isEmpty { ContentUnavailableView.search(text: query) }
                     }
-                    .background(Color(.systemGroupedBackground))
+                    .background(Studio.ground)
                 } else {
                     List {
                         if let error { errorLabel(error) }
                         if isFiltered { activeFilter.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
                         ForEach(sections, id: \.title) { section in
-                            Section(section.title) { ForEach(section.entries) { row($0) } }
+                            Section {
+                                ForEach(section.entries) { row($0).listRowBackground(Studio.surface).listRowSeparatorTint(Studio.line) }
+                            } header: {
+                                SectionTitle(section.title).padding(.leading, -4)
+                            }
                         }
                         if isEmpty {
                             ContentUnavailableView.search(text: query)
@@ -47,6 +51,7 @@ struct FeedView: View {
                         }
                     }
                     .listStyle(.insetGrouped)
+                    .studioList()
                     .macReadableWidth()
                 }
             }
@@ -138,11 +143,11 @@ struct FeedView: View {
         HStack {
             Text("Showing \(filterLabel)")
                 .font(.ui(.subheadline))
-                .foregroundStyle(Theme.secondaryText)
+                .foregroundStyle(Studio.slate)
                 .lineLimit(1)
             Spacer()
             Button("Clear", action: clearFilters)
-                .font(.ui(.subheadline))
+                .buttonStyle(.pill(.secondary))
                 .frame(minHeight: 44)
         }
     }
@@ -150,7 +155,7 @@ struct FeedView: View {
     private func errorLabel(_ error: String) -> some View {
         Label(error, systemImage: "wifi.exclamationmark")
             .font(.ui(.subheadline))
-            .foregroundStyle(Theme.secondaryText)
+            .foregroundStyle(Studio.slate)
     }
 
     private var isEmpty: Bool { loaded && sections.isEmpty && error == nil }
@@ -165,10 +170,10 @@ struct FeedView: View {
             HStack(spacing: 12) {
                 TypeTile(type: entry.type)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.title).font(.ui(.headline)).foregroundStyle(.primary)
+                    Text(entry.title).font(.ui(.headline)).foregroundStyle(Studio.ink)
                     Text("\(entry.projectName) · \(entry.submittedAt.shortAge)\(entry.purgedAt == nil ? "" : " · Deleted")")
                         .font(.ui(.footnote))
-                        .foregroundStyle(Theme.tertiaryText)
+                        .foregroundStyle(Studio.mute)
                 }
             }
             .padding(.vertical, 2)
@@ -241,31 +246,22 @@ struct TypeTile: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.ui(.title3))
-            .foregroundStyle(tint)
+            .font(.ui(.body).weight(.medium))
+            .foregroundStyle(Studio.slate)
             .frame(width: 44, height: 44)
-            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            .background(Studio.wash, in: RoundedRectangle(cornerRadius: 12))
             .accessibilityHidden(true)
     }
 
     private var symbol: String {
         switch type {
         case "html": "chevron.left.forwardslash.chevron.right"
-        case "video": "play.fill"
+        case "video": "play"
         case "audio": "waveform"
         case "png", "jpg", "webp": "photo"
         case "pdf": "doc.richtext"
         case "markdown", "text", "agentuse": "doc.text"
         default: "doc"
-        }
-    }
-
-    private var tint: Color {
-        switch type {
-        case "html": Theme.accent
-        case "video", "audio": .red
-        case "png", "jpg", "webp": .purple
-        default: .blue
         }
     }
 }

@@ -9,13 +9,14 @@ struct ArtifactsApp: App {
     init() {
         // The default category is silenced by the ring/silent switch, so videos played without sound.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        Studio.styleUIKit()
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
-                .tint(Theme.accent)
+                .tint(Studio.ink)
                 .font(.ui(.body))
                 .onAppear {
                     delegate.attach(model)
@@ -153,8 +154,8 @@ struct MacHeader: View {
         .padding(.top, 2)
         .padding(.bottom, 6)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Color(.secondarySystemBackground))
-        .overlay(alignment: .bottom) { Divider() }
+        .background(Studio.ground)
+        .overlay(alignment: .bottom) { Studio.line.frame(height: 1) }
     }
 
     private func item(_ value: RootView.Tab, _ title: String, _ icon: String, key: KeyEquivalent, badge: Int = 0) -> some View {
@@ -168,14 +169,14 @@ struct MacHeader: View {
                         .font(.ui(.footnote).weight(.bold).monospacedDigit())
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
-                        .foregroundStyle(Theme.chipText)
-                        .background(Theme.chipBackground, in: Capsule())
+                        .foregroundStyle(Studio.onFill)
+                        .background(Studio.wait, in: Capsule())
                 }
             }
-            .foregroundStyle(selected ? Color(.label) : Theme.secondaryText)
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .background(selected ? Color(.tertiarySystemFill) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .foregroundStyle(selected ? Studio.onFill : Studio.slate)
+            .padding(.horizontal, 12)
+            .frame(height: 26)
+            .background(selected ? Studio.fill : .clear, in: Capsule())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

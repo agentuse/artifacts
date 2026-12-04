@@ -55,7 +55,8 @@ struct ArtifactView: View {
                     .font(.ui(.subheadline).weight(.semibold))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(.regularMaterial, in: Capsule())
+                    .foregroundStyle(Studio.onFill)
+                    .background(Studio.fill, in: Capsule())
                     .padding(.bottom, 24)
                     .transition(.opacity)
                     .task {
@@ -84,8 +85,8 @@ struct ArtifactView: View {
                     }
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 0) {
-                            Text(current.title).font(.ui(.subheadline).weight(.semibold)).lineLimit(1)
-                            Text(subtitle).font(.ui(.caption)).foregroundStyle(Theme.secondaryText)
+                            Text(current.title).font(.ui(.subheadline).weight(.semibold)).foregroundStyle(Studio.ink).lineLimit(1)
+                            Text(subtitle).font(.ui(.caption)).foregroundStyle(Studio.mute)
                         }
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) { actions }
@@ -104,21 +105,21 @@ struct ArtifactView: View {
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Close")
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(current.title).font(.ui(.callout).weight(.semibold)).lineLimit(1)
-                Text(subtitle).font(.ui(.footnote)).foregroundStyle(Theme.secondaryText).lineLimit(1)
+                Text(current.title).font(.ui(.callout).weight(.semibold)).foregroundStyle(Studio.ink).lineLimit(1)
+                Text(subtitle).font(.ui(.footnote)).foregroundStyle(Studio.mute).lineLimit(1)
             }
             Spacer(minLength: 12)
             actions
                 .buttonStyle(.plain)
-                .foregroundStyle(Color(.label))
+                .foregroundStyle(Studio.ink)
         }
         .frame(height: 28)
         .padding(.leading, 80)
         .padding(.trailing, 14)
         .padding(.top, 2)
         .padding(.bottom, 6)
-        .background(Color(.secondarySystemBackground))
-        .overlay(alignment: .bottom) { Divider() }
+        .background(Studio.ground)
+        .overlay(alignment: .bottom) { Studio.line.frame(height: 1) }
     }
 
     @ViewBuilder private var actions: some View {
@@ -149,10 +150,10 @@ struct ArtifactView: View {
     @ViewBuilder private var content: some View {
         if let purgedAt = current.purgedAt {
             VStack(spacing: 8) {
-                Text("Deleted to free space").font(.ui(.headline))
+                Text("Deleted to free space").font(.serif(.title2)).foregroundStyle(Studio.ink)
                 Text("\(current.title) was deleted \(purgedAt.formatted(date: .abbreviated, time: .omitted)). Submit it again to bring it back.")
                     .font(.ui(.subheadline))
-                    .foregroundStyle(Theme.secondaryText)
+                    .foregroundStyle(Studio.slate)
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: 420)
@@ -167,15 +168,21 @@ struct ArtifactView: View {
                         Text(text)
                             .textSelection(.enabled)
                     } else if let error {
-                        Text(error).foregroundStyle(Theme.secondaryText)
+                        Text(error).foregroundStyle(Studio.slate)
                     } else {
                         ProgressView()
                     }
                 }
                 .frame(maxWidth: 720, alignment: .leading)
-                .padding(20)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 26)
+                .frame(maxWidth: 764)
+                .background(Studio.raised, in: RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Studio.line))
+                .padding(12)
                 .frame(maxWidth: .infinity)
             }
+            .background(Studio.ground)
             .onTapGesture { toggleBars() }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
             .task(id: current.id) { await loadText() }

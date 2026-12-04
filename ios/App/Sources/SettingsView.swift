@@ -8,57 +8,66 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Your Mac") {
+                Section {
                     HStack(spacing: 14) {
                         Image(systemName: "desktopcomputer")
-                            .font(.ui(.title3))
-                            .foregroundStyle(Theme.accent)
-                            .frame(width: 40, height: 40)
-                            .background(Theme.answeredBackground, in: RoundedRectangle(cornerRadius: 10))
+                            .font(.ui(.body))
+                            .foregroundStyle(Studio.ink)
+                            .frame(width: 44, height: 44)
+                            .background(Studio.wash, in: RoundedRectangle(cornerRadius: 12))
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(model.client?.hostLabel.split(separator: ".").first.map(String.init) ?? "Not connected")
                                 .font(.ui(.headline))
                             HStack(spacing: 6) {
                                 Circle()
-                                    .fill(model.error == nil ? Color.green : Color.orange)
+                                    .fill(model.error == nil ? Studio.green : Studio.wait)
                                     .frame(width: 8, height: 8)
                                     .accessibilityHidden(true)
                                 Text(model.error == nil ? "Connected over Tailscale" : "Can't reach it right now")
                                     .font(.ui(.footnote))
-                                    .foregroundStyle(Theme.secondaryText)
+                                    .foregroundStyle(model.error == nil ? Studio.green : Studio.wait)
                             }
                         }
                     }
                     .padding(.vertical, 4)
+                    .listRowBackground(Studio.surface)
                     if let host = model.client?.hostLabel {
                         LabeledContent("Address", value: host)
                             .font(.ui(.subheadline))
-                    }
-                }
-                Section {
-                    LabeledContent("Notifications", value: notificationStatus)
-                    if notificationsDenied, let url = URL(string: UIApplication.openSettingsURLString) {
-                        Link("Turn on in Settings", destination: url)
+                            .listRowBackground(Studio.surface)
                     }
                 } header: {
-                    Text("Notify me")
+                    SectionTitle("Your Mac").padding(.leading, -4)
+                }
+                Section {
+                    LabeledContent("Notifications", value: notificationStatus).listRowBackground(Studio.surface)
+                    if notificationsDenied, let url = URL(string: UIApplication.openSettingsURLString) {
+                        Link("Turn on in Settings", destination: url).listRowBackground(Studio.surface)
+                    }
+                } header: {
+                    SectionTitle("Notify me").padding(.leading, -4)
                 } footer: {
-                    Text(notificationFooter)
+                    Text(notificationFooter).foregroundStyle(Studio.mute)
                 }
                 // The Mac has no alternate app icons; the Dock shows the app's own.
                 if !Platform.isMac {
-                    Section("App icon") {
-                        AppIconPicker()
+                    Section {
+                        AppIconPicker().listRowBackground(Studio.surface)
+                    } header: {
+                        SectionTitle("App icon").padding(.leading, -4)
                     }
                 }
                 Section {
                     Button("Forget this Mac", role: .destructive) { confirmForget = true }
+                        .foregroundStyle(Studio.bad)
+                        .listRowBackground(Studio.surface)
                 } footer: {
-                    Text("Takes you back to the connect screen. Who can reach your Mac is up to Tailscale, as in the browser.")
+                    Text("Takes you back to the connect screen. Who can reach your Mac is up to Tailscale, as in the browser.").foregroundStyle(Studio.mute)
                 }
             }
             .listStyle(.insetGrouped)
+            .studioList()
             .macReadableWidth()
             .navigationTitle("Settings")
             .macHidesNavigationBar()

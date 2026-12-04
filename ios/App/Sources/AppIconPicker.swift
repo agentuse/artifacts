@@ -59,14 +59,15 @@ struct AppIconPicker: View {
                             .resizable()
                             .frame(width: 64, height: 64)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Studio.line))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 17, style: .continuous)
-                                    .strokeBorder(current == choice ? Theme.accent : .clear, lineWidth: 3)
+                                    .strokeBorder(current == choice ? Studio.ink : .clear, lineWidth: 3)
                                     .padding(-4)
                             )
                         Text(choice.label)
                             .font(.ui(.footnote))
-                            .foregroundStyle(current == choice ? Color.primary : Theme.secondaryText)
+                            .foregroundStyle(current == choice ? Studio.ink : Studio.slate)
                     }
                     .frame(maxWidth: .infinity)
                 }

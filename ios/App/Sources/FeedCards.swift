@@ -18,9 +18,7 @@ struct FeedCardGrid: View {
         LazyVStack(alignment: .leading, spacing: 22) {
             ForEach(sections, id: \.title) { section in
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(section.title)
-                        .font(.ui(.subheadline).weight(.semibold))
-                        .foregroundStyle(Theme.secondaryText)
+                    SectionTitle(section.title)
                     LazyVGrid(columns: columns, spacing: 16) {
                         ForEach(section.entries) { entry in
                             Button { open(entry) } label: { FeedCard(entry: entry, client: client) }
@@ -42,26 +40,28 @@ struct FeedCard: View {
     let client: APIClient
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             ArtifactPreview(entry: entry, client: client)
                 .frame(maxWidth: .infinity)
                 .aspectRatio(4 / 3, contentMode: .fit)
-                .background(Color(.secondarySystemBackground))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(.separator).opacity(0.5)))
+                .background(Studio.wash)
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: Studio.radius - 1, topTrailingRadius: Studio.radius - 1))
+                .overlay(alignment: .bottom) { Studio.line.frame(height: 1) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title)
                     .font(.ui(.subheadline).weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Studio.ink)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 Text("\(entry.projectName) · \(entry.submittedAt.shortAge)")
                     .font(.ui(.caption))
-                    .foregroundStyle(Theme.tertiaryText)
+                    .foregroundStyle(Studio.mute)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 2)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
         }
+        .studioCard()
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -87,7 +87,7 @@ struct ArtifactPreview: View {
                 if entry.purgedAt != nil {
                     Text("Deleted to free space")
                         .font(.ui(.footnote))
-                        .foregroundStyle(Theme.tertiaryText)
+                        .foregroundStyle(Studio.mute)
                         .frame(width: proxy.size.width, height: proxy.size.height)
                 } else {
                 switch preview {
@@ -118,7 +118,7 @@ struct ArtifactPreview: View {
                 case .some(.excerpt(let text, let mono)):
                     Text(text)
                         .font(mono ? .ui(.caption, design: .monospaced) : .ui(.caption))
-                        .foregroundStyle(Theme.secondaryText)
+                        .foregroundStyle(Studio.slate)
                         .padding(12)
                         .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
                 case .some(.none):

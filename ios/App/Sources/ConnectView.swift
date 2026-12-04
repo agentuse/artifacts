@@ -15,17 +15,15 @@ struct ConnectView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Connect to your Mac")
-                            .font(.ui(.largeTitle).bold())
+                            .font(.serif(.largeTitle))
+                            .foregroundStyle(Studio.ink)
                         Text("The app opens the same viewer you use in the browser, over Tailscale. Nothing goes through a server.")
                             .font(.ui(.body))
-                            .foregroundStyle(Theme.secondaryText)
+                            .foregroundStyle(Studio.slate)
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Address")
-                            .font(.ui(.footnote).weight(.semibold))
-                            .textCase(.uppercase)
-                            .foregroundStyle(Theme.tertiaryText)
+                        SectionTitle("Address")
                             .padding(.leading, 4)
                         TextField("your-mac.your-tailnet.ts.net", text: $address)
                             .textContentType(.URL)
@@ -37,15 +35,15 @@ struct ConnectView: View {
                             .onSubmit(connect)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 52)
-                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                            .background(Studio.surface, in: RoundedRectangle(cornerRadius: 14))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(error == nil ? Theme.control : Color.red, lineWidth: error == nil ? 1.5 : 2)
+                                RoundedRectangle(cornerRadius: 14)
+                                    .strokeBorder(error == nil ? Studio.control : Studio.bad, lineWidth: error == nil ? 1 : 2)
                             )
                             .accessibilityLabel("Your Mac's address")
                         Text("The address you open the viewer at in a browser.")
                             .font(.ui(.footnote))
-                            .foregroundStyle(Theme.tertiaryText)
+                            .foregroundStyle(Studio.mute)
                             .padding(.leading, 4)
                     }
 
@@ -53,31 +51,34 @@ struct ConnectView: View {
                         Label {
                             Text(error)
                         } icon: {
-                            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.badText)
+                            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Studio.bad)
                         }
                         .font(.ui(.subheadline))
-                        .foregroundStyle(Theme.secondaryText)
+                        .foregroundStyle(Studio.ink)
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                        .background(Studio.badBg, in: RoundedRectangle(cornerRadius: Studio.radius))
                     }
                 }
                 .padding(20)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Studio.ground)
             .safeAreaInset(edge: .bottom) {
                 Button(action: connect) {
                     HStack(spacing: 8) {
-                        if connecting { ProgressView().tint(.white) }
+                        if connecting { ProgressView().tint(Studio.onFill) }
                         Text(connecting ? "Connecting…" : "Connect")
                     }
                     .font(.ui(.headline))
                     .frame(maxWidth: 560, minHeight: 52)
+                    .foregroundStyle(Studio.onFill)
+                    .background(Studio.fill, in: Capsule())
+                    .opacity(address.trimmingCharacters(in: .whitespaces).isEmpty ? 0.45 : 1)
+                    .contentShape(Capsule())
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: 14))
+                .buttonStyle(.plain)
                 .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty || connecting)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 8)

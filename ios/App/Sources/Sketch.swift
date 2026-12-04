@@ -60,20 +60,20 @@ struct SketchEditor: View {
                         Image(uiImage: base).resizable().frame(width: fitted.width, height: fitted.height)
                         SketchCanvas(board: board).frame(width: fitted.width, height: fitted.height)
                     }
-                    .overlay(Rectangle().strokeBorder(Color(.separator)))
+                    .overlay(Rectangle().strokeBorder(Studio.line))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .onAppear { board.resize(to: fitted) }
                     .onChange(of: fitted) { board.resize(to: fitted) }
                 }
                 .padding(12)
-                .background(Color(.secondarySystemBackground))
+                .background(Studio.ground)
                 tools
                 HStack(spacing: 8) {
                     TextField(notePlaceholder, text: $note, axis: .vertical)
                         .lineLimit(1...4)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 11)
-                        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Color(.separator)))
+                        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Studio.line))
                         .disabled(sending)
                     Button(action: send) {
                         Group {
@@ -81,8 +81,8 @@ struct SketchEditor: View {
                         }
                         .padding(.horizontal, 18)
                         .frame(minHeight: 44)
-                        .foregroundStyle(Color(.systemBackground))
-                        .background(Color.primary, in: Capsule())
+                        .foregroundStyle(Studio.onFill)
+                        .background(Studio.fill, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(sending)
@@ -90,7 +90,7 @@ struct SketchEditor: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
                 if let error {
-                    Text(error).font(.ui(.footnote)).foregroundStyle(Theme.badText).padding(.bottom, 8)
+                    Text(error).font(.ui(.footnote)).foregroundStyle(Studio.bad).padding(.bottom, 8)
                 }
             }
             .navigationTitle("Draw on it")
@@ -109,9 +109,9 @@ struct SketchEditor: View {
                 Button { board.tool = tool } label: {
                     Image(systemName: tool.symbol)
                         .font(.ui(.title3))
-                        .foregroundStyle(tool.tint ?? Color.primary)
+                        .foregroundStyle(tool.tint ?? Studio.ink)
                         .frame(width: 44, height: 44)
-                        .background(board.tool == tool ? Color(.tertiarySystemFill) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                        .background(board.tool == tool ? Studio.wash : .clear, in: RoundedRectangle(cornerRadius: 10))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tool.label)
@@ -281,7 +281,7 @@ struct SketchThumbnail: View {
 
     var body: some View {
         AsyncImage(url: url) { phase in
-            if let image = phase.image { image.resizable().scaledToFit() } else { Color(.tertiarySystemFill).frame(height: 120) }
+            if let image = phase.image { image.resizable().scaledToFit() } else { Studio.wash.frame(height: 120) }
         }
         .frame(maxWidth: 280, maxHeight: 220)
         .clipShape(RoundedRectangle(cornerRadius: 10))
