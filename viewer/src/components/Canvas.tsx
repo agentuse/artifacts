@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, ExternalLink, Focus, Layers, Maximize2, Minu
 import { bundleUrl, fetchText } from "../api";
 import {
   fitView,
+  liveFrames,
   noteRect,
   pageBounds,
   pageFromHash,
@@ -19,8 +20,8 @@ import type { FeedEntry } from "../types";
 
 const FIT_PADDING = 48;
 const FRAME_FIT_PADDING = 24;
-/** Below this on-screen width a frame is a grey box: a live page that small shows nothing and costs a renderer. */
-const MIN_LIVE_WIDTH = 48;
+/** Live pages a board keeps at once (see liveFrames); a phone's web view has far less memory than a Mac's. */
+const MAX_LIVE_FRAMES = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches ? 6 : 12;
 const MIN_LABEL_WIDTH = 56;
 /** Narrower than this, the label keeps its room for the title; the toolbar still offers full screen once selected. */
 const MIN_LABEL_BUTTON_WIDTH = 100;
@@ -141,7 +142,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
   const fullscreenRef = useRef(fullscreen);
   fullscreenRef.current = fullscreen;
   const [panelOpen, setPanelOpen] = useState(() => window.matchMedia("(min-width: 800px)").matches);
-  const mounted = useRef(new Set<string>());
+  const live = useRef({ page: "", frames: new Set<number>() });
   const fittedPage = useRef<string | null>(null);
 
   const viewRef = useRef(view);
@@ -266,19 +267,9 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [fitPage, zoomToFrame, zoomBy]);
 
-  const visible = size && {
-    x: -view.x / view.scale - size.width / view.scale / 2,
-    y: -view.y / view.scale - size.height / view.scale / 2,
-    width: (size.width / view.scale) * 2,
-    height: (size.height / view.scale) * 2,
-  };
-  const isLive = (frame: CanvasFrame) => {
-    const key = `${page.name}\0${frame.file}`;
-    if (mounted.current.has(key)) return true;
-    if (!visible || frame.width * view.scale < MIN_LIVE_WIDTH || !intersects(frame, visible)) return false;
-    mounted.current.add(key);
-    return true;
-  };
+  const wasLive = live.current.page === page.name ? live.current.frames : new Set<number>();
+  const liveNow = size ? liveFrames(frames, view, size, { live: wasLive, selected, max: MAX_LIVE_FRAMES }) : wasLive;
+  live.current = { page: page.name, frames: liveNow };
 
   // A frame's name sits above it at a fixed screen size, so zoomed out it can land on a board title or sticky.
   const noteBoxes = page.notes.map((note) => {
@@ -321,7 +312,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
             data-frame={index}
             style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
           >
-            {isLive(frame) ? <FrameContent entry={entry} frame={frame} interactive links={links.urls} onImageLoad={onImageLoad} /> : null}
+            {liveNow.has(index) ? <FrameContent entry={entry} frame={frame} interactive links={links.urls} onImageLoad={onImageLoad} /> : null}
           </div>
         ))}
       </div>

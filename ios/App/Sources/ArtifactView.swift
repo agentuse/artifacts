@@ -229,8 +229,9 @@ struct ArtifactView: View {
         }
     }
 
+    /// A canvas takes taps itself (selecting frames, its zoom buttons), so they never hide the bars.
     private func toggleBars() {
-        if !Platform.isMac { barsHidden.toggle() }
+        if !Platform.isMac && current.type != "canvas" { barsHidden.toggle() }
     }
 
     /// Keeps what's on screen while the next revision loads, so it swaps without a flash.

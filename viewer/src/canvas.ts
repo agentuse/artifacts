@@ -171,6 +171,53 @@ export interface View {
   scale: number;
 }
 
+/** Below this on-screen width a frame is a blank box: a live page that small shows nothing and costs a renderer. */
+export const MIN_LIVE_WIDTH = 48;
+
+/**
+ * Which frames get a live page. Every live frame is a whole document (scripts,
+ * fonts, often a CSS framework compiling in the page), so a board that kept every
+ * frame it ever showed got slower with each pan and zoom, and on an iPhone the web
+ * view was killed for memory zooming into a big board. So only frames on or near
+ * the screen are live, at most `max`, the ones taking most of the screen first;
+ * one already live stays a little longer (`live`), so panning back and forth near
+ * an edge doesn't reload it, and the selected frame stays while it's near at all.
+ */
+export function liveFrames(
+  frames: readonly Rect[],
+  view: View,
+  viewport: { width: number; height: number },
+  options: { live: ReadonlySet<number>; selected: number | null; max: number },
+): Set<number> {
+  const screen = { x: -view.x / view.scale, y: -view.y / view.scale, width: viewport.width / view.scale, height: viewport.height / view.scale };
+  const grow = (r: Rect, by: number) => ({ x: r.x - r.width * by, y: r.y - r.height * by, width: r.width * (1 + 2 * by), height: r.height * (1 + 2 * by) });
+  const near = grow(screen, 0.5);
+  const keep = grow(screen, 1);
+  const candidates: { index: number; onScreen: number; wasLive: boolean; distance: number }[] = [];
+  frames.forEach((frame, index) => {
+    const wasLive = options.live.has(index);
+    const wide = frame.width * view.scale >= (wasLive ? MIN_LIVE_WIDTH / 2 : MIN_LIVE_WIDTH);
+    if (!wide || !overlaps(frame, wasLive || index === options.selected ? keep : near)) return;
+    const onScreen = overlapArea(frame, screen);
+    const distance = Math.hypot(frame.x + frame.width / 2 - (screen.x + screen.width / 2), frame.y + frame.height / 2 - (screen.y + screen.height / 2));
+    candidates.push({ index, onScreen, wasLive, distance });
+  });
+  candidates.sort((a, b) => b.onScreen - a.onScreen || Number(b.wasLive) - Number(a.wasLive) || a.distance - b.distance);
+  const chosen = new Set(candidates.slice(0, options.max).map((c) => c.index));
+  if (options.selected != null && candidates.some((c) => c.index === options.selected)) chosen.add(options.selected);
+  return chosen;
+}
+
+function overlaps(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+function overlapArea(a: Rect, b: Rect): number {
+  const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
 export const MIN_SCALE = 0.02;
 export const MAX_SCALE = 4;
 

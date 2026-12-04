@@ -140,6 +140,9 @@ struct ArtifactWebView: UIViewRepresentable {
 
         @objc func tapped() { onTap() }
 
+        /// iOS kills the page's process when it outgrows its memory; load it again rather than leave a blank screen.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+
         weak var webView: WKWebView?
         private var lastPinchScale: CGFloat = 1
 
