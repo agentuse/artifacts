@@ -8,6 +8,7 @@ export function tempStorageRoot(): string {
   // Tests run inside real agent sessions; never record or wake the one running them.
   delete process.env.HERDR_ENV;
   delete process.env.HERDR_PANE_ID;
+  delete process.env.REX_BLOCK;
   return dir;
 }
 

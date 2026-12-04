@@ -308,3 +308,111 @@ describe("settling handbacks answered in the terminal", () => {
     expect(findHandback(posted.id)?.state).toBe("open");
   });
 });
+
+/**
+ * A stand-in rex CLI: `process` and `program_status` answer from files, and
+ * every call is logged, so blocked agents and closed blocks can be staged.
+ */
+function fakeRex(dir: string, foreground: string, state = "idle"): string {
+  const log = path.join(dir, "rex-calls.log");
+  const bin = path.join(dir, "rex");
+  fs.writeFileSync(path.join(dir, "fg.txt"), foreground);
+  fs.writeFileSync(path.join(dir, "state.txt"), state);
+  fs.writeFileSync(bin, `#!/bin/sh
+printf '%s\\n' "$*" >> "${log}"
+fg="$(cat "${dir}/fg.txt")"
+if [ "$fg" = GONE ]; then echo 'Error: block target "x" not found' >&2; exit 3; fi
+if [ "$fg" = DOWN ]; then echo 'Error: no server' >&2; exit 1; fi
+case "$*" in
+  *" process") printf '{"foreground":{"pid":%s,"name":"claude"}}' "$fg";;
+  *" program_status") printf '{"records":[{"state":"%s","owner":{"pid":%s,"name":"claude"}}]}' "$(cat "${dir}/state.txt")" "$fg";;
+esac
+exit 0
+`, { mode: 0o755 });
+  process.env.REX_BIN_PATH = bin;
+  return log;
+}
+
+describe("Rex", () => {
+  let root: string;
+  let dir: string;
+  const handback = {
+    status: "decide", title: "Pick one", summary: "Two ways to go",
+    asks: [{ kind: "choice", id: "q", question: "Which?", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }],
+  };
+  const BLOCK = "block:01a22496-b272-7933-a0ad-b50aa5bd7b32";
+  const set = (name: string, value: string) => fs.writeFileSync(path.join(dir, name), value);
+  const calls = (log: string) => (fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "").split("\n").filter(Boolean);
+  const typed = (log: string) => calls(log).filter((l) => /(^| )send(-key)? /.test(l));
+  beforeEach(() => {
+    root = tempStorageRoot();
+    dir = tempProjectDir();
+    process.env.REX_BLOCK = BLOCK;
+  });
+  afterEach(() => {
+    delete process.env.REX_BLOCK;
+    delete process.env.REX_BIN_PATH;
+    rmStorageRoot(root);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("captures the block and the agent's process, and nothing for this command's own process", () => {
+    fakeRex(dir, "4242");
+    expect(captureOrigin()).toEqual({ kind: "rex", blockId: BLOCK, sessionId: "rex:4242:claude", ...(process.env.REX_SERVER ? { server: process.env.REX_SERVER } : {}) });
+    set("fg.txt", String(process.pid));
+    expect(captureOrigin()).toBeUndefined();
+    process.env.REX_BLOCK = "--help";
+    expect(captureOrigin()).toBeUndefined();
+  });
+
+  it("types the reply pointer and presses Enter, once, never the reply itself", async () => {
+    const log = fakeRex(dir, "4242");
+    const posted = await postHandback(handback, { cwd: dir });
+    addHandbackReply(posted.id, { askId: "q", optionId: "a", text: "SECRET-REPLY" });
+    expect(await deliverPendingReplies()).toBe(1);
+    expect(await deliverPendingReplies()).toBe(0);
+    const sent = typed(log);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toContain(`send -b ${BLOCK} -- The user answered your handback ${posted.id}`);
+    expect(sent[0]).not.toContain("SECRET-REPLY");
+    expect(sent[1]).toContain(`send-key -b ${BLOCK} enter`);
+  });
+
+  it("waits while the agent is blocked, and sends nothing to a new agent in the block", async () => {
+    const log = fakeRex(dir, "4242", "working");
+    const posted = await postHandback(handback, { cwd: dir });
+    addHandbackReply(posted.id, { askId: "q", optionId: "a" });
+    set("state.txt", "blocked");
+    expect(await deliverPendingReplies()).toBe(0);
+    set("fg.txt", "5151");
+    set("state.txt", "idle");
+    expect(await deliverPendingReplies()).toBe(0);
+    expect(typed(log)).toEqual([]);
+    set("fg.txt", "4242");
+    expect(await deliverPendingReplies()).toBe(1);
+  });
+
+  it("settles a handback when the agent rested and went back to work, or the block closed", async () => {
+    fakeRex(dir, "4242", "working");
+    const posted = await postHandback(handback, { cwd: dir });
+    expect(await settleHandledHandbacks()).toBe(0);
+    set("state.txt", "idle");
+    expect(await settleHandledHandbacks()).toBe(0);
+    set("state.txt", "working");
+    expect(await settleHandledHandbacks()).toBe(1);
+    expect(findHandback(posted.id)?.handledElsewhere).toBe("agent_resumed");
+
+    const other = await postHandback({ ...handback, title: "Another" }, { cwd: dir });
+    set("fg.txt", "GONE");
+    expect(await settleHandledHandbacks()).toBe(1);
+    expect(findHandback(other.id)?.handledElsewhere).toBe("agent_closed");
+  });
+
+  it("does nothing when Rex itself fails", async () => {
+    fakeRex(dir, "4242");
+    const posted = await postHandback(handback, { cwd: dir });
+    set("fg.txt", "DOWN");
+    expect(await settleHandledHandbacks()).toBe(0);
+    expect(findHandback(posted.id)?.state).toBe("open");
+  });
+});

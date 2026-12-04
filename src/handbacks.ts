@@ -121,7 +121,7 @@ export interface Handback extends Omit<HandbackInput, "html" | "blocks"> {
   supersededAt?: string;
   /** The user put it aside without answering (handled elsewhere, or nothing to say). */
   dismissedAt?: string;
-  /** Set when the server put it aside, from what Herdr showed of the agent, not the user. */
+  /** Set when the server put it aside, from what Herdr or Rex showed of the agent, not the user. */
   handledElsewhere?: HandledElsewhere;
   /** The user brought it back to Needs you; the server leaves it there from then on. */
   restoredAt?: string;

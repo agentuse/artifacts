@@ -1,16 +1,20 @@
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { markCommentsNotified, readComments, type Comment } from "./comments.js";
 import { feedEntryRevisions, readFeedEntries } from "./feed.js";
 import { markRepliesDelivered, readHandbacks, settleHandback, type HandledElsewhere } from "./handbacks.js";
 
 /**
- * How to reach the agent that submitted a revision. Herdr is the only kind so
- * far, and an optional one: without it there is no origin, and comments reach
- * the agent through `submit` and `artifacts comments` instead.
+ * How to reach the agent that submitted a revision: the Herdr pane or the Rex
+ * block it runs in. Both are optional: without one there is no origin, and
+ * comments reach the agent through `submit` and `artifacts comments` instead.
  */
-export interface AgentOrigin {
+export type AgentOrigin = HerdrOrigin | RexOrigin;
+
+export interface HerdrOrigin {
   kind: "herdr";
   paneId: string;
   /** A pane can outlive its agent; this is what proves it is still the same one. */
@@ -18,11 +22,23 @@ export interface AgentOrigin {
   socket?: string;
 }
 
+export interface RexOrigin {
+  kind: "rex";
+  blockId: string;
+  /** The agent's process in that block (`rex:<pid>:<name>`); a new agent there is a different one. */
+  sessionId: string;
+  server?: string;
+}
+
 const HERDR_TIMEOUT_MS = 5_000;
+const REX_TIMEOUT_MS = 5_000;
+/** Lets the agent's input box take the typed text before Enter submits it. */
+const REX_ENTER_DELAY_MS = 300;
 /** An agent that hasn't come back in a day isn't coming back; stop polling for it. */
 const MAX_NOTIFY_AGE_MS = 24 * 60 * 60 * 1000;
 const SAFE_PANE = /^[A-Za-z0-9][A-Za-z0-9:_-]*$/;
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const SAFE_BLOCK = /^block:[0-9a-f-]{8,64}$/;
 
 function herdrBin(): string {
   return process.env.HERDR_BIN_PATH || "herdr";
@@ -38,8 +54,12 @@ function sessionIn(stdout: string): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
-/** Best effort: a submit must never fail or stall because Herdr is unhappy. */
+/** Best effort: a submit must never fail or stall because Herdr or Rex is unhappy. */
 export function captureOrigin(): AgentOrigin | undefined {
+  return captureHerdrOrigin() ?? captureRexOrigin();
+}
+
+function captureHerdrOrigin(): HerdrOrigin | undefined {
   const paneId = process.env.HERDR_PANE_ID;
   if (process.env.HERDR_ENV !== "1" || !paneId || !SAFE_PANE.test(paneId)) return undefined;
   const socket = process.env.HERDR_SOCKET_PATH || undefined;
@@ -57,7 +77,7 @@ export function captureOrigin(): AgentOrigin | undefined {
   }
 }
 
-function runHerdr(origin: AgentOrigin, args: string[]): Promise<{ ok: true; stdout: string } | { ok: false; code?: string }> {
+function runHerdr(origin: HerdrOrigin, args: string[]): Promise<{ ok: true; stdout: string } | { ok: false; code?: string }> {
   return new Promise((resolve) => {
     execFile(
       herdrBin(),
@@ -76,6 +96,112 @@ function runHerdr(origin: AgentOrigin, args: string[]): Promise<{ ok: true; stdo
       },
     );
   });
+}
+
+/**
+ * The server runs under pm2, whose PATH doesn't reach the Rex app's bundled CLI,
+ * so it is looked for where Rex installs it. Never a path from the log.
+ */
+function rexBin(): string {
+  const candidates = [
+    process.env.REX_BIN_PATH,
+    process.env.REX_BIN_DIR && path.join(process.env.REX_BIN_DIR, "rex"),
+    path.join(os.homedir(), "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"),
+  ];
+  return candidates.find((c): c is string => !!c && fs.existsSync(c)) ?? "rex";
+}
+
+function rexEnv(server: string | undefined): NodeJS.ProcessEnv {
+  return server ? { ...process.env, REX_SERVER: server } : process.env;
+}
+
+/** The block's foreground process: the agent, since an agent's own commands don't take the terminal. */
+function rexSessionIn(stdout: string): string | undefined {
+  const fg = (JSON.parse(stdout) as { foreground?: { pid?: unknown; name?: unknown } | null }).foreground;
+  return typeof fg?.pid === "number" && typeof fg.name === "string" ? `rex:${fg.pid}:${fg.name}` : undefined;
+}
+
+function captureRexOrigin(): RexOrigin | undefined {
+  const blockId = process.env.REX_BLOCK;
+  if (!blockId || !SAFE_BLOCK.test(blockId)) return undefined;
+  const server = process.env.REX_SERVER || undefined;
+  try {
+    const stdout = execFileSync(rexBin(), ["--autostart=false", "block", "call", "-b", blockId, "process"], {
+      encoding: "utf8",
+      timeout: REX_TIMEOUT_MS,
+      stdio: ["ignore", "pipe", "ignore"],
+      env: rexEnv(server),
+    });
+    const sessionId = rexSessionIn(stdout);
+    // Run by hand from a shell, the foreground is this command, which is about to exit.
+    if (!sessionId || sessionId.startsWith(`rex:${process.pid}:`)) return undefined;
+    return { kind: "rex", blockId, sessionId, ...(server ? { server } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+function runRex(origin: RexOrigin, args: string[]): Promise<{ ok: true; stdout: string } | { ok: false; gone: boolean }> {
+  return new Promise((resolve) => {
+    execFile(
+      rexBin(),
+      ["--autostart=false", ...args],
+      { encoding: "utf8", timeout: REX_TIMEOUT_MS, env: rexEnv(origin.server) },
+      (error, stdout, stderr) => {
+        if (!error) resolve({ ok: true, stdout });
+        // Exit 3 is Rex's "not found"; anything else (no server, a timeout) proves nothing.
+        else resolve({ ok: false, gone: error.code === 3 && /not found/.test(stderr + stdout) });
+      },
+    );
+  });
+}
+
+/** What the agent in an origin is doing now, in Herdr's terms. */
+type AgentLookup =
+  | { ok: true; session?: string; status?: string }
+  | { ok: false; gone: boolean };
+
+async function lookupAgent(origin: AgentOrigin): Promise<AgentLookup> {
+  if (origin.kind === "herdr") {
+    const current = await runHerdr(origin, ["agent", "get", origin.paneId]);
+    if (!current.ok) return { ok: false, gone: current.code === "agent_not_found" };
+    const agent = agentIn(current.stdout);
+    return agent ? { ok: true, ...agent } : { ok: false, gone: false };
+  }
+  const [process_, status] = await Promise.all([
+    runRex(origin, ["block", "call", "-b", origin.blockId, "process"]),
+    runRex(origin, ["block", "call", "-b", origin.blockId, "program_status"]),
+  ]);
+  if (!process_.ok) return process_;
+  try {
+    const session = rexSessionIn(process_.stdout);
+    return { ok: true, session, status: status.ok ? rexStatusIn(status.stdout, session) : undefined };
+  } catch {
+    return { ok: false, gone: false };
+  }
+}
+
+/**
+ * Agents report working, blocked, idle or done to Rex themselves. Only the
+ * agent's own reports count; a blocked one anywhere wins, because typing into a
+ * permission prompt would answer it.
+ */
+function rexStatusIn(stdout: string, session: string | undefined): string | undefined {
+  const records = (JSON.parse(stdout) as { records?: { state?: unknown; owner?: { pid?: unknown; name?: unknown } | null }[] }).records ?? [];
+  const states = records
+    .filter((r) => r.owner && `rex:${String(r.owner.pid)}:${String(r.owner.name)}` === session)
+    .map((r) => (typeof r.state === "string" ? r.state : "idle"));
+  return states.includes("blocked") ? "blocked" : states[0];
+}
+
+function isReachable(origin: AgentOrigin | undefined): origin is AgentOrigin {
+  if (origin?.kind === "herdr") return SAFE_PANE.test(origin.paneId);
+  if (origin?.kind === "rex") return SAFE_BLOCK.test(origin.blockId);
+  return false;
+}
+
+function originKey(origin: AgentOrigin): string {
+  return origin.kind === "herdr" ? `herdr\0${origin.socket ?? ""}\0${origin.paneId}` : `rex\0${origin.server ?? ""}\0${origin.blockId}`;
 }
 
 /**
@@ -108,16 +234,15 @@ function shellWord(value: string): string {
 }
 
 async function notifyOrigin(origin: AgentOrigin, text: string): Promise<boolean> {
-  const current = await runHerdr(origin, ["agent", "get", origin.paneId]);
-  if (!current.ok) return false;
-  try {
-    // Same pane, different session: the agent that made this artifact is gone.
-    if (sessionIn(current.stdout) !== origin.sessionId) return false;
-  } catch {
-    return false;
-  }
-  // A blocked agent refuses this with agent_blocked, and the timer tries again.
-  return (await runHerdr(origin, ["agent", "prompt", origin.paneId, text])).ok;
+  const current = await lookupAgent(origin);
+  // Same pane, different session: the agent that made this artifact is gone.
+  if (!current.ok || current.session !== origin.sessionId) return false;
+  // A blocked agent refuses this (Herdr says agent_blocked), and the timer tries again.
+  if (origin.kind === "herdr") return (await runHerdr(origin, ["agent", "prompt", origin.paneId, text])).ok;
+  if (current.status === "blocked") return false;
+  if (!(await runRex(origin, ["send", "-b", origin.blockId, "--", text])).ok) return false;
+  await new Promise((r) => setTimeout(r, REX_ENTER_DELAY_MS));
+  return (await runRex(origin, ["send-key", "-b", origin.blockId, "enter"])).ok;
 }
 
 /** Same rule as comments: a fixed pointer, never the user's words. */
@@ -133,7 +258,7 @@ export async function deliverPendingReplies(now = Date.now()): Promise<number> {
       (r) => !r.deliveredAt && !r.readAt && now - new Date(r.createdAt).getTime() < MAX_NOTIFY_AGE_MS,
     );
     const origin = handback.origin;
-    if (!pending.length || origin?.kind !== "herdr" || !SAFE_PANE.test(origin.paneId) || !SAFE_NAME.test(handback.id)) continue;
+    if (!pending.length || !isReachable(origin) || !SAFE_NAME.test(handback.id)) continue;
     if (!(await notifyOrigin(origin, replyNotificationText(handback.id)))) continue;
     markRepliesDelivered(pending.map((r) => r.id));
     delivered += pending.length;
@@ -141,7 +266,7 @@ export async function deliverPendingReplies(now = Date.now()): Promise<number> {
   return delivered;
 }
 
-/** Herdr's states for an agent waiting at its prompt. */
+/** Herdr's and Rex's states for an agent waiting at its prompt. */
 const RESTING = new Set(["idle", "done"]);
 /** Open handbacks whose agent has been seen resting since it posted. Lost on restart, which only delays a settle. */
 const restingSince = new Set<string>();
@@ -163,7 +288,7 @@ function agentIn(stdout: string): { session?: string; status?: string } | undefi
 /**
  * Takes waiting handbacks out of Needs you once the user has plainly dealt with
  * them in the terminal, so the Inbox doesn't fill with questions already
- * answered there. Two signals, both read from Herdr:
+ * answered there. Two signals, both read from Herdr or Rex:
  * - the pane is closed or runs another session: nobody is left to answer;
  * - the agent rested at its prompt after posting and is now working again:
  *   only the user starts it again, so it was answered directly.
@@ -171,23 +296,22 @@ function agentIn(stdout: string): { session?: string; status?: string } | undefi
  */
 export async function settleHandledHandbacks(): Promise<number> {
   let settled = 0;
-  const lookups = new Map<string, ReturnType<typeof runHerdr>>();
+  const lookups = new Map<string, Promise<AgentLookup>>();
   for (const handback of readHandbacks()) {
     const origin = handback.origin;
-    if (handback.state !== "open" || !handback.asks.length || handback.restoredAt || origin?.kind !== "herdr" || !SAFE_PANE.test(origin.paneId)) {
+    if (handback.state !== "open" || !handback.asks.length || handback.restoredAt || !isReachable(origin)) {
       restingSince.delete(handback.id);
       continue;
     }
-    const key = `${origin.socket ?? ""}\0${origin.paneId}`;
-    if (!lookups.has(key)) lookups.set(key, runHerdr(origin, ["agent", "get", origin.paneId]));
+    const key = originKey(origin);
+    if (!lookups.has(key)) lookups.set(key, lookupAgent(origin));
     const current = await lookups.get(key)!;
     let reason: HandledElsewhere | undefined;
     if (!current.ok) {
-      // Any other failure (Herdr down, a timeout) proves nothing about the agent.
-      if (current.code === "agent_not_found") reason = "agent_closed";
+      // Any other failure (Herdr or Rex down, a timeout) proves nothing about the agent.
+      if (current.gone) reason = "agent_closed";
     } else {
-      const agent = agentIn(current.stdout);
-      if (!agent) continue;
+      const agent = current;
       if (agent.session !== origin.sessionId) reason = "agent_closed";
       else if (agent.status && RESTING.has(agent.status)) restingSince.add(handback.id);
       else if (agent.status === "working" && restingSince.has(handback.id)) reason = "agent_resumed";
@@ -220,8 +344,7 @@ export async function deliverPendingComments(now = Date.now()): Promise<number> 
     const { projectId, slug } = comments[0]!;
     const origin = feedEntryRevisions(entries, projectId, slug)[0]?.origin;
     if (
-      origin?.kind !== "herdr" ||
-      !SAFE_PANE.test(origin.paneId) ||
+      !isReachable(origin) ||
       !SAFE_NAME.test(slug) ||
       !SAFE_NAME.test(projectId)
     ) continue;

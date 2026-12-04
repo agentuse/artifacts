@@ -125,11 +125,12 @@ Removes every revision and the artifact's comments, pin and thumbnails. It revok
 
 A comment belongs to the artifact (project + slug), not a revision, so it carries over on resubmit; `rev` records what the user was viewing. It lives in its own log because a feed entry is an immutable snapshot.
 
-Agents find out three ways, none needing setup beyond the skill: `submit` prints open comments (the only channel every agent is guaranteed to hit), `artifacts comments` reads them on demand, and a Herdr notification wakes an idle agent. **Don't add agent hooks to this: installing them is a second setup step, and they still can't wake an idle agent.**
+Agents find out three ways, none needing setup beyond the skill: `submit` prints open comments (the only channel every agent is guaranteed to hit), `artifacts comments` reads them on demand, and a Herdr or Rex notification wakes an idle agent. **Don't add agent hooks to this: installing them is a second setup step, and they still can't wake an idle agent.**
 
-`submit` records `origin` on the feed line (Herdr pane + agent session id) when it runs inside Herdr. `deliverPendingComments()` runs after each new comment and every 30s, and sends one fixed line per artifact to the newest revision's origin:
+`submit` records `origin` on the feed line when it runs inside Herdr (pane + agent session id) or Rex (`REX_BLOCK` + the block's foreground process, the agent, as `rex:<pid>:<name>`). `deliverPendingComments()` runs after each new comment and every 30s, and sends one fixed line per artifact to the newest revision's origin:
 - It re-reads the pane first. A closed pane or exited agent returns `agent_not_found`, and a new agent in the same pane has a different session id; either way nothing is sent. Pane ids alone are not proof.
 - A blocked agent refuses the message with `agent_blocked` and the timer retries. Comments older than 24h stop being retried.
+- In Rex the server types the line with `rex send` then `rex send-key enter`, but first reads `program_status` (what the agent itself reports) and holds off while it is `blocked`, because Enter on a permission prompt would answer it. Auto-settle reads the same states. The server finds the `rex` binary inside the Rex app, since pm2's PATH doesn't have it.
 - **The comment body never goes into the terminal**, only a pointer to read it. Keep it that way: the agent should receive it as data it read, not as a prompt typed for it.
 - `origin` is stripped from every API response by `publicEntry()`. The viewer has no use for it and the tailnet shouldn't see it.
 
