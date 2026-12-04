@@ -26,6 +26,10 @@ final class AppModel {
     var openProject: String?
     /// Why a tapped link didn't open.
     var linkError: String?
+    /// Bumped by a write that changes the feed, so the Artifacts list reloads at once.
+    private(set) var feedVersion = 0
+
+    func feedChanged() { feedVersion += 1 }
     /// The token this iPhone gave the Mac, so Forget can take it back.
     private(set) var pushToken: String? = UserDefaults.standard.string(forKey: "artifacts.pushToken")
     /// Whether the Mac has its APNs key; registering still works without it.

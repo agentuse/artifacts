@@ -173,7 +173,7 @@ struct HandbackDetailView: View {
             SketchEditor(base: base.image, action: "Attach", notePlaceholder: "Note for the agent (optional)") { sketch = $0 }
         }
         .fullScreenCover(item: $report) { entry in
-            if let client = model.client { ArtifactView(entry: entry, client: client) }
+            if let client = model.client { ArtifactView(entry: entry, client: client, onPinChange: model.feedChanged) }
         }
         .fullScreenCover(item: $viewing) { start in
             if let client = model.client {

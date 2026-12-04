@@ -19,12 +19,18 @@ struct ArtifactView: View {
     @State private var contentFrame: CGRect = .zero
     @State private var sketchBase: SketchBase?
     @State private var notice: String?
+    /// Unknown until the first poll answers, so the button never shows a guess.
+    @State private var pinned: Bool?
+    @State private var pinning = false
+    @State private var pinError: String?
+    private let onPinChange: () -> Void
 
     private static let pollSeconds: Duration = .seconds(5)
 
-    init(entry: FeedEntry, client: APIClient) {
+    init(entry: FeedEntry, client: APIClient, onPinChange: @escaping () -> Void = {}) {
         _current = State(initialValue: entry)
         self.client = client
+        self.onPinChange = onPinChange
     }
 
     private var isText: Bool { ["markdown", "text", "agentuse"].contains(current.type) }
@@ -48,6 +54,14 @@ struct ArtifactView: View {
                 try await client.comment(on: current, body: sketch.note, sketch: sketch.base64)
                 notice = "Sent to the agent"
             }
+        }
+        .alert("The pin didn't change", isPresented: Binding(
+            get: { pinError != nil },
+            set: { if !$0 { pinError = nil } }
+        )) {
+            Button("OK") {}
+        } message: {
+            Text(pinError ?? "")
         }
         .overlay(alignment: .bottom) {
             if let notice {
@@ -123,6 +137,12 @@ struct ArtifactView: View {
     }
 
     @ViewBuilder private var actions: some View {
+        if let pinned {
+            Button { Task { await setPinned(!pinned) } } label: { headerIcon(pinned ? "pin.fill" : "pin") }
+                .disabled(pinning)
+                .accessibilityLabel(pinned ? "Unpin" : "Pin to top of feed")
+                .help(pinned ? "Unpin" : "Pin to top of feed")
+        }
         Button { annotate() } label: { headerIcon("pencil.tip.crop.circle") }
             .accessibilityLabel("Draw on it for the agent")
         Link(destination: client.permalink(current)) { headerIcon("safari") }
@@ -196,6 +216,19 @@ struct ArtifactView: View {
         }
     }
 
+    private func setPinned(_ pin: Bool) async {
+        pinning = true
+        defer { pinning = false }
+        do {
+            try await client.setPinned(current, pin)
+            pinned = pin
+            notice = pin ? "Pinned to the top of the feed" : "Unpinned"
+            onPinChange()
+        } catch {
+            pinError = error.localizedDescription
+        }
+    }
+
     private func toggleBars() {
         if !Platform.isMac { barsHidden.toggle() }
     }
@@ -224,6 +257,8 @@ struct ArtifactView: View {
             if let fresh = try? await client.entry(at: client.latestPath(current), etag: etag) {
                 etag = fresh.etag
                 if fresh.entry.id != current.id { current = fresh.entry }
+                // A poll that left before a pin was sent would put the old state back.
+                if !pinning { pinned = fresh.pinned }
             }
             try? await Task.sleep(for: Self.pollSeconds)
         }

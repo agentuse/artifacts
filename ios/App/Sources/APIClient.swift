@@ -77,14 +77,15 @@ struct APIClient {
     }
 
     /// Returns nil when the server says nothing changed since `etag`.
-    func entry(at apiPath: String, etag: String?) async throws -> (entry: FeedEntry, etag: String?)? {
+    func entry(at apiPath: String, etag: String?) async throws -> (entry: FeedEntry, pinned: Bool, etag: String?)? {
         var request = URLRequest(url: url(apiPath))
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         let (data, response) = try await send(request)
         if response.statusCode == 304 { return nil }
-        struct Detail: Decodable { let entry: FeedEntry }
-        return (try JSONDecoder.api.decode(Detail.self, from: data).entry, response.value(forHTTPHeaderField: "Etag"))
+        struct Detail: Decodable { let entry: FeedEntry; let pinned: Bool }
+        let detail = try JSONDecoder.api.decode(Detail.self, from: data)
+        return (detail.entry, detail.pinned, response.value(forHTTPHeaderField: "Etag"))
     }
 
     /// The route that always answers with the artifact's newest revision.
@@ -102,6 +103,11 @@ struct APIClient {
         var payload: [String: Any] = ["body": body]
         if let sketch { payload["sketch"] = sketch }
         _ = try await write("/api/entry/\(entry.id)/comments", payload)
+    }
+
+    /// Keeps the artifact above the feed through its later revisions, or lets it go.
+    func setPinned(_ entry: FeedEntry, _ pinned: Bool) async throws {
+        _ = try await write("/api/entry/\(entry.id)/pin", ["pinned": pinned])
     }
 
     /// Puts a waiting handback aside, or brings it back. The agent isn't told.

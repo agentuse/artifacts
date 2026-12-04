@@ -5,10 +5,11 @@ import WebKit
 /// The Artifacts list as cards: a preview of each artifact above its title,
 /// like the web feed's grid. Previews are drawn once per entry id (an id names
 /// one immutable revision) and kept in memory, so scrolling back costs nothing.
-struct FeedCardGrid: View {
+struct FeedCardGrid<Actions: View>: View {
     let sections: [(title: String, entries: [FeedEntry])]
     let client: APIClient
     let open: (FeedEntry) -> Void
+    @ViewBuilder let actions: (FeedEntry) -> Actions
 
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: Platform.isMac ? 230 : 160), spacing: 14, alignment: .top)]
@@ -23,6 +24,7 @@ struct FeedCardGrid: View {
                         ForEach(section.entries) { entry in
                             Button { open(entry) } label: { FeedCard(entry: entry, client: client) }
                                 .buttonStyle(.plain)
+                                .contextMenu { actions(entry) }
                         }
                     }
                 }
