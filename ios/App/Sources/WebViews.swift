@@ -158,6 +158,13 @@ struct ArtifactWebView: UIViewRepresentable {
         @objc func scrolled(_ pan: UIPanGestureRecognizer) {
             guard let webView else { return }
             if pan.state == .began { lastScroll = .zero }
+            // Fingers lifted: the page glides on at this speed, as a scroll view would.
+            if pan.state == .ended {
+                let velocity = pan.velocity(in: webView)
+                let at = pan.location(in: webView)
+                send("agentuse:native-pan-end", ["vx": Double(velocity.x), "vy": Double(velocity.y), "x": Double(at.x), "y": Double(at.y)], to: webView)
+                return
+            }
             guard pan.state == .changed else { return }
             let total = pan.translation(in: webView)
             let delta = CGPoint(x: total.x - lastScroll.x, y: total.y - lastScroll.y)

@@ -27,6 +27,12 @@ const MIN_LABEL_BUTTON_WIDTH = 100;
 const KEY_ZOOM = 1.25;
 /** A frame label's height plus its gap above the frame. */
 const LABEL_ROOM = 22;
+/** How much of a glide's speed is left after each millisecond: iOS's normal scroll deceleration. */
+const GLIDE_DECAY_PER_MS = 0.998;
+/** Below this (px per ms) a release is a stop, not a flick, and a glide ends. */
+const MIN_GLIDE_SPEED = 0.05;
+/** The drag's speed at release is measured over its last moments only. */
+const VELOCITY_WINDOW_MS = 100;
 /** One wheel or gesture event never zooms more than this, whatever a frame reports. */
 const MAX_STEP_ZOOM = 2;
 /** The pages panel's width plus its margins. */
@@ -710,14 +716,52 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: V
     };
     const zoomAround = (factor: number, at: { x: number; y: number }) => {
       if (!Number.isFinite(factor) || factor <= 0) return;
+      stopGlide();
       const bounded = Math.min(MAX_STEP_ZOOM, Math.max(1 / MAX_STEP_ZOOM, factor));
       setView((v) => zoomAt(v, bounded, at.x, at.y));
     };
     const panBy = (dx: number, dy: number) => setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
 
+    // After a drag or a trackpad swipe ends, the board keeps moving and slows down, like a scroll view.
+    let glideFrame = 0;
+    const stopGlide = () => {
+      cancelAnimationFrame(glideFrame);
+      glideFrame = 0;
+    };
+    const glide = (vx: number, vy: number) => {
+      stopGlide();
+      if (Math.hypot(vx, vy) < MIN_GLIDE_SPEED) return;
+      let last = performance.now();
+      const step = (now: number) => {
+        const dt = Math.min(now - last, 64);
+        last = now;
+        const decay = Math.pow(GLIDE_DECAY_PER_MS, dt);
+        vx *= decay;
+        vy *= decay;
+        if (Math.hypot(vx, vy) < MIN_GLIDE_SPEED) {
+          glideFrame = 0;
+          return;
+        }
+        applyView((v) => ({ ...v, x: v.x + vx * dt, y: v.y + vy * dt }));
+        glideFrame = requestAnimationFrame(step);
+      };
+      glideFrame = requestAnimationFrame(step);
+    };
+    let trail: { t: number; x: number; y: number }[] = [];
+    const releaseSpeed = () => {
+      const now = performance.now();
+      const recent = trail.filter((s) => now - s.t <= VELOCITY_WINDOW_MS);
+      if (recent.length < 2) return { vx: 0, vy: 0 };
+      const first = recent[0]!;
+      const lastSample = recent[recent.length - 1]!;
+      const dt = Math.max(lastSample.t - first.t, 1);
+      return { vx: (lastSample.x - first.x) / dt, vy: (lastSample.y - first.y) / dt };
+    };
+
     const pointers = new Map<number, { x: number; y: number }>();
     let press: { index: number | null; startX: number; startY: number; moved: boolean } | null = null;
     let pinch: { distance: number; mid: { x: number; y: number } } | null = null;
+    let hadPinch = false;
 
     const pinchState = () => {
       const [a, b] = [...pointers.values()];
@@ -725,13 +769,17 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: V
     };
 
     const down = (e: PointerEvent) => {
+      // Any press, a toolbar button's included, stops a glide: Fit page must land where it aims.
+      stopGlide();
       if (onControls(e.target) || (e.pointerType === "mouse" && e.button !== 0 && e.button !== 1)) return;
+      trail = [];
       el.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, local(e));
       if (pointers.size === 1) {
         const at = local(e);
         press = { index: frameIndexAt(e.target), startX: at.x, startY: at.y, moved: false };
       } else if (pointers.size === 2) {
+        hadPinch = true;
         pinch = pinchState();
         if (press) press.moved = true;
       }
@@ -755,6 +803,8 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: V
       if (!press) return;
       if (!press.moved && Math.hypot(at.x - press.startX, at.y - press.startY) < CLICK_SLOP) return;
       press.moved = true;
+      trail.push({ t: performance.now(), x: at.x, y: at.y });
+      if (trail.length > 20) trail.shift();
       panBy(at.x - last.x, at.y - last.y);
     };
     const up = (e: PointerEvent) => {
@@ -762,7 +812,14 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: V
       if (pointers.size < 2) pinch = null;
       if (pointers.size > 0) return;
       if (press && !press.moved && e.type === "pointerup") optionsRef.current.onSelect?.(press.index);
+      // A pinch that ends with one finger still moving is not a flick.
+      if (press?.moved && e.type === "pointerup" && !hadPinch) {
+        const { vx, vy } = releaseSpeed();
+        glide(vx, vy);
+      }
       press = null;
+      hadPinch = false;
+      trail = [];
     };
     const unitOf = (e: WheelEvent) => (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1);
     // Plain wheel pans when over the surface. A pinch (ctrl-wheel) anywhere on
@@ -771,6 +828,7 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: V
     const wheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey || onControls(e.target)) return;
       e.preventDefault();
+      stopGlide();
       const unit = unitOf(e);
       panBy(-e.deltaX * unit, -e.deltaY * unit);
     };
@@ -804,11 +862,22 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: V
       const detail = (e as CustomEvent<{ dx?: unknown; dy?: unknown; x?: unknown; y?: unknown }>).detail;
       if (!detail || !active() || Date.now() - lastWheelAt < BRIDGE_QUIET_MS) return;
       if (typeof detail.dx !== "number" || typeof detail.dy !== "number" || typeof detail.x !== "number" || typeof detail.y !== "number") return;
+      stopGlide();
       const hit = document.elementFromPoint(detail.x, detail.y);
       if (!hit || !el.contains(hit) || onControls(hit)) return;
       // A live frame under the fingers scrolls itself.
       if (hit instanceof HTMLIFrameElement && getComputedStyle(hit).pointerEvents !== "none") return;
       panBy(detail.dx, detail.dy);
+    };
+    // The Mac app's trackpad swipe ended; it reports the fingers' speed in points per second.
+    const nativePanEnd = (e: Event) => {
+      const detail = (e as CustomEvent<{ vx?: unknown; vy?: unknown; x?: unknown; y?: unknown }>).detail;
+      if (!detail || !active() || Date.now() - lastWheelAt < BRIDGE_QUIET_MS) return;
+      if (typeof detail.vx !== "number" || typeof detail.vy !== "number" || typeof detail.x !== "number" || typeof detail.y !== "number") return;
+      const hit = document.elementFromPoint(detail.x, detail.y);
+      if (!hit || !el.contains(hit) || onControls(hit)) return;
+      if (hit instanceof HTMLIFrameElement && getComputedStyle(hit).pointerEvents !== "none") return;
+      glide(detail.vx / 1000, detail.vy / 1000);
     };
     // The same pinch made over a live frame, reported by the frame's injected script.
     const frameZoom = (e: MessageEvent) => {
@@ -834,7 +903,10 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: V
     window.addEventListener("message", frameZoom);
     window.addEventListener("agentuse:native-zoom", nativeZoom);
     window.addEventListener("agentuse:native-pan", nativePan);
+    window.addEventListener("agentuse:native-pan-end", nativePanEnd);
     return () => {
+      stopGlide();
+      window.removeEventListener("agentuse:native-pan-end", nativePanEnd);
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
