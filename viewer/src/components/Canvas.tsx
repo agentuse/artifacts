@@ -3,13 +3,15 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, ExternalLink, Focus, Layers, Maximize2, Minus, Plus, Scan, X } from "lucide-react";
 import { bundleUrl, fetchText } from "../api";
 import {
-  boundsOf,
   fitView,
+  noteRect,
+  pageBounds,
   pageFromHash,
   parseCanvas,
   zoomAt,
   type CanvasDoc,
   type CanvasFrame,
+  type CanvasNote,
   type Rect,
   type View,
 } from "../canvas";
@@ -23,6 +25,8 @@ const MIN_LABEL_WIDTH = 56;
 /** Narrower than this, the label keeps its room for the title; the toolbar still offers full screen once selected. */
 const MIN_LABEL_BUTTON_WIDTH = 100;
 const KEY_ZOOM = 1.25;
+/** A frame label's height plus its gap above the frame. */
+const LABEL_ROOM = 22;
 /** One wheel or gesture event never zooms more than this, whatever a frame reports. */
 const MAX_STEP_ZOOM = 2;
 /** The pages panel's width plus its margins. */
@@ -119,6 +123,8 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
   const [pageName, setPageName] = useState(() => pageFromHash(window.location.hash));
   const pageIndex = Math.max(0, doc.pages.findIndex((p) => p.name === pageName));
   const page = doc.pages[pageIndex]!;
+  const pageNameRef = useRef(page.name);
+  pageNameRef.current = page.name;
   const { frames, onImageLoad } = useFrameHeights(page.frames);
 
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -140,6 +146,10 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
   selectedRef.current = selected;
   const framesRef = useRef(frames);
   framesRef.current = frames;
+  const notesRef = useRef(page.notes);
+  notesRef.current = page.notes;
+  /** A link in another page's frame switches page first, then lands here. */
+  const pendingFrame = useRef<number | null>(null);
 
   const panelOpenRef = useRef(panelOpen);
   panelOpenRef.current = panelOpen;
@@ -150,7 +160,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
     const left = panelOpenRef.current && viewport.width >= WIDE_BOARD ? PANEL_ROOM : 0;
     setView(fitView(rect, { ...viewport, left }, padding));
   }, []);
-  const fitPage = useCallback(() => fitTo(boundsOf(framesRef.current), FIT_PADDING), [fitTo]);
+  const fitPage = useCallback(() => fitTo(pageBounds(framesRef.current, notesRef.current), FIT_PADDING), [fitTo]);
   const zoomToFrame = useCallback(
     (index: number | null) => {
       const frame = index == null ? undefined : framesRef.current[index];
@@ -167,9 +177,12 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
   useLayoutEffect(() => {
     if (!size || fittedPage.current === page.name) return;
     fittedPage.current = page.name;
-    setSelected(null);
-    fitPage();
-  }, [size, page.name, fitPage]);
+    const target = pendingFrame.current;
+    pendingFrame.current = null;
+    setSelected(target);
+    if (target == null) fitPage();
+    else zoomToFrame(target);
+  }, [size, page.name, fitPage, zoomToFrame]);
 
   // A frame the next revision dropped can't stay selected.
   useEffect(() => {
@@ -191,6 +204,38 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
     const { pathname, search } = window.location;
     window.history.replaceState(window.history.state, "", `${pathname}${search}#page=${encodeURIComponent(name)}`);
   };
+
+  const links = useFrameLinks(entry, doc);
+  const openPageRef = useRef(openPage);
+  openPageRef.current = openPage;
+  // A link in a frame to another frame's file shows that frame instead of loading it inside the first.
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const data = e.data as { type?: unknown; url?: unknown } | null;
+      if (!data || data.type !== "agentuse:open-frame" || typeof data.url !== "string") return;
+      const fromBoard = [...document.querySelectorAll<HTMLIFrameElement>(".canvas-frame iframe, .canvas-fullscreen-frame iframe")].some(
+        (f) => f.contentWindow === e.source,
+      );
+      const target = links.byUrl.get(data.url);
+      if (!fromBoard || !target) return;
+      const samePage = target.page === pageNameRef.current;
+      if (fullscreenRef.current != null && samePage) {
+        setFullscreen(target.index);
+        setSelected(target.index);
+        return;
+      }
+      setFullscreen(null);
+      if (samePage) {
+        setSelected(target.index);
+        zoomToFrame(target.index);
+      } else {
+        pendingFrame.current = target.index;
+        openPageRef.current(target.page);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [links, zoomToFrame]);
 
   useZoomPan(viewportRef, setView, { frames: ".canvas-frame iframe", active: () => !inFullscreen(), onSelect: setSelected });
   useNoPageZoom();
@@ -229,6 +274,16 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
     return true;
   };
 
+  // A frame's name sits above it at a fixed screen size, so zoomed out it can land on a board title or sticky.
+  const noteBoxes = page.notes.map((note) => {
+    const r = noteRect(note);
+    return { x: view.x + r.x * view.scale, y: view.y + r.y * view.scale, width: r.width * view.scale, height: r.height * view.scale };
+  });
+  const labelHidden = (frame: CanvasFrame) => {
+    const box = { x: view.x + frame.x * view.scale, y: view.y + frame.y * view.scale - LABEL_ROOM, width: frame.width * view.scale, height: LABEL_ROOM };
+    return noteBoxes.some((n) => intersects(box, n));
+  };
+
   let grid = 24 * view.scale;
   while (grid < 14) grid *= 4;
   const selectedFrame = selected == null ? undefined : frames[selected];
@@ -252,6 +307,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
         className="canvas-world"
         style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, ["--canvas-scale" as string]: view.scale }}
       >
+        <BoardNotes notes={page.notes} />
         {frames.map((frame, index) => (
           <div
             key={`${index}:${frame.file}`}
@@ -259,14 +315,14 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
             data-frame={index}
             style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
           >
-            {isLive(frame) ? <FrameContent entry={entry} frame={frame} interactive onImageLoad={onImageLoad} /> : null}
+            {isLive(frame) ? <FrameContent entry={entry} frame={frame} interactive links={links.urls} onImageLoad={onImageLoad} /> : null}
           </div>
         ))}
       </div>
 
       <div className="canvas-overlay">
         {frames.map((frame, index) =>
-          frame.width * view.scale < MIN_LABEL_WIDTH ? null : (
+          frame.width * view.scale < MIN_LABEL_WIDTH || labelHidden(frame) ? null : (
             <div
               key={`${index}:${frame.file}`}
               className={"canvas-label" + (index === selected ? " selected" : "")}
@@ -405,6 +461,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
       {fullscreen != null && frames[fullscreen] ? (
         <FrameFullscreen
           entry={entry}
+          links={links.urls}
           frames={frames}
           index={fullscreen}
           onIndex={(index) => {
@@ -426,6 +483,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
  */
 function FrameFullscreen(props: {
   entry: FeedEntry;
+  links: string[];
   frames: CanvasFrame[];
   index: number;
   onIndex: (index: number) => void;
@@ -527,7 +585,7 @@ function FrameFullscreen(props: {
               transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
             }}
           >
-            <FrameContent key={frame.file} entry={props.entry} frame={frame} interactive />
+            <FrameContent key={frame.file} entry={props.entry} frame={frame} interactive links={props.links} />
           </div>
         ) : null}
       </div>
@@ -561,6 +619,8 @@ function FrameContent(props: {
   frame: CanvasFrame;
   /** Off in feed previews: a thumbnail never runs scripts. */
   interactive: boolean;
+  /** Every frame's address on the board, so a link to one opens it on the board. */
+  links?: string[];
   onImageLoad?: (frame: CanvasFrame, img: HTMLImageElement) => void;
 }) {
   const src = bundleUrl(props.entry, props.frame.file);
@@ -585,7 +645,8 @@ function FrameContent(props: {
       tabIndex={props.interactive ? undefined : -1}
       onLoad={(e) => {
         // A pinch over the frame comes back as agentuse:zoom instead of zooming the viewer.
-        if (props.interactive) e.currentTarget.contentWindow?.postMessage({ type: "agentuse:forward-zoom" }, "*");
+        // A link to another frame's file comes back as agentuse:open-frame.
+        if (props.interactive) e.currentTarget.contentWindow?.postMessage({ type: "agentuse:forward-zoom", frames: props.links ?? [] }, "*");
       }}
     />
   );
@@ -790,6 +851,43 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: V
   }, [ref, applyView]);
 }
 
+/** Every frame's absolute address, and where it sits, for links between frames. */
+function useFrameLinks(entry: FeedEntry, doc: CanvasDoc) {
+  return useMemo(() => {
+    const byUrl = new Map<string, { page: string; index: number }>();
+    for (const page of doc.pages) {
+      page.frames.forEach((frame, index) => {
+        if (frame.kind !== "html") return;
+        const url = frameAddress(bundleUrl(entry, frame.file));
+        if (!byUrl.has(url)) byUrl.set(url, { page: page.name, index });
+      });
+    }
+    return { byUrl, urls: [...byUrl.keys()] };
+  }, [entry, doc]);
+}
+
+/** Origin and decoded path: how the frame's script compares a link with the board's frames. */
+function frameAddress(href: string): string {
+  const url = new URL(href, window.location.href);
+  return url.origin + decodeURI(url.pathname);
+}
+
+function BoardNotes(props: { notes: CanvasNote[] }) {
+  return (
+    <>
+      {props.notes.map((note, index) => (
+        <div
+          key={index}
+          className={`canvas-note canvas-note-${note.kind}` + (note.kind === "sticky" ? ` note-${note.color}` : "")}
+          style={{ left: note.x, top: note.y, width: note.width, whiteSpace: note.kind === "title" && note.width == null ? "pre" : undefined }}
+        >
+          {note.text}
+        </div>
+      ))}
+    </>
+  );
+}
+
 const positiveMod = (value: number, step: number) => ((value % step) + step) % step;
 
 const inFullscreen = () => !!document.querySelector(".canvas-fullscreen");
@@ -801,12 +899,13 @@ export function CanvasPreview(props: { entry: FeedEntry }) {
   const size = useSize(ref);
   const page = doc?.pages[0];
   const { frames } = useFrameHeights(page?.frames ?? NO_FRAMES);
-  const bounds = boundsOf(frames);
+  const bounds = page ? pageBounds(frames, page.notes) : null;
   const view = bounds && size ? fitView(bounds, { width: size.width, height: PREVIEW_HEIGHT }, 16) : null;
   return (
     <div className="card-preview-canvas" ref={ref}>
       {view ? (
         <div className="canvas-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
+          <BoardNotes notes={page?.notes ?? []} />
           {frames.map((frame, index) => (
             <div
               key={`${index}:${frame.file}`}

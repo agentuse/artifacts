@@ -14,9 +14,24 @@ export interface CanvasFrame {
   autoHeight: boolean;
 }
 
+export type NoteColor = "yellow" | "gray" | "blue" | "green" | "pink" | "purple" | "orange";
+const NOTE_COLORS = new Set<string>(["yellow", "gray", "blue", "green", "pink", "purple", "orange"]);
+
+/** Text on the board: a title over a row of frames, or a sticky that explains them. */
+export interface CanvasNote {
+  text: string;
+  kind: "title" | "sticky";
+  color: NoteColor;
+  x: number;
+  y: number;
+  /** Titles without one stay on one line. */
+  width?: number;
+}
+
 export interface CanvasPage {
   name: string;
   frames: CanvasFrame[];
+  notes: CanvasNote[];
 }
 
 export interface CanvasDoc {
@@ -53,9 +68,10 @@ export function parseCanvas(text: string): CanvasDoc {
   const pages = Array.isArray(raw.pages) ? raw.pages : [];
   return {
     title: str(raw.title),
-    pages: pages.map((page: { name?: unknown; frames?: unknown }, index) => ({
+    pages: pages.map((page: { name?: unknown; frames?: unknown; notes?: unknown }, index) => ({
       name: str(page?.name) ?? `Page ${index + 1}`,
       frames: layoutFrames(Array.isArray(page?.frames) ? (page.frames as RawFrame[]) : []),
+      notes: readNotes(Array.isArray(page?.notes) ? (page.notes as RawNote[]) : []),
     })),
   };
 }
@@ -88,6 +104,52 @@ function layoutFrames(raw: RawFrame[]): CanvasFrame[] {
     const title = str(f.title) ?? file.split("/").pop()!.replace(/\.[^.]+$/, "");
     return [{ file, title, kind, x, y, width, height, autoHeight: kind === "image" && givenHeight === undefined }];
   });
+}
+
+interface RawNote {
+  text?: unknown;
+  kind?: unknown;
+  color?: unknown;
+  x?: unknown;
+  y?: unknown;
+  width?: unknown;
+}
+
+export const TITLE_SIZE = 72;
+export const STICKY_SIZE = 20;
+export const STICKY_PADDING = 20;
+export const STICKY_WIDTH = 320;
+const LINE_HEIGHT = 1.35;
+
+function readNotes(raw: RawNote[]): CanvasNote[] {
+  return raw.flatMap((n) => {
+    const text = typeof n.text === "string" ? n.text.trim() : "";
+    const x = num(n.x);
+    const y = num(n.y);
+    if (!text || x === undefined || y === undefined) return [];
+    const kind = n.kind === "title" ? "title" : "sticky";
+    const color = typeof n.color === "string" && NOTE_COLORS.has(n.color) ? (n.color as NoteColor) : "yellow";
+    return [{ text, kind, color, x, y, width: num(n.width) ?? (kind === "sticky" ? STICKY_WIDTH : undefined) }];
+  });
+}
+
+/**
+ * Where a note sits, for fitting the page. Its height is drawn by the text, so
+ * this is an estimate from the line count: close enough to keep it in view.
+ */
+export function noteRect(note: CanvasNote): Rect {
+  const size = note.kind === "title" ? TITLE_SIZE : STICKY_SIZE;
+  const padding = note.kind === "title" ? 0 : STICKY_PADDING;
+  const longest = Math.max(...note.text.split("\n").map((line) => line.length));
+  const width = note.width ?? Math.ceil(longest * size * 0.55);
+  const perLine = Math.max(1, Math.floor((width - padding * 2) / (size * 0.5)));
+  const lines = note.text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine)), 0);
+  return { x: note.x, y: note.y, width, height: lines * size * LINE_HEIGHT + padding * 2 };
+}
+
+/** Everything drawn on a page: its frames and its notes. */
+export function pageBounds(frames: readonly Rect[], notes: readonly CanvasNote[]): Rect | null {
+  return boundsOf([...frames, ...notes.map(noteRect)]);
 }
 
 function defaultWidth(f: RawFrame): number {

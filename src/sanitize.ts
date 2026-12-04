@@ -252,8 +252,28 @@ export const ARTIFACT_SCROLL_SHIM = `<script>
   const postZoom = (factor, x, y) => {
     try { window.parent.postMessage({ type: "agentuse:zoom", factor, x, y }, "*"); } catch {}
   };
+  // The board also lists its frames' addresses: a link to one of them shows
+  // that frame on the board instead of loading it inside this one.
+  let boardFrames = new Set();
+  const address = (href) => {
+    const url = new URL(href, document.baseURI);
+    try { return url.origin + decodeURI(url.pathname); } catch { return url.origin + url.pathname; }
+  };
   window.addEventListener("message", (event) => {
-    if (event.source === window.parent && event.data && event.data.type === "agentuse:forward-zoom") forwardZoom = true;
+    if (event.source !== window.parent || !event.data || event.data.type !== "agentuse:forward-zoom") return;
+    forwardZoom = true;
+    if (Array.isArray(event.data.frames)) boardFrames = new Set(event.data.frames.filter((f) => typeof f === "string"));
+  });
+  window.addEventListener("click", (event) => {
+    if (!boardFrames.size || event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    if (!link || (link.getAttribute("target") || "_self") !== "_self") return;
+    let url;
+    try { url = address(link.getAttribute("href")); } catch { return; }
+    if (!boardFrames.has(url)) return;
+    event.preventDefault();
+    try { window.parent.postMessage({ type: "agentuse:open-frame", url }, "*"); } catch {}
   });
   window.addEventListener(
     "wheel",

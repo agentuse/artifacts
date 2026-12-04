@@ -2240,6 +2240,24 @@ dialog.sheet::backdrop { background: rgba(20, 18, 15, 0.42); }
 }
 .canvas-frame:not(.selected):hover { outline: calc(2px / var(--canvas-scale, 1)) solid var(--accent); }
 .canvas-overlay { position: absolute; inset: 0; pointer-events: none; }
+/* Sizes match TITLE_SIZE, STICKY_SIZE and STICKY_PADDING in canvas.ts, which estimate a note's room for Fit page. */
+.canvas-note { position: absolute; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; cursor: default; }
+.canvas-note-title { color: var(--ink); font: 700 72px/1.15 var(--sans); letter-spacing: -0.01em; }
+.canvas-note-sticky {
+  box-sizing: border-box;
+  padding: 20px;
+  border-radius: 6px;
+  color: #1f1f1c;
+  font: 400 20px/1.35 var(--sans);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 4px 12px rgb(0 0 0 / 0.06);
+}
+.note-yellow { background: #fdf1b8; }
+.note-gray { background: #ececea; }
+.note-blue { background: #d7e8fb; }
+.note-green { background: #d8f0d6; }
+.note-pink { background: #fbdde6; }
+.note-purple { background: #e6defa; }
+.note-orange { background: #fde2c8; }
 .canvas-label {
   position: absolute;
   transform: translateY(calc(-100% - 6px));

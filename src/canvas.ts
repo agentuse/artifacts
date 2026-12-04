@@ -14,6 +14,7 @@ export const CANVAS_FILE = "canvas.json";
 const FRAME_EXTENSIONS = new Set([".html", ".htm", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]);
 const MAX_PAGES = 50;
 const MAX_FRAMES_PER_PAGE = 200;
+const MAX_NOTES_PER_PAGE = 200;
 
 const dimension = z.number().positive().max(20_000);
 const coordinate = z.number().min(-1_000_000).max(1_000_000);
@@ -27,9 +28,22 @@ const frameSchema = z.strictObject({
   height: dimension.optional(),
 });
 
+export const NOTE_COLORS = ["yellow", "gray", "blue", "green", "pink", "purple", "orange"] as const;
+
+/** Text on the board itself: a title over a row of frames, or a sticky that explains them. */
+const noteSchema = z.strictObject({
+  text: z.string().trim().min(1).max(2_000),
+  x: coordinate,
+  y: coordinate,
+  kind: z.enum(["title", "sticky"]).optional(),
+  width: dimension.optional(),
+  color: z.enum(NOTE_COLORS).optional(),
+});
+
 const pageSchema = z.strictObject({
   name: z.string().trim().min(1).max(80),
   frames: z.array(frameSchema).max(MAX_FRAMES_PER_PAGE),
+  notes: z.array(noteSchema).max(MAX_NOTES_PER_PAGE).optional(),
 });
 
 const canvasSchema = z.strictObject({

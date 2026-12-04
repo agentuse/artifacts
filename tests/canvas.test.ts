@@ -70,6 +70,27 @@ describe("canvas submit", () => {
     await expect(submitArtifact({ target: board })).rejects.toThrow(/canvas\.json pages/);
   });
 
+  it("keeps titles and stickies on a page, and names a bad one", async () => {
+    canvas({
+      pages: [
+        {
+          name: "Flow",
+          frames: [{ file: "screens/plan.html", x: 0, y: 0 }],
+          notes: [
+            { text: "Coach", x: 0, y: -300, kind: "title" },
+            { text: "Long-press shows the reply box", x: 1400, y: 0, width: 360, color: "blue" },
+          ],
+        },
+      ],
+    });
+    const { entry } = await submitArtifact({ target: board });
+    expect(entry.type).toBe("canvas");
+    canvas({ pages: [{ name: "Flow", frames: [], notes: [{ text: "Coach", x: 0 }] }] });
+    await expect(submitArtifact({ target: board })).rejects.toThrow(/pages\.0\.notes\.0\.y/);
+    canvas({ pages: [{ name: "Flow", frames: [], notes: [{ text: "Coach", x: 0, y: 0, color: "red" }] }] });
+    await expect(submitArtifact({ target: board })).rejects.toThrow(/pages\.0\.notes\.0\.color/);
+  });
+
   it("refuses two pages with one name, since the viewer links to a page by name", async () => {
     canvas({ pages: [{ name: "Flow", frames: [] }, { name: "Flow", frames: [] }] });
     await expect(submitArtifact({ target: board })).rejects.toThrow(/"Flow" is used by another page/);
