@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, ArrowUp, Check, ChevronLeft, ChevronRight, CircleCheck, Info, MoveHorizontal, OctagonAlert, X } from "lucide-react";
+import { AlertTriangle, ArrowUp, Check, ChevronLeft, ChevronRight, CircleCheck, Info, Leaf, MoveHorizontal, OctagonAlert, X } from "lucide-react";
 import { postHandbackReplies, type ReplyAnswer } from "../api";
 import { SketchImage } from "./SketchImage";
 import type { Handback, HandbackAsk, HandbackBlock, HandbackOption, HandbackReply, StepResult } from "../types";
@@ -254,7 +254,7 @@ function Block(props: { handback: Handback; block: HandbackBlock; onOpen: (i: nu
               )}
               <b>{it.title}</b>
               {it.text && <span>{it.text}</span>}
-              {it.recommended && <span className="hbx-rec">Recommended</span>}
+              {it.recommended && <Recommended />}
             </div>
           ))}
         </div>
@@ -299,6 +299,15 @@ export function replyState(reply: HandbackReply): string {
   return "Waiting to reach the agent";
 }
 
+function Recommended() {
+  return (
+    <span className="hbx-rec">
+      <Leaf size={13} strokeWidth={1.8} aria-hidden="true" />
+      Recommended
+    </span>
+  );
+}
+
 function OptionCard(props: { handback: Handback; option: HandbackOption; marked: boolean; disabled: boolean; onPick: () => void; onOpen: (i: number) => void }) {
   const { option: o, handback: h } = props;
   const thumb = o.media !== undefined && h.media?.[o.media]?.type === "image" && !isPurged(h, o.media) ? o.media : undefined;
@@ -311,12 +320,11 @@ function OptionCard(props: { handback: Handback; option: HandbackOption; marked:
         disabled={props.disabled}
         onClick={props.onPick}
       >
-        <span className="hbx-radio" aria-hidden="true" />
         <span className="hbx-card-tx">
           <span className="hbx-card-h">
             <span className="hb-option-label">{o.label}</span>
-            {o.recommended && <span className="hbx-rec">Recommended</span>}
           </span>
+          {o.recommended && <Recommended />}
           {o.detail && <span className="hbx-card-d">{o.detail}</span>}
           {(o.pros?.length || o.cons?.length) ? (
             <span className="hbx-pc">
@@ -324,6 +332,9 @@ function OptionCard(props: { handback: Handback; option: HandbackOption; marked:
               {o.cons?.map((c, i) => <span key={`c${i}`} className="m"><i aria-label="Against">−</i>{c}</span>)}
             </span>
           ) : null}
+        </span>
+        <span className="hbx-radio" aria-hidden="true">
+          {props.marked && <Check size={14} strokeWidth={2.6} />}
         </span>
       </button>
       {thumb !== undefined && (
@@ -496,7 +507,7 @@ function Ask(props: {
               const m = shownMarks[i];
               return (
                 <li key={i} className={m ?? ""}>
-                  <span className="hbx-step-n" aria-hidden="true">{m === "works" ? <Check size={13} strokeWidth={3} /> : m === "broken" ? <X size={13} strokeWidth={3} /> : i + 1}</span>
+                  <span className="hbx-step-n" aria-hidden="true">{i + 1}</span>
                   <span className="hbx-step-s">{step}</span>
                   {answerable && (
                     <span className="hbx-step-acts" role="group" aria-label={`Step ${i + 1}`}>
@@ -509,6 +520,7 @@ function Ask(props: {
                           disabled={busy}
                           onClick={() => props.onDraft({ marks: marks.map((x, j) => (j === i ? (x === r ? null : r) : x)) })}
                         >
+                          {r === "works" ? <Check size={14} strokeWidth={2.2} aria-hidden="true" /> : <X size={14} strokeWidth={2.2} aria-hidden="true" />}
                           {words[r]}
                         </button>
                       ))}
@@ -551,6 +563,7 @@ function Ask(props: {
       {reply && (
         <div className="hbx-you">
           <div className="hbx-bubble">
+            <i className="hbx-bubble-k">{chosen && (!derived || !reply.steps) ? "You chose" : "Your answer"}</i>
             {chosen && (!derived || !reply.steps) && <b>{chosen.label}</b>}
             {checklist && reply.steps && (
               <b>{broken.length ? words.someBroken(broken.join(", ")) : words.allWorks}</b>
@@ -558,7 +571,10 @@ function Ask(props: {
             {reply.text && <span>{reply.text}</span>}
             {reply.sketch && <SketchImage name={reply.sketch} />}
           </div>
-          <span className="hbx-sent">{replyState(reply)}</span>
+          <span className={"hbx-sent" + (reply.deliveredAt || reply.readAt ? " told" : "")}>
+            {(reply.deliveredAt || reply.readAt) && <Check size={13} strokeWidth={2.2} aria-hidden="true" />}
+            {replyState(reply)}
+          </span>
         </div>
       )}
     </section>

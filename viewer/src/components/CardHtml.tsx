@@ -7,9 +7,23 @@ import { CARD_CSS } from "../../../src/cardStyles";
  * root: the viewer's colour tokens inherit in, `--bad` is the card's own.
  */
 const BASE_CSS = `
-:host { display: block; --bad: #dc2626; --bad-soft: rgba(220, 38, 38, 0.10); }
-@media (prefers-color-scheme: dark) { :host { --bad: #f87171; --bad-soft: rgba(248, 113, 113, 0.12); } }
-${CARD_CSS}`;
+:host {
+  display: block;
+  --accent: var(--good); --accent-soft: var(--good-bg);
+  --warn-soft: var(--wait-bg); --bad: var(--failed); --bad-soft: var(--failed-bg);
+  --pane-bg: var(--wash); --tile-bg: var(--surface);
+}
+${CARD_CSS}
+h1, h2, h3, h4 { font-family: var(--serif); font-weight: 500; letter-spacing: -0.005em; }
+h1 { font-size: 24px; } h2 { font-size: 20px; } h3 { font-size: 17px; }
+a { color: var(--fg); text-underline-offset: 3px; }
+.compare > * { border-color: var(--line); border-radius: 14px; background: var(--surface); }
+.compare > .pick { border: 1.5px solid var(--ink); background: var(--surface); }
+.before, .after { border-radius: 12px; }
+.diagram .box { border-radius: 12px; border-color: var(--line); }
+.diagram .box.pick, .diagram .box.new { border-color: var(--good); }
+.steps > li::before { background: none; color: var(--fg); font: 500 18px/22px var(--serif); }
+`;
 
 /** Taller than this, the card shows the top and a "Show all" button. */
 const FOLD_PX = 560;

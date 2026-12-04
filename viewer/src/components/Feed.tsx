@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Cloud, Folder, Hash, Inbox as InboxIcon, Search, X } from "lucide-react";
+import { ChevronDown, Cloud, Folder, Hash, Search, X } from "lucide-react";
+import { AppTabs, Brand } from "./AppBar";
 import { ArtifactPreview, isImageEntry, typeLabel } from "./Render";
 import { FilterSheet, type FilterKind } from "./FilterSheet";
 import { RelativeTime } from "./RelativeTime";
@@ -47,24 +48,18 @@ export function Feed(props: {
     <div className="feed">
       <header className={"feed-head" + (headHidden ? " auto-hidden" : "")}>
         <div className="feed-head-row">
-          <div className="feed-title">
-            <h1>Artifacts</h1>
-            {page && <span className="mono secondary">{allCount}</span>}
-          </div>
+          <Brand />
+          <AppTabs
+            active="artifacts"
+            inboxCount={props.inboxCount}
+            inboxLabel={props.inboxCount ? `Inbox, ${props.inboxCount} need you` : "Inbox"}
+            onInbox={props.onOpenInbox}
+            onArtifacts={() => {}}
+          />
           <SearchBox value={filter.q ?? ""} onChange={(q) => props.onFilterChange({ ...filter, q: q || undefined })} />
-          <button
-            type="button"
-            className={"pill-btn" + (props.inboxCount ? " attention" : "")}
-            onClick={props.onOpenInbox}
-            aria-label={props.inboxCount ? `Inbox, ${props.inboxCount} need you` : "Inbox"}
-          >
-            <InboxIcon size={18} strokeWidth={1.75} aria-hidden="true" />
-            <span>Inbox</span>
-            {!!props.inboxCount && <span className="pill-count">{props.inboxCount}</span>}
-          </button>
           {props.onOpenShares && (
             <button type="button" className="pill-btn" onClick={props.onOpenShares}>
-              <Cloud size={18} strokeWidth={1.75} aria-hidden="true" />
+              <Cloud size={16} strokeWidth={1.75} aria-hidden="true" />
               <span>Shared</span>
             </button>
           )}
@@ -109,6 +104,14 @@ export function Feed(props: {
         )}
 
         <main className="feed-main">
+          <div className="feed-title">
+            <h1>Artifacts</h1>
+            {page && (
+              <span className="feed-count">
+                {page.total} of {allCount}
+              </span>
+            )}
+          </div>
           {props.error && <div className="feed-message error">{props.error}</div>}
 
           {!props.error && entries.length === 0 && pinned.length === 0 && !props.loading && (
@@ -131,7 +134,7 @@ export function Feed(props: {
 
           {pinned.length > 0 && (
             <section className="pinned-section" aria-label="Pinned">
-              <h2 className="side-heading">Pinned</h2>
+              <h2 className="feed-sec">Pinned</h2>
               <div className="cards">
                 {pinned.map((entry) => (
                   <Card
@@ -145,7 +148,7 @@ export function Feed(props: {
             </section>
           )}
 
-          {pinned.length > 0 && entries.length > 0 && <h2 className="side-heading">Latest</h2>}
+          {pinned.length > 0 && entries.length > 0 && <h2 className="feed-sec">Latest</h2>}
 
           <div className="cards">
             {entries.map((entry) => (
@@ -236,19 +239,27 @@ function SideFilters(props: {
       {page.tags.length > 0 && (
         <section>
           <h2 className="side-heading">Tags</h2>
-          <div className="side-tags">
-            {tags.map((t) => (
-              <button
-                key={t.tag}
-                type="button"
-                className={"chip tag" + (filter.tag === t.tag ? " active" : "")}
-                aria-pressed={filter.tag === t.tag}
-                onClick={() => props.onTag(filter.tag === t.tag ? undefined : t.tag)}
-              >
-                #{t.tag} {t.count}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            className={"side-item" + (filter.tag ? "" : " active")}
+            aria-pressed={!filter.tag}
+            onClick={() => props.onTag(undefined)}
+          >
+            <span>Any tag</span>
+            <span className="mono">{page.facetTotals.tags}</span>
+          </button>
+          {tags.map((t) => (
+            <button
+              key={t.tag}
+              type="button"
+              className={"side-item" + (filter.tag === t.tag ? " active" : "")}
+              aria-pressed={filter.tag === t.tag}
+              onClick={() => props.onTag(filter.tag === t.tag ? undefined : t.tag)}
+            >
+              <span>{t.tag}</span>
+              <span className="mono">{t.count}</span>
+            </button>
+          ))}
           {page.tags.length > SIDE_TAGS && (
             <button type="button" className="side-more" onClick={() => setAllTags(!allTags)}>
               {allTags ? "Show fewer" : `Show all ${page.tags.length} tags`}

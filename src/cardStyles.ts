@@ -12,6 +12,7 @@ export const CARD_CSS = `
 .root > :first-child { margin-top: 0; }
 .root > :last-child { margin-bottom: 0; }
 h1, h2, h3, h4, h5, h6 { margin: 14px 0 6px; line-height: 1.3; font-weight: 650; }
+h1, h2, h3 { font-family: ui-serif, "New York", "Iowan Old Style", Georgia, serif; font-weight: 500; letter-spacing: -0.005em; }
 h1 { font-size: 19px; } h2 { font-size: 17px; } h3 { font-size: 15px; } h4, h5, h6 { font-size: 14px; }
 p { margin: 6px 0; }
 ul, ol { margin: 6px 0; padding-left: 20px; }
@@ -74,21 +75,22 @@ mark { background: var(--accent-soft); color: inherit; }
 `;
 
 /**
- * The viewer's colour tokens, for a card shown outside the viewer. Kept to the
- * names CARD_CSS uses; the values match viewer/src/styles.css.
+ * The Studio colour tokens, for a card shown outside the viewer (the iPhone
+ * and Mac app). Kept to the names CARD_CSS uses; the values match the Studio
+ * tokens in viewer/src/styles.css and ios/App/Sources/DesignSystem.swift.
  */
 const CARD_TOKENS = `
 :root {
   color-scheme: light dark;
-  --fg: #0a0a0a; --bg: #ffffff; --muted: #52525b; --border: #e4e4e7; --border-strong: #d4d4d8;
-  --accent: #00804a; --accent-soft: rgba(0, 168, 84, 0.10); --warn: #b45309; --warn-soft: rgba(180, 83, 9, 0.08);
-  --tile-bg: #ffffff; --pane-bg: #fafafa; --bad: #dc2626; --bad-soft: rgba(220, 38, 38, 0.10);
+  --fg: #1F1D1A; --bg: #FBFAF7; --muted: #6B665C; --border: #E2DED4; --border-strong: #CFCABE;
+  --accent: #2B6A37; --accent-soft: #E3EDDF; --warn: #94570F; --warn-soft: #F4E6CF;
+  --tile-bg: #FFFFFF; --pane-bg: #ECE9E1; --bad: #A9372B; --bad-soft: #F5DFD9;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --fg: #fafafa; --bg: #0a0a0a; --muted: #a1a1aa; --border: #2a2a2e; --border-strong: #3f3f46;
-    --accent: #05df72; --accent-soft: rgba(5, 223, 114, 0.10); --warn: #f59e0b; --warn-soft: rgba(245, 158, 11, 0.10);
-    --tile-bg: #1c1c1e; --pane-bg: #111113; --bad: #f87171; --bad-soft: rgba(248, 113, 113, 0.12);
+    --fg: #F2EFE8; --bg: #151412; --muted: #9C968A; --border: #34312A; --border-strong: #46423A;
+    --accent: #7FD39A; --accent-soft: #1C2B1F; --warn: #E9B86B; --warn-soft: #2E2516;
+    --tile-bg: #24221E; --pane-bg: #27251F; --bad: #F09A8C; --bad-soft: #321D19;
   }
 }
 html, body { margin: 0; padding: 0; background: transparent; }

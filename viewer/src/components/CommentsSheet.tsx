@@ -125,7 +125,7 @@ export function CommentsSheet(props: {
               {comment.sketch ? <SketchImage name={comment.sketch} /> : null}
               {comment.body ? <p className="comment-body">{comment.body}</p> : null}
               <div className="comment-meta">
-                <span>{commentStatus(comment)}</span>
+                <span className={comment.notifiedAt && !comment.resolvedAt ? "told" : undefined}>{commentStatus(comment)}</span>
                 <span aria-hidden="true">·</span>
                 <span>rev {comment.rev}</span>
                 <span aria-hidden="true">·</span>
@@ -163,7 +163,7 @@ export function CommentsSheet(props: {
         />
         {error ? <p className="comment-error" role="alert">{error}</p> : null}
         <div className="comment-form-row">
-          <button type="submit" className="btn" disabled={sending || !props.draft.trim()}>
+          <button type="submit" className="btn primary" disabled={sending || !props.draft.trim()}>
             {sending ? "Sending…" : "Send"}
           </button>
         </div>

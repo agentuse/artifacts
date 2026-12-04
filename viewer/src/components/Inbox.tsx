@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileText } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileText } from "lucide-react";
 import { deleteHandback, setHandbackDismissed } from "../api";
 import { ArtifactPreview } from "./Render";
 import { CardHtml } from "./CardHtml";
 import { Answers, Blocks, Lightbox, Mosaic, mediaShownElsewhere, replyState } from "./HandbackParts";
 import { RelativeTime } from "./RelativeTime";
+import { AppTabs, Brand } from "./AppBar";
 import type { Handback, HandbackStatus } from "../types";
 
 const NEEDS_YOU: ReadonlySet<HandbackStatus> = new Set(["decide", "test", "access"]);
@@ -283,19 +284,20 @@ export function Inbox(props: {
   return (
     <div className={"ib" + (props.focusId ? " ib-has-open" : "")}>
       <header className="ib-head">
-        <button type="button" className="icon-btn" onClick={props.onBack} aria-label="Back to artifacts">
-          <ArrowLeft size={20} strokeWidth={2} aria-hidden="true" />
-        </button>
-        <h1>Inbox</h1>
-        {loaded && (
-          waiting.length
-            ? <span className="ib-chip ib-chip-lg">{waiting.length} need you</span>
-            : <span className="ib-quiet">nothing waiting</span>
-        )}
+        <Brand />
+        <AppTabs
+          active="inbox"
+          inboxCount={loaded ? waiting.length : undefined}
+          inboxLabel={loaded ? (waiting.length ? `Inbox, ${waiting.length} need you` : "Inbox, nothing waiting") : "Inbox"}
+          artifactsLabel="Back to artifacts"
+          onInbox={() => {}}
+          onArtifacts={props.onBack}
+        />
       </header>
 
       <div className="ib-body">
         <nav className="ib-list" aria-label="Handbacks">
+          <h1 className="ib-h1">Inbox</h1>
           {props.error && <p className="ib-message error">{props.error}</p>}
           {!props.error && loaded && visible.length === 0 && (
             <div className="ib-message">
@@ -321,7 +323,7 @@ export function Inbox(props: {
           )}
           {sections.map((s) => (
             <section key={s.id} aria-labelledby={`ib-sec-${s.id}`}>
-              <h2 id={`ib-sec-${s.id}`} className="ib-sec">{s.title} · {s.items.length}</h2>
+              <h2 id={`ib-sec-${s.id}`} className="ib-sec"><span className="ib-sec-t">{s.title}</span> <span className="ib-sec-n">{s.items.length}</span></h2>
               <div className="ib-group">
                 {shown(s).map(row)}
                 {s.folds && s.items.length > DONE_SHOWN && (
@@ -393,6 +395,7 @@ function InboxRow(props: { handback: Handback; selected: boolean; time: string; 
   if (!waiting && !answered) {
     return (
       <a id={`hb-row-${h.id}`} href={href} className={className + " ib-row-done"} onClick={onClick} aria-current={props.selected || undefined}>
+        <span className={"ib-dot " + (h.status === "failed" ? "bad" : "done")} aria-hidden="true" />
         {h.status === "failed" && <span className="ib-chip ib-chip-bad">Failed</span>}
         {h.state === "dismissed" && <span className="ib-chip ib-chip-quiet">{setAside(h).chip}</span>}
         <span className="ib-title">{h.title}</span>
@@ -410,11 +413,7 @@ function InboxRow(props: { handback: Handback; selected: boolean; time: string; 
 
   return (
     <a id={`hb-row-${h.id}`} href={href} className={className} onClick={onClick} aria-current={props.selected || undefined}>
-      <span className={"ib-mark" + (waiting ? "" : " ok")} aria-hidden="true">
-        {waiting
-          ? <svg width="10" height="10" viewBox="0 0 8 8"><path d="M4 0 8 4 4 8 0 4z" fill="currentColor" /></svg>
-          : <Check size={16} strokeWidth={2.5} />}
-      </span>
+      <span className={"ib-dot " + (waiting ? "wait" : "answered")} aria-hidden="true" />
       <span className="ib-row-body">
         <span className="ib-line1">
           <span className={"ib-title" + (answered ? " ib-title-quiet" : "")}>{h.title}</span>
@@ -422,7 +421,7 @@ function InboxRow(props: { handback: Handback; selected: boolean; time: string; 
         </span>
         {waiting ? (
           <span className="ib-ask">
-            <span className="ib-chip">{STATUS_LABEL[h.status]}</span>
+            <span className="ib-kind">{STATUS_LABEL[h.status]}</span>
             <span className="ib-ask-text">
               {unanswered[0]?.question ?? h.summary}
               {unanswered.length > 1 ? ` +${unanswered.length - 1}` : ""}
@@ -431,7 +430,7 @@ function InboxRow(props: { handback: Handback; selected: boolean; time: string; 
         ) : lastReply && (
           <span className="ib-ask">
             <span className="ib-ask-text">
-              You: {chosen ? <strong>{chosen}</strong> : null}
+              <span className="ib-you">You:</span> {chosen ? <strong>{chosen}</strong> : null}
               {chosen && lastReply.text ? " · " : null}
               {lastReply.text ? `“${lastReply.text}”` : null}
               {lastReply.sketch ? (chosen || lastReply.text ? " + drawing" : "a drawing") : null}
