@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Canvas titles and stickies.** A page's `notes` put text on the board: a bold title over a row of frames, or a coloured sticky. `submit` checks them like frames.
+- **Canvas frames link to each other.** A link in one frame to another frame's file selects and zooms to that frame on the board (or steps to it in full screen), so a set of screens plays as a prototype.
+- **Claude Design canvases convert to canvas artifacts** with `skills/agentuse-artifacts/scripts/design-to-canvas.mjs`, screens, pages, titles, stickies, links and animated states included.
 - **Canvas artifacts: HTML pages and images on a pan-and-zoom board, in pages.** Submit a directory with a `canvas.json` listing pages of frames (file, optional title, position and size); frames without a position line up in a row. The viewer pans and zooms like Figma (drag, trackpad, pinch, `+`/`-`, shift-1 to fit, shift-2 to the selected frame), lists pages and frames in a side panel, keeps the page in the link (`#page=`), and makes a frame interactive when it's selected. A resubmit adds a revision and the open board updates in place. Any frame opens full screen, with ←/→ through the page. Pinch and ctrl-scroll zoom only the board, never the toolbars around it. `/c/:entryId` shows a canvas on its own, which the iPhone app uses. `submit` rejects a `canvas.json` that names a missing file or a wrong field. Canvases can't be shared to the cloud yet.
 
 - **Markdown pages can embed audio and video.** Image syntax pointing at a media file (`![Final cut](./final.mp4)`) renders a player, sized to fit the page. Raw `<video>` HTML in markdown still renders as text, since the viewer does not run raw HTML in markdown.

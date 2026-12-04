@@ -96,8 +96,28 @@ For several screens or variants the user should see side by side (a flow, design
 - A frame is an HTML page or an image (png, jpg, webp, gif, svg) inside the directory. `width`/`height` are the page's viewport in CSS pixels (default 1280×800; use 390×844 for a phone). An image without a height keeps its own proportions.
 - Leave out `x`/`y` and frames line up left to right in the order listed. Give `x`/`y` only for a grid or groups.
 - Page names must be unique; `…/p/<project>/<slug>#page=Mobile%20flow` opens that page.
+- **Text on the board** goes in a page's `notes`: `{ "text": "Checkout", "x": 0, "y": -300, "kind": "title" }` for a big bold title over a row of frames (leave ~220px between it and the frames), or `{ "text": "Why this screen…", "x": 1400, "y": 0, "width": 360, "color": "blue" }` for a sticky (`kind` defaults to sticky; colors yellow, gray, blue, green, pink, purple, orange). Notes need `x`/`y`, so place the frames too when you use them.
+- **Links between frames work as a prototype.** A plain `<a href="pay.html">` inside one frame, pointing at another frame's file, selects and zooms to that frame on the board (in full screen, it steps to it), even on another page. Links to anything else behave as usual.
 - **To add frames or pages, edit `canvas.json` and submit the directory again.** It becomes a new revision and the open board picks it up without losing the user's place.
 - `submit` checks `canvas.json` and names the field that is wrong (a missing file, a typo'd key). A canvas can't be shared to the cloud yet.
+
+### Designing screens on a canvas
+
+When the work is a design (app screens, a flow, web pages, design options), aim for what a good design tool gives: each screen real and clickable, the board readable at a glance, nothing faked. Use your own design judgement first; these are the conventions that make it land here:
+
+- One HTML file per screen at its real size (390×844 for a phone, 1280–1440 wide for a web page), with shared CSS and fonts as files in the bundle, linked relatively. Scripts can run inline; the frame has no network, so no CDNs or fetches.
+- Join screens with ordinary `<a href="other.html">` links so the board plays as a prototype. Style the `<a>` itself as the button.
+- Lay the frames out in rows by flow (x/y, 80px between frames, ~420px between rows) and put a `title` note over each row. Put the reasoning in a sticky beside the screens it explains, not inside a screen.
+- Variants and states are separate frames side by side (light/dark, empty/full), not toggles hidden in one frame.
+- Resubmit the folder after each change: the open board updates in place, with no daily limit.
+
+**Moving a Claude Design canvas here.** `scripts/design-to-canvas.mjs` turns one into a canvas bundle: frames, pages, row titles and stickies, links, loops, conditions and animated states all carry over, because it bundles a small runtime for the screens.
+
+1. Read the Design canvas's own files (claude-artifacts `list_files`, then `read_file`, `paths` for binary ones) into `<dir>/project/`, keeping their paths.
+2. `node scripts/design-to-canvas.mjs <dir> --list-blobs` names the uploads (pictures, fonts) the screens point at. Fetch each with `read_asset` and copy the file it saves into `<dir>/_blob/<id>.<ext>`.
+3. `node scripts/design-to-canvas.mjs <dir> <out> --title "…"`, then `artifacts submit <out> --slug <stable-slug>`.
+
+It stops with a message on anything it can't carry over (a missing upload, `<dc-import>`), and lists shapes drawn on the canvas (arrows, rectangles) it leaves out.
 
 If a directory has several renderable files and no `index.*`, `submit` fails and asks for one. That is deliberate: an artifact has exactly one thing to open.
 
