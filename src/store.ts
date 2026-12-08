@@ -9,6 +9,7 @@ import {
   appendFeedEntry,
   entryStoreRel,
   feedEntryRevisions,
+  latestPerSlug,
   nextRevision,
   normalizeTags,
   readFeedEntries,
@@ -20,7 +21,8 @@ import { readImageDims } from "./imageDims.js";
 import { withLock } from "./lock.js";
 import { captureOrigin } from "./notify.js";
 import { previewCacheDir, storeDir } from "./paths.js";
-import { resolveProject } from "./project.js";
+import { artifactFromLink, identifyArtifact, type UnmatchedPolicy } from "./identity.js";
+import { findGitRoot, resolveProject } from "./project.js";
 import { inferFileType, inferType, type ArtifactType } from "./validation.js";
 import { CANVAS_FILE, readCanvas } from "./canvas.js";
 
@@ -65,6 +67,11 @@ export interface SubmitOptions {
   slug?: string;
   /** Directory used to resolve the owning project; defaults to the target's. */
   cwd?: string;
+  /** Where the agent is working: its repo owns a target that is in no repo itself, like a temp file. */
+  workingDir?: string;
+  /** Viewer link or id of the artifact to revise, wherever the target is. */
+  update?: string;
+  unmatched?: UnmatchedPolicy;
 }
 
 export interface SubmitResult {
@@ -97,19 +104,38 @@ export async function submitArtifact(opts: SubmitOptions): Promise<SubmitResult>
   const entryType = isCanvas ? "canvas" : stat.isDirectory() ? inferType(entryRel) : inferFileType(entryRel);
 
   const sourceDir = stat.isDirectory() ? abs : path.dirname(abs);
-  const project = resolveProject(opts.cwd ?? legacyProjectRoot(sourceDir) ?? sourceDir);
-  const slug = makeSlug(opts.slug ?? (stat.isDirectory() ? path.basename(abs) : stripExt(path.basename(abs))));
+  const project = resolveProject(opts.cwd ?? owningDir(sourceDir, opts.workingDir));
+  const requestedSlug = makeSlug(opts.slug ?? (stat.isDirectory() ? path.basename(abs) : stripExt(path.basename(abs))));
   const contentHash = hashBundle(files);
 
   const entryAbs = files.find((f) => f.rel === entryRel)!.abs;
   const canvasTitle = isCanvas ? readCanvas(entryAbs, new Set(files.map((f) => f.rel))).title : undefined;
-  const title = opts.title?.trim() || canvasTitle || deriveTitle(entryAbs, entryType, slug);
-  const tags = normalizeTags(opts.tags ?? []);
+  const requestedTitle = opts.title?.trim() || canvasTitle || deriveTitle(entryAbs, entryType, requestedSlug);
+  const requestedTags = normalizeTags(opts.tags ?? []);
 
   const existing = readFeedEntries();
-  const newest = existing
-    .filter((e) => e.projectId === project.projectId && e.slug === slug)
-    .sort((a, b) => b.rev - a.rev)[0];
+  const origin = captureOrigin();
+  const updating = opts.update ? artifactFromLink(existing, opts.update) : undefined;
+  const { projectId, projectName, slug } = updating ?? identifyArtifact({
+    entries: existing,
+    sourcePath: abs,
+    project,
+    slug: requestedSlug,
+    named: opts.slug !== undefined,
+    title: requestedTitle,
+    tags: requestedTags,
+    sessionId: origin?.sessionId,
+    policy: opts.unmatched,
+  });
+  const newest = feedEntryRevisions(existing, projectId, slug)[0];
+  // A card's report that lands on a published artifact must not rename it after the card.
+  const keepsLabels = opts.unmatched === "separate" && !!newest && !isCardReport(newest);
+  const title = keepsLabels || (updating && !opts.title?.trim()) ? newest!.title : requestedTitle;
+  const tags = keepsLabels
+    ? newest!.tags
+    : updating && requestedTags.length === 0
+      ? updating.tags.filter((tag) => tag !== CARD_REPORT_TAG)
+      : requestedTags;
   // Agents re-run. A re-submit that changes nothing — same bytes, same title,
   // same tags — should not push a duplicate card to the top of the feed. A
   // changed title or tag is a real edit, so that still becomes a revision.
@@ -123,12 +149,11 @@ export async function submitArtifact(opts: SubmitOptions): Promise<SubmitResult>
     return { entry: newest, deduped: true };
   }
 
-  const rev = nextRevision(existing, project.projectId, slug);
-  const origin = captureOrigin();
+  const rev = nextRevision(existing, projectId, slug);
   const entry: FeedEntry = {
-    id: entryId(project.projectId, slug, rev, contentHash),
-    projectId: project.projectId,
-    projectName: project.name,
+    id: entryId(projectId, slug, rev, contentHash),
+    projectId,
+    projectName,
     slug,
     rev,
     title,
@@ -149,7 +174,33 @@ export async function submitArtifact(opts: SubmitOptions): Promise<SubmitResult>
   return { entry, deduped: false };
 }
 
-/** One-shot migration: submit everything under <project>/.agentuse/artifacts/. */
+/** Marks an artifact that exists only as a handback's attached report. */
+const CARD_REPORT_TAG = "handback";
+
+export function isCardReport(entry: FeedEntry): boolean {
+  return entry.tags.includes(CARD_REPORT_TAG);
+}
+
+/** The report attached to a handback. A file that is already published is reused as it is. */
+export async function submitCardReport(target: string, title: string, cwd: string): Promise<FeedEntry> {
+  const abs = path.resolve(target);
+  const published = fs.existsSync(abs) ? publishedCopy(abs) : undefined;
+  return published ?? (await submitArtifact({ target, title, tags: [CARD_REPORT_TAG], cwd, unmatched: "separate" })).entry;
+}
+
+function publishedCopy(abs: string): FeedEntry | undefined {
+  const hash = hashBundle(fs.statSync(abs).isDirectory() ? collectBundleFiles(abs) : [singleFile(abs)]);
+  return latestPerSlug(readFeedEntries())
+    .filter((e) => e.contentHash === hash && !isCardReport(e) && fs.existsSync(bundleDir(e)))
+    .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))[0];
+}
+
+function owningDir(sourceDir: string, workingDir: string | undefined): string {
+  const legacy = legacyProjectRoot(sourceDir);
+  if (legacy) return legacy;
+  return workingDir && !findGitRoot(sourceDir) && findGitRoot(workingDir) ? workingDir : sourceDir;
+}
+
 /** Keep edits to imported legacy artifacts in their original project, including outside Git. */
 function legacyProjectRoot(dir: string): string | undefined {
   for (let current = dir; path.dirname(current) !== current; current = path.dirname(current)) {
@@ -159,6 +210,7 @@ function legacyProjectRoot(dir: string): string | undefined {
   }
 }
 
+/** One-shot migration: submit everything under <project>/.agentuse/artifacts/. */
 export async function importLocalArtifacts(cwd = process.cwd()): Promise<SubmitResult[]> {
   const project = resolveProject(cwd);
   const root = path.join(project.path, LOCAL_ARTIFACTS_REL);

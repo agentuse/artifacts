@@ -54,7 +54,7 @@ export function expandHomePath(input: string): string {
   return input;
 }
 
-function findGitRoot(start: string): string | null {
+export function findGitRoot(start: string): string | null {
   let dir = path.resolve(expandHomePath(start));
   while (true) {
     if (fs.existsSync(path.join(dir, ".git"))) return dir;

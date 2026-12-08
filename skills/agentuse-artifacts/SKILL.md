@@ -41,6 +41,14 @@ Inside the package checkout, use `npm run dev -- <command>`. Most commands accep
 
    `submit` prints the artifact's URL. It is a permalink that always opens the newest revision, so re-submitting (a dashboard, a living report) never needs a new link. There is no setup step.
 
+   **Revising something already published? Update it, don't add another.** If the user would see this as a new version of the same thing, pass its link, even if another session made it or the format changed:
+
+   ```bash
+   npx @agentuse/artifacts submit tmp/q2-market-analysis-redesign --update <link>
+   ```
+
+   Don't have the link? `npx @agentuse/artifacts feed --search "market analysis"` searches every project. If `submit` stops with "Not published yet", nothing was published: pick `--update <link>` from the matches it lists, or `--new` only when the user would want both, such as options to compare or a separate dated edition.
+
 3. **Give the user the URL** that `submit` printed. When `ARTIFACTS_VIEWER_URL` is set (for example to the viewer's Tailscale address), that link opens on the user's phone too; without it the link is `127.0.0.1` and only works on this machine. If the viewer is not running yet, start it once:
 
    ```bash
@@ -129,7 +137,7 @@ A file named `sample-1.mp4` or `final-link.mp4` gets a useless humanized title, 
 
 - **Title** comes from `--title`, else markdown frontmatter `title:`, else the first `#` heading, else the HTML `<title>`, else the slug. Pass `--title` when the file's own heading would read badly in a feed.
 - **Tags** come from `--tag`, repeatable or comma-separated. Tags become filter chips in the viewer, so use ones the user would filter by: the client, the project area, the kind of work. Lowercase, max 12.
-- **Slug** is the artifact's identity, derived from the path. Re-submitting the same slug adds a **revision** instead of a second card. Pass `--slug` to control it.
+- **Slug** is the artifact's identity, derived from the path. Re-submitting the same slug from the same project adds a **revision** instead of a second card, whichever folder the files are in. Pass `--slug` to name it. Don't put "v2", "final" or a time in a slug.
 
 Re-submitting byte-identical content with the same title and tags is a no-op, it will not spam the feed, so it is safe to submit again after a re-run.
 
@@ -137,10 +145,10 @@ Re-submitting byte-identical content with the same title and tags is a no-op, it
 
 | Command | Purpose |
 | --- | --- |
-| `submit <path> [--title T] [--tag T...] [--slug S] [--open]` | Copy a file or directory into the store and add it to the feed. Prints the URL. |
+| `submit <path> [--title T] [--tag T...] [--slug S] [--update LINK] [--new] [--open]` | Copy a file or directory into the store and add it to the feed. Prints the URL. `--update` revises the artifact at that link or id. |
 | `comments [slug] [--project ID] [--all]` | List open comments on an artifact, or on every artifact in the project. `--all` includes resolved ones. |
 | `resolve <id...>` | Mark comments as dealt with. |
-| `feed [--project ID] [--tag T] [--limit N] [--all-revisions]` | List submitted artifacts, newest first. |
+| `feed [--search WORDS] [--project ID] [--tag T] [--limit N] [--all-revisions]` | List submitted artifacts with their slugs and links, newest first. |
 | `import [dir]` | One-shot migration: submit everything already in the project-local `<dir>/.agentuse/artifacts/`. |
 | `delete <slug> [--project <id>]` | Delete one artifact: every revision, its comments and pin, and any cloud share. Only when the user asks. |
 | `prune [--keep N]` | Delete superseded revisions from the store (default: keep 3 per artifact). |
@@ -228,7 +236,7 @@ npx @agentuse/artifacts import
 - The store grows with every revision. Run `prune` occasionally, or when the user asks about disk use.
 - `project forget` revokes that project's cloud shares and deletes its artifacts from the feed and the store. It never touches the project's own files.
 - HTML is sanitized at render time and runs in a sandboxed iframe. Keep using relative paths for local CSS and images.
-- There is no project registry. A project is derived from the git root at submit time, and the viewer lists whatever the feed reports.
+- There is no project registry. A project is derived from the file's git root at submit time, or for a file outside any repo, like a temp file, from the repo you run `submit` in, and the viewer lists whatever the feed reports.
 
 ## Safety notes
 

@@ -267,11 +267,19 @@ function matches(entry: FeedEntry, query: FeedQuery): boolean {
   if (query.projectId && entry.projectId !== query.projectId) return false;
   if (query.tag && !entry.tags.includes(query.tag)) return false;
   if (query.q) {
-    const needle = query.q.toLowerCase();
-    const haystack = `${entry.title}\n${entry.slug}\n${entry.projectName}\n${entry.tags.join(" ")}`;
-    if (!haystack.toLowerCase().includes(needle)) return false;
+    const text = `${searchText(entry)}\n${entry.projectName.toLowerCase()}`;
+    if (!searchWords(query.q).every((word) => text.includes(word))) return false;
   }
   return true;
+}
+
+/** What names an artifact, for search and for suggesting likely matches. */
+export function searchText(entry: FeedEntry): string {
+  return `${entry.title}\n${entry.slug}\n${entry.tags.join(" ")}`.toLowerCase();
+}
+
+function searchWords(text: string): string[] {
+  return text.toLowerCase().split(/\s+/).filter(Boolean);
 }
 
 export function latestPerSlug(entries: FeedEntry[]): FeedEntry[] {

@@ -1,12 +1,14 @@
 export type ErrorCode =
   | "GENERIC"
   | "INVALID_INPUT"
+  | "NEEDS_CHOICE"
   | "LOCK_TIMEOUT"
   | "IO_ERROR";
 
 const EXIT: Record<ErrorCode, number> = {
   GENERIC: 1,
   INVALID_INPUT: 2,
+  NEEDS_CHOICE: 3,
   LOCK_TIMEOUT: 5,
   IO_ERROR: 7,
 };

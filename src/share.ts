@@ -8,7 +8,7 @@ import { deleteHandback, findHandback, readHandbacks } from "./handbacks.js";
 import { rootDir } from "./paths.js";
 import { readPurges } from "./purge.js";
 import { forgetPushed } from "./push.js";
-import { bundleDir, deleteArtifact, forgetProjectArtifacts, MAX_BUNDLE_FILES } from "./store.js";
+import { bundleDir, deleteArtifact, forgetProjectArtifacts, isCardReport, MAX_BUNDLE_FILES } from "./store.js";
 
 export interface SharedArtifact { id: string; url: string }
 interface ShareRecord extends SharedArtifact { rev: number; contentHash: string }
@@ -308,7 +308,7 @@ export async function deleteArtifactAndShare(artifact: ArtifactRef) {
  * Deletes a handback for good, with the report attached to it: the report
  * first, like any artifact delete (its share revoked before anything goes, so
  * a failed revoke deletes nothing), unless another handback still shows the
- * same report. Then every Inbox line and file of the handback, and its push
+ * same report or it was published in its own right. Then every Inbox line and file of the handback, and its push
  * record. What the agent itself kept (its transcript) is out of reach here.
  */
 export async function deleteHandbackAndReport(handbackId: string) {
@@ -321,7 +321,9 @@ export async function deleteHandbackAndReport(handbackId: string) {
     const theirs = other.id !== handbackId ? reportOf(other.visual?.entryId) : undefined;
     return theirs?.projectId === report.projectId && theirs.slug === report.slug;
   });
-  const reportDeleted = report && !reportInUse ? await deleteArtifactAndShare(report) : undefined;
+  const newestReport = report && feedEntryRevisions(entries, report.projectId, report.slug)[0];
+  const published = !!newestReport && !isCardReport(newestReport);
+  const reportDeleted = report && !reportInUse && !published ? await deleteArtifactAndShare(report) : undefined;
   await deleteHandback(handbackId);
   forgetPushed(handbackId);
   return { deleted: handbackId, report: reportDeleted ? "deleted" : report ? "kept" : "none" };

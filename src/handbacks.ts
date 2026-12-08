@@ -9,7 +9,7 @@ import { captureOrigin, type AgentOrigin } from "./notify.js";
 import { withLock } from "./lock.js";
 import { handbackBlocksPath, handbackHtmlPath, handbackMediaDir, handbacksPath } from "./paths.js";
 import { resolveProject } from "./project.js";
-import { submitArtifact } from "./store.js";
+import { submitCardReport } from "./store.js";
 import { decodeSketch, removeSketches, saveSketch, sketchFile, type DecodedSketch } from "./sketches.js";
 
 /**
@@ -110,7 +110,8 @@ export interface Handback extends Omit<HandbackInput, "html" | "blocks"> {
   projectName: string;
   createdAt: string;
   /** The attached report, submitted as an ordinary artifact, when there is one. */
-  visual?: { entryId: string; slug: string };
+  /** `projectId` is missing on older handbacks, whose report is always in their own project. */
+  visual?: { entryId: string; slug: string; projectId?: string };
   /** The card has HTML at handbackHtmlPath(id). */
   hasHtml?: boolean;
   /** The card has components at handbackBlocksPath(id). */
@@ -519,9 +520,7 @@ export async function postHandback(rawInput: unknown, opts: PostHandbackOptions 
   const cwd = opts.cwd ?? process.cwd();
   const project = resolveProject(cwd);
   // Filed under the handback's project, not wherever the agent wrote the file (often a scratch dir).
-  const visual = opts.visual
-    ? (await submitArtifact({ target: opts.visual, title: input.title, tags: ["handback"], cwd })).entry
-    : undefined;
+  const visual = opts.visual ? await submitCardReport(opts.visual, input.title, cwd) : undefined;
   const mediaFiles = checkMedia(opts.media ?? []);
   const blocks = parseHandbackBlocks(rawBlocks, mediaFiles.length);
   for (const ask of input.asks) {
@@ -544,7 +543,7 @@ export async function postHandback(rawInput: unknown, opts: PostHandbackOptions 
     projectName: project.name,
     createdAt: new Date().toISOString(),
     ...input,
-    ...(visual ? { visual: { entryId: visual.id, slug: visual.slug } } : {}),
+    ...(visual ? { visual: { entryId: visual.id, slug: visual.slug, projectId: visual.projectId } } : {}),
     ...(html ? { hasHtml: true } : {}),
     ...(blocks ? { hasBlocks: true } : {}),
     ...(media ? { media } : {}),

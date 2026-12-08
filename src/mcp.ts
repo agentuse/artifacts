@@ -101,7 +101,7 @@ export function createMcpServer(version: string): McpServer {
           media: media?.map((m) => path.resolve(m)),
         });
         const port = isServerRunning()?.port ?? DEFAULT_PORT;
-        const url = handback.visual ? viewerLatestUrl({ port }, handback.projectId, handback.visual.slug) : undefined;
+        const url = handback.visual ? viewerLatestUrl({ port }, handback.visual.projectId ?? handback.projectId, handback.visual.slug) : undefined;
         const inboxUrl = viewerHandbackUrl({ port }, handback.id);
         return result({
           id: handback.id,

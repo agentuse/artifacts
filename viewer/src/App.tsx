@@ -225,7 +225,7 @@ export function App() {
           onBack={() => navigate({ filter: route.filter })}
           onSelect={(id, replace) => navigate({ filter: route.filter, inbox: true, handbackId: id }, replace)}
           onOpenReport={(h) => h.visual && navigate({
-            detail: { kind: "latest", projectId: h.projectId, slug: h.visual.slug },
+            detail: { kind: "latest", projectId: h.visual.projectId ?? h.projectId, slug: h.visual.slug },
             filter: route.filter,
             inbox: true,
             handbackId: h.id,

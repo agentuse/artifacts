@@ -154,7 +154,7 @@ export interface Handback {
   asks: HandbackAsk[];
   links: Array<{ label: string; url: string }>;
   agent?: string;
-  visual?: { entryId: string; slug: string };
+  visual?: { entryId: string; slug: string; projectId?: string };
   /** Screenshots and recordings, served from /api/handbacks/:id/media/:index. */
   media?: Array<{ name: string; type: "image" | "video"; bytes: number; purgedAt?: string }>;
   /** The card carries its own HTML, fetched from /api/handbacks/:id/html. */

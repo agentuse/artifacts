@@ -44,7 +44,7 @@ function fail(json: boolean, err: unknown): never {
   } else {
     const code = env.error.code;
     process.stderr.write(`error[${code}]: ${env.error.message}\n`);
-    if (env.error.detail) {
+    if (env.error.detail && code !== "NEEDS_CHOICE") {
       process.stderr.write(JSON.stringify(env.error.detail, null, 2) + "\n");
     }
   }
@@ -100,6 +100,26 @@ function currentPort(): number {
   return isServerRunning()?.port ?? DEFAULT_PORT;
 }
 
+/** An agent can only choose between artifacts it can see, so the matches go in the message itself. */
+function withChoiceHelp(err: unknown): unknown {
+  if (!(err instanceof CliError) || err.code !== "NEEDS_CHOICE") return err;
+  const port = currentPort();
+  const suggestions = (err.detail?.suggestions as FeedEntry[]).map((e) => ({
+    title: e.title,
+    project: e.projectName,
+    updated: e.submittedAt.slice(0, 10),
+    url: viewerLatestUrl({ port }, e.projectId, e.slug),
+  }));
+  const message = [
+    `Not published yet: ${err.message}`,
+    ...suggestions.map((s) => `  ${s.title} (${s.project}, ${s.updated})\n    ${s.url}`),
+    "A new version of one of these: run it again with --update <link>",
+    "Separate, and the user would want both: run it again with --new",
+    'Not listed? artifacts feed --search "words from its title"',
+  ].join("\n");
+  return new CliError(err.code, message, { suggestions });
+}
+
 function positiveInt(raw: string | undefined, label: string): number | undefined {
   if (raw == null) return undefined;
   const n = Number.parseInt(raw, 10);
@@ -141,15 +161,24 @@ export async function runCli(argv: string[]): Promise<void> {
     .option("--title <title>", "feed title (default: derived from the file)")
     .option("--tag <tag...>", "tag for filtering; repeatable or comma-separated")
     .option("--slug <slug>", "stable key for this artifact (default: derived from the path)")
+    .option("--update <link>", "add a revision to this artifact: its link or id, from any folder or project")
+    .option("--new", "publish as a separate artifact when asked whether it updates an existing one")
     .option("--open", "open the artifact in the browser after submitting")
     .action(async (target: string, opts: Record<string, string | string[] | boolean>) => {
       const global = program.opts<GlobalOpts>();
       try {
+        const update = typeof opts.update === "string" ? opts.update : undefined;
+        if (update !== undefined && (opts.new || opts.slug !== undefined)) {
+          throw new CliError("INVALID_INPUT", "--update already says which artifact this is; drop --new and --slug");
+        }
         const result = await submitArtifact({
           target,
           title: typeof opts.title === "string" ? opts.title : undefined,
           tags: Array.isArray(opts.tag) ? opts.tag : typeof opts.tag === "string" ? [opts.tag] : [],
           slug: typeof opts.slug === "string" ? opts.slug : undefined,
+          workingDir: process.cwd(),
+          update,
+          unmatched: opts.new ? "new" : "ask",
         });
         // The permalink, not the revision link: it is what someone bookmarks,
         // and it keeps working as the artifact is re-submitted.
@@ -169,7 +198,7 @@ export async function runCli(argv: string[]): Promise<void> {
           }
         });
       } catch (e) {
-        fail(global.json, e);
+        fail(global.json, withChoiceHelp(e));
       }
     });
 
@@ -178,6 +207,7 @@ export async function runCli(argv: string[]): Promise<void> {
     .description("List submitted artifacts, newest first")
     .option("--project <projectId>", "only this project")
     .option("--tag <tag>", "only this tag")
+    .option("--search <words>", "only artifacts whose title, name, project or tags contain every word")
     .option("--limit <n>", "maximum entries (default 30)")
     .option("--all-revisions", "include superseded revisions")
     .action((opts: Record<string, string | boolean>) => {
@@ -186,16 +216,26 @@ export async function runCli(argv: string[]): Promise<void> {
         const page = queryFeed({
           projectId: typeof opts.project === "string" ? opts.project : undefined,
           tag: typeof opts.tag === "string" ? opts.tag : undefined,
+          q: typeof opts.search === "string" ? opts.search : undefined,
           limit: positiveInt(typeof opts.limit === "string" ? opts.limit : undefined, "--limit"),
           allRevisions: !!opts.allRevisions,
         });
-        emit(global.json, page, () => {
+        const port = currentPort();
+        const entries = page.entries.map((e) => ({ ...e, url: viewerLatestUrl({ port }, e.projectId, e.slug) }));
+        emit(global.json, { ...page, entries }, () => {
+          if (!page.entries.length && page.all > 0) {
+            human("(no artifacts match)");
+            return;
+          }
           if (!page.entries.length) {
             human("(no artifacts submitted yet)");
             human("Submit one with: artifacts submit <path>");
             return;
           }
-          for (const entry of page.entries) human(fmtEntry(entry));
+          for (const entry of entries) {
+            human(fmtEntry(entry));
+            human(`    ${entry.slug}  ${entry.url}`);
+          }
           human(`  — ${page.entries.length} of ${page.total}`);
         });
       } catch (e) {
@@ -259,7 +299,7 @@ export async function runCli(argv: string[]): Promise<void> {
         }
         const handback = await postHandback(input, { visual: opts.attach ?? opts.visual, media: opts.media });
         const url = handback.visual
-          ? viewerLatestUrl({ port: currentPort() }, handback.projectId, handback.visual.slug)
+          ? viewerLatestUrl({ port: currentPort() }, handback.visual.projectId ?? handback.projectId, handback.visual.slug)
           : undefined;
         const inboxUrl = viewerHandbackUrl({ port: currentPort() }, handback.id);
         emit(global.json, { handback, url, inboxUrl }, () => {

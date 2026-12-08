@@ -2,8 +2,17 @@
 
 ## Unreleased
 
+### Changed
+
+- **A file outside any repo belongs to the repo you run `submit` in**, not to its own folder. An agent that rebuilds a page in a new temp folder now updates the artifact instead of adding a second one. Artifacts already filed under a temp folder keep their link and still update from their own file.
+- **`submit` asks "update or new?" before adding an artifact** to a project that already has some. It publishes nothing, lists likely matches with their links, and exits 3 (`NEEDS_CHOICE`) until it is run with `--update <link>` or `--new`. Scripts that publish a new artifact each run need `--new`.
+- A report attached to a handback reuses the artifact when that content is already published, and deleting the handback keeps it.
+- Search matches every word in any order, instead of the exact phrase.
+
 ### Added
 
+- **`artifacts submit --update <link>`** adds a revision to that artifact from any folder, session or project. It takes a permalink, a revision link or an entry id, and keeps the title and tags unless you pass new ones.
+- **`artifacts feed --search <words>`**; `feed` now shows each artifact's slug and link (`url` in `--json`).
 - **Canvas titles and stickies.** A page's `notes` put text on the board: a bold title over a row of frames, or a coloured sticky. `submit` checks them like frames.
 - **Canvas frames link to each other.** A link in one frame to another frame's file selects and zooms to that frame on the board (or steps to it in full screen), so a set of screens plays as a prototype.
 - **Claude Design canvases convert to canvas artifacts** with `skills/agentuse-artifacts/scripts/design-to-canvas.mjs`, screens, pages, titles, stickies, links and animated states included.

@@ -49,7 +49,7 @@ Requires Node.js 20+.
 | --- | --- |
 | Claude Code, Cursor, Codex, Windsurf, Cline, and other interactive coding agents | Install the Skill with `npx skills add agentuse/artifacts`, then ask the agent to save reports or dashboards as artifacts. |
 | AgentUse and other async/scheduled agents | Install the same Skill globally with `npx skills add agentuse/artifacts -g`, then let the agent submit its output when a run finishes. |
-| Custom runners, CI jobs, and shell scripts | Call `npx @agentuse/artifacts submit <path> --tag <tag>` at the end of the job. No setup step is needed. |
+| Custom runners, CI jobs, and shell scripts | Call `npx @agentuse/artifacts submit <path> --tag <tag>` at the end of the job. No setup step is needed. A script that publishes a new artifact each run passes `--new`, since nobody is there to answer "update or new?". |
 | Remote VMs or chat-based agents | Run the viewer on the machine where artifacts are written. It binds to `127.0.0.1:7878`; use SSH port forwarding, Tailscale Serve, or another private tunnel to view it from your laptop. |
 
 If the `skills` CLI does not know your agent yet, copy `skills/agentuse-artifacts/SKILL.md` into that agent's skill or instruction directory. The underlying contract is just files on disk plus the local viewer.
@@ -175,8 +175,8 @@ Every command supports `--json`.
 
 | Command | Description |
 | --- | --- |
-| `artifacts submit <path> [--title T] [--tag T...] [--slug S] [--open]` | Copy a file or directory into the store and add it to the feed. Prints the URL. |
-| `artifacts feed [--project ID] [--tag T] [--limit N] [--all-revisions]` | List submitted artifacts, newest first. |
+| `artifacts submit <path> [--title T] [--tag T...] [--slug S] [--update LINK] [--new] [--open]` | Copy a file or directory into the store and add it to the feed. Prints the URL. `--update` revises the artifact at that link or id. A new name in a project that already has artifacts stops with the likely matches (exit 3) until you pass `--update` or `--new`. |
+| `artifacts feed [--search WORDS] [--project ID] [--tag T] [--limit N] [--all-revisions]` | List submitted artifacts, newest first. |
 | `artifacts comments [slug] [--project ID] [--all]` | List open comments the user left in the viewer. `--all` includes resolved ones. |
 | `artifacts resolve <id...>` | Mark comments as dealt with. |
 | `artifacts import [dir]` | Submit everything already in the project-local `<dir>/.agentuse/artifacts/`. |
