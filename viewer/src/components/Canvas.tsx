@@ -49,6 +49,19 @@ const MAX_FULLSCREEN_SCALE = 2;
 /** Matches .canvas-fullscreen-stage's padding. */
 const STAGE_PADDING = 16;
 
+function readSavedView(key?: string): { page: string; view: View } | null {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as { page?: unknown; view?: Partial<View> };
+    const view = saved.view;
+    if (typeof saved.page !== "string" || !view || !Number.isFinite(view.x) || !Number.isFinite(view.y)
+        || !Number.isFinite(view.scale) || (view.scale ?? 0) <= 0) return null;
+    return { page: saved.page, view: view as View };
+  } catch { return null; }
+}
+
 /** The last good canvas.json stays on screen while the next revision's loads, so a resubmit never flashes. */
 function useCanvasDoc(entry: FeedEntry): { doc: CanvasDoc | null; error: string | null } {
   const url = bundleUrl(entry);
@@ -118,37 +131,51 @@ function frameIndexAt(target: EventTarget | null): number | null {
  * artifact is. Frames are inert until selected, so dragging across them pans
  * the board; the selected one takes clicks and scrolls.
  */
-export function CanvasBody(props: { entry: FeedEntry }) {
+export function CanvasBody(props: { entry: FeedEntry; restoreKey?: string }) {
   const { doc, error } = useCanvasDoc(props.entry);
   if (!doc) return <div className="body body-message">{error ? `could not load: ${error}` : "loading…"}</div>;
   if (doc.pages.length === 0) return <div className="body body-message">This canvas has no pages.</div>;
-  return <CanvasBoard entry={props.entry} doc={doc} />;
+  return <CanvasBoard entry={props.entry} doc={doc} restoreKey={props.restoreKey} />;
 }
 
-function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
-  const { entry, doc } = props;
-  const [pageName, setPageName] = useState(() => pageFromHash(window.location.hash));
+function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc; restoreKey?: string }) {
+  const { entry, doc, restoreKey } = props;
+  const [savedView] = useState(() => readSavedView(restoreKey));
+  const [pageName, setPageName] = useState(() => pageFromHash(window.location.hash) ?? savedView?.page);
   const pageIndex = Math.max(0, doc.pages.findIndex((p) => p.name === pageName));
   const page = doc.pages[pageIndex]!;
+  const restored = savedView?.page === page.name ? savedView.view : null;
   const pageNameRef = useRef(page.name);
   pageNameRef.current = page.name;
   const { frames, onImageLoad } = useFrameHeights(page.frames);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const size = useSize(viewportRef);
-  const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
+  const [view, setView] = useState<View>(() => restored ?? { x: 0, y: 0, scale: 1 });
   const [selected, setSelected] = useState<number | null>(null);
   const [fullscreen, setFullscreen] = useState<number | null>(null);
   const fullscreenRef = useRef(fullscreen);
   fullscreenRef.current = fullscreen;
   const [panelOpen, setPanelOpen] = useState(() => window.matchMedia("(min-width: 800px)").matches);
   const live = useRef({ page: "", frames: new Set<number>() });
-  const fittedPage = useRef<string | null>(null);
+  const fittedPage = useRef<string | null>(restored ? page.name : null);
 
   const viewRef = useRef(view);
   viewRef.current = view;
   const sizeRef = useRef(size);
   sizeRef.current = size;
+  useEffect(() => {
+    if (!restoreKey) return;
+    try { sessionStorage.removeItem(restoreKey); } catch { /* Storage can be unavailable in a web view. */ }
+    const save = () => {
+      if (!sizeRef.current || fittedPage.current !== pageNameRef.current) return;
+      try {
+        sessionStorage.setItem(restoreKey, JSON.stringify({ page: pageNameRef.current, view: viewRef.current }));
+      } catch { /* The board still works when storage is unavailable. */ }
+    };
+    window.addEventListener("pagehide", save);
+    return () => window.removeEventListener("pagehide", save);
+  }, [restoreKey]);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const framesRef = useRef(frames);

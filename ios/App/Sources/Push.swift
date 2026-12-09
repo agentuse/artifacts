@@ -4,10 +4,19 @@ import UserNotifications
 /// Push notifications come from the user's Mac (it holds the APNs key), not a
 /// server of ours. The app asks iOS for a device token and hands it to the Mac;
 /// a tapped notification opens its handback.
-final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     weak var model: AppModel?
     /// Kept until the model is wired up, in case iOS answers first.
     private var pendingToken: String?
+
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .main else { return }
+        let reload = UIKeyCommand(title: "Reload", action: #selector(UIWindow.reloadArtifacts(_:)),
+                                  input: "r", modifierFlags: .command)
+        reload.wantsPriorityOverSystemBehavior = true
+        builder.insertChild(UIMenu(options: .displayInline, children: [reload]), atStartOfMenu: .view)
+    }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self

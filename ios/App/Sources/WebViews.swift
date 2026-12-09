@@ -7,11 +7,16 @@ import WebKit
 struct CardWebView: UIViewRepresentable {
     @Environment(\.openURL) private var openURL
     let url: URL
+    var reloadID = 0
     @Binding var height: CGFloat
-    /// Set once the page has loaded (or failed), so the panel can show a spinner until then.
+    /// The detail overlays its spinner while keeping the previous page visible.
     @Binding var loaded: Bool
+    @Binding var loadError: String?
 
-    func makeCoordinator() -> Coordinator { Coordinator(height: $height, loaded: $loaded, scope: url, openURL: openURL) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(height: $height, loaded: $loaded, loadError: $loadError,
+                    scope: url, reloadID: reloadID, openURL: openURL)
+    }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -24,38 +29,87 @@ struct CardWebView: UIViewRepresentable {
         view.scrollView.backgroundColor = .clear
         view.navigationDelegate = context.coordinator
         context.coordinator.observe(view)
-        view.load(URLRequest(url: url))
+        context.coordinator.load(view, url: url)
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
         context.coordinator.openURL = openURL
-        context.coordinator.scope = url
-        if view.url != url, !view.isLoading { view.load(URLRequest(url: url)) }
+        if context.coordinator.scope != url || context.coordinator.reloadID != reloadID {
+            context.coordinator.scope = url
+            context.coordinator.reloadID = reloadID
+            context.coordinator.load(view, url: url)
+        }
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         private var height: Binding<CGFloat>
         private var loaded: Binding<Bool>
+        private var loadError: Binding<String?>
         private var observation: NSKeyValueObservation?
+        private var navigation: WKNavigation?
+        private var rejectedResponse = false
         var scope: URL
+        var reloadID: Int
         var openURL: OpenURLAction
 
-        init(height: Binding<CGFloat>, loaded: Binding<Bool>, scope: URL, openURL: OpenURLAction) {
+        init(height: Binding<CGFloat>, loaded: Binding<Bool>, loadError: Binding<String?>,
+             scope: URL, reloadID: Int, openURL: OpenURLAction) {
             self.height = height
             self.loaded = loaded
+            self.loadError = loadError
             self.scope = scope
+            self.reloadID = reloadID
             self.openURL = openURL
         }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded.wrappedValue = true }
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { loaded.wrappedValue = true }
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { loaded.wrappedValue = true }
+        func load(_ view: WKWebView, url: URL) {
+            var request = URLRequest(url: url)
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            rejectedResponse = false
+            navigation = view.load(request)
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            if navigation === self.navigation { loaded.wrappedValue = false }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard navigation === self.navigation else { return }
+            loaded.wrappedValue = true
+            loadError.wrappedValue = nil
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            fail(navigation, error)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            fail(navigation, error)
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+            if response.isForMainFrame, let http = response.response as? HTTPURLResponse, http.statusCode >= 400 {
+                rejectedResponse = true
+                loaded.wrappedValue = true
+                loadError.wrappedValue = "The Mac answered \(http.statusCode) while loading the visual."
+                return .cancel
+            }
+            return .allow
+        }
+
+        private func fail(_ navigation: WKNavigation, _ error: Error) {
+            guard navigation === self.navigation else { return }
+            if (error as? URLError)?.code == .cancelled { return }
+            if rejectedResponse { return }
+            loaded.wrappedValue = true
+            loadError.wrappedValue = error.localizedDescription
+        }
 
         func observe(_ view: WKWebView) {
             // With scripts off the page can't report its height; the scroll
             // view's content size is the page's laid-out size.
-            observation = view.scrollView.observe(\.contentSize, options: [.new]) { [weak self] scroll, _ in
+            observation = view.scrollView.observe(\.contentSize, options: [.initial, .new]) { [weak self] scroll, _ in
                 let next = ceil(scroll.contentSize.height)
                 DispatchQueue.main.async {
                     guard let self, next > 0, abs(self.height.wrappedValue - next) > 0.5 else { return }
@@ -95,10 +149,14 @@ struct ArtifactWebView: UIViewRepresentable {
     /// The page pans and zooms itself (a canvas), so the web view's own scrolling
     /// and bounce would only fight its drags.
     var pageOwnsScrolling = false
+    /// Changing this reloads the same revision after the reader's explicit refresh.
+    var reloadID = 0
+    var loading: Binding<Bool> = .constant(false)
     var loadError: Binding<String?> = .constant(nil)
+    let onLoad: () -> Void
     var onTap: () -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(scope: url, loadError: loadError, openURL: openURL, onTap: onTap) }
+    func makeCoordinator() -> Coordinator { Coordinator(scope: url, reloadID: reloadID, loading: loading, loadError: loadError, openURL: openURL, onTap: onTap) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -131,28 +189,56 @@ struct ArtifactWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.onLoad = onLoad
         context.coordinator.onTap = onTap
         context.coordinator.openURL = openURL
+        context.coordinator.loading = loading
         context.coordinator.loadError = loadError
-        guard context.coordinator.scope != url else { return }
+        let sameRevision = context.coordinator.scope == url
+        guard !sameRevision || context.coordinator.reloadID != reloadID else { return }
         context.coordinator.scope = url
+        context.coordinator.reloadID = reloadID
+        context.coordinator.navigationID &+= 1
+        let navigationID = context.coordinator.navigationID
         Task { @MainActor in
-            loadError.wrappedValue = nil
             let position = try? await view.evaluateJavaScript("[Math.round(scrollX), Math.round(scrollY)]") as? [Int]
+            guard context.coordinator.navigationID == navigationID else { return }
+            loading.wrappedValue = true
+            if sameRevision, let displayed = view.url, context.coordinator.contains(displayed) {
+                context.coordinator.pendingScroll = pageOwnsScrolling ? nil : position
+                view.reloadFromOrigin()
+                return
+            }
+            context.coordinator.pendingScroll = nil
             var next = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            if let position, position.count == 2 { next?.fragment = "sy=\(position[1])&sx=\(position[0])" }
-            view.load(URLRequest(url: next?.url ?? url))
+            if pageOwnsScrolling {
+                // A canvas uses its fragment for the selected page, not scroll coordinates.
+                next?.percentEncodedFragment = view.url?.fragment(percentEncoded: true)
+            } else if let position, position.count == 2 {
+                next?.fragment = "sy=\(position[1])&sx=\(position[0])"
+            }
+            var request = URLRequest(url: next?.url ?? url)
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            view.load(request)
         }
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, UIGestureRecognizerDelegate {
         var scope: URL
+        var reloadID: Int
+        var navigationID = 0
+        var pendingScroll: [Int]?
+        private var rejectedResponse = false
+        var loading: Binding<Bool>
         var loadError: Binding<String?>
         var openURL: OpenURLAction
+        var onLoad: (() -> Void)?
         var onTap: () -> Void
 
-        init(scope: URL, loadError: Binding<String?>, openURL: OpenURLAction, onTap: @escaping () -> Void) {
+        init(scope: URL, reloadID: Int, loading: Binding<Bool>, loadError: Binding<String?>, openURL: OpenURLAction, onTap: @escaping () -> Void) {
             self.scope = scope
+            self.reloadID = reloadID
+            self.loading = loading
             self.loadError = loadError
             self.openURL = openURL
             self.onTap = onTap
@@ -160,29 +246,51 @@ struct ArtifactWebView: UIViewRepresentable {
 
         @objc func tapped() { onTap() }
 
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            rejectedResponse = false
+            loading.wrappedValue = true
+        }
+
         /// iOS kills the page's process when it outgrows its memory; load it again rather than leave a blank screen.
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            loading.wrappedValue = true
             loadError.wrappedValue = nil
             webView.reload()
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
             if response.isForMainFrame, let http = response.response as? HTTPURLResponse, !(200..<400).contains(http.statusCode) {
+                rejectedResponse = true
                 loadError.wrappedValue = "Couldn't load this artifact (HTTP \(http.statusCode))."
+                pendingScroll = nil
+                loading.wrappedValue = false
                 return .cancel
             }
             return .allow
         }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loadError.wrappedValue = nil }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard let url = webView.url, contains(url) else { return }
+            onLoad?()
+            loadError.wrappedValue = nil
+            if let position = pendingScroll, position.count == 2 {
+                pendingScroll = nil
+                webView.evaluateJavaScript("scrollTo(\(position[0]), \(position[1]))", completionHandler: nil)
+            }
+            loading.wrappedValue = false
+        }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { show(error) }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { show(error) }
 
         private func show(_ error: Error) {
+            // Cancelling a rejected HTTP response also produces "Frame load interrupted".
+            guard !rejectedResponse else { return }
             let failure = error as NSError
             guard !(failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled) else { return }
+            pendingScroll = nil
+            loading.wrappedValue = false
             loadError.wrappedValue = error.localizedDescription
         }
 
@@ -227,11 +335,15 @@ struct ArtifactWebView: UIViewRepresentable {
         // The page keeps its own taps (links, buttons); this one only watches.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            guard let url = action.request.url else { return .cancel }
+        func contains(_ url: URL) -> Bool {
             let scopePath = scope.path()
             let bundlePath = scopePath.hasSuffix("/") ? scopePath : scopePath + "/"
-            if AppLink.sameServer(url, scope), url.path() == scopePath || url.path().hasPrefix(bundlePath) { return .allow }
+            return AppLink.sameServer(url, scope) && (url.path() == scopePath || url.path().hasPrefix(bundlePath))
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard let url = action.request.url else { return .cancel }
+            if contains(url) { return .allow }
             if action.navigationType == .linkActivated {
                 if sameDocument(url, action.sourceFrame.request.url ?? scope) { return .allow }
                 if ["http", "https", "mailto", AppLink.scheme].contains(url.scheme?.lowercased() ?? "") {

@@ -21,7 +21,7 @@ export function CanvasPage(props: { entryId: string }) {
   if (!entry) return <div className="body-message">loading…</div>;
   return (
     <div className="canvas-page">
-      <CanvasBody entry={entry} />
+      <CanvasBody entry={entry} restoreKey={`agentuse:canvas-view:${encodeURIComponent(entry.projectId)}:${encodeURIComponent(entry.slug)}`} />
     </div>
   );
 }

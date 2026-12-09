@@ -120,13 +120,16 @@ struct RootView: View {
             TabView(selection: $tab) {
                 SwiftUI.Tab("Inbox", systemImage: "tray", value: Tab.inbox) {
                     InboxView()
+                        .environment(\.reloadEnabled, tab == .inbox && model.readers.isEmpty)
                 }
                 .badge(model.waiting.count)
                 SwiftUI.Tab("Artifacts", systemImage: "square.grid.2x2", value: Tab.artifacts) {
                     FeedView()
+                        .environment(\.reloadEnabled, tab == .artifacts && model.readers.isEmpty)
                 }
                 SwiftUI.Tab("Settings", systemImage: "gearshape", value: Tab.settings) {
                     SettingsView()
+                        .environment(\.reloadEnabled, tab == .settings && model.readers.isEmpty)
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
@@ -135,6 +138,7 @@ struct RootView: View {
 
     private func page(_ value: Tab, @ViewBuilder _ view: () -> some View) -> some View {
         view()
+            .environment(\.reloadEnabled, tab == value && model.readers.isEmpty)
             .opacity(tab == value ? 1 : 0)
             .allowsHitTesting(tab == value)
             .accessibilityHidden(tab != value)

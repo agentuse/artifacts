@@ -8,6 +8,12 @@ import UIKit
 /// out other websites, not other devices on the tailnet.
 struct APIClient {
     let base: URL
+    let session: URLSession
+
+    init(base: URL, session: URLSession = .shared) {
+        self.base = base
+        self.session = session
+    }
 
     enum Failure: LocalizedError {
         case unreachable(String)
@@ -164,8 +170,10 @@ struct APIClient {
         return try await send(request).0
     }
 
-    func text(of entry: FeedEntry) async throws -> String {
-        let (data, _) = try await send(URLRequest(url: storeURL(entry)))
+    func text(of entry: FeedEntry, reload: Bool = false) async throws -> String {
+        var request = URLRequest(url: storeURL(entry))
+        if reload { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        let (data, _) = try await send(request)
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -204,7 +212,7 @@ struct APIClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch let error as URLError where error.code != .cancelled {
             throw Failure.unreachable(hostLabel)
         }

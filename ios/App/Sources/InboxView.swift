@@ -59,6 +59,7 @@ struct InboxView: View {
             selection = id
             model.openRequest = nil
         }
+        .reloadCommand { await model.refresh(force: true) }
     }
 
     /// The open row: a wash with an ink bar, the same on iPad and the Mac.
@@ -154,7 +155,7 @@ struct InboxView: View {
         .overlay {
             if !model.loaded && model.error == nil { ProgressView() }
         }
-        .refreshable { await model.refresh() }
+        .refreshable { await model.refresh(force: true) }
     }
 }
 
