@@ -23,6 +23,9 @@ final class FullscreenTests: XCTestCase {
         assertReaderToolbar(in: app, enter: enter, back: back)
         if app.frame.width >= 400 && back.frame.midX < app.frame.midX {
             assertDirectReaderActions(in: app)
+            let title = app.staticTexts["artifact-reader-title"]
+            XCTAssertEqual(title.label, "Fullscreen HTML fixture")
+            XCTAssertEqual(title.frame.midY, back.frame.midY, accuracy: 12)
         }
         attachScreenshot("HTML reader before fullscreen")
 
@@ -110,7 +113,8 @@ final class FullscreenTests: XCTestCase {
         app.launchArguments = [
             "-artifacts.baseURL", server,
             "-artifacts.tab", "artifacts",
-            "-artifacts.feedLayout", "list"
+            "-artifacts.feedLayout", "list",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"
         ]
         app.launch()
 

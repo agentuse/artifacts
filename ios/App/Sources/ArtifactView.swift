@@ -21,6 +21,36 @@ private struct ReaderRailInsets: ViewModifier {
     }
 }
 
+@available(iOS 27.1, *)
+private struct ReaderRailContext<Content: View>: View {
+    @Environment(\.toolbarVerticalEdge) private var rail
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View { content(rail != nil) }
+}
+
+private struct CompactReaderButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(.iconOnly)
+            .font(.system(size: 20, weight: .medium))
+            .foregroundStyle(Studio.ink)
+            .opacity(configuration.isPressed ? 0.65 : 1)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+private struct ReaderToolbarCapsule: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(in: .capsule)
+        } else {
+            content.background(.thinMaterial, in: Capsule())
+        }
+    }
+}
+
 /// The reader polls the requested revision or permalink. Full screen changes
 /// the surrounding controls while the same document or web view stays mounted.
 /// HTML, images, PDFs and media load the stored file the viewer serves;
@@ -33,6 +63,7 @@ struct ArtifactView: View {
     let back: () -> Void
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @ScaledMetric(relativeTo: .subheadline) private var minimumInlineTitleWidth: CGFloat = 80
     @State private var current: FeedEntry
     @State private var isFullScreen = false
     @State private var webKeyboard = ReaderWebKeyboard()
@@ -60,10 +91,15 @@ struct ArtifactView: View {
     }
 
     private var isText: Bool { ["markdown", "text", "agentuse"].contains(current.type) }
+    private var editingMacPage: Bool { Platform.isMac && !isText && webKeyboard.isEditing }
     private var subtitle: String { "\(current.projectName) · rev \(current.rev) · \(current.submittedAt.shortAge)" }
     private var webOwnsEscape: Bool {
         !Platform.isMac && current.type == "canvas" && current.purgedAt == nil &&
             (isFullScreen || webKeyboard.canvasFrameOpen)
+    }
+    private var readerOwnsEscape: Bool {
+        if Platform.isMac { return !editingMacPage }
+        return isFullScreen && (!webOwnsEscape || !webKeyboard.hasWebFocus)
     }
 
     var body: some View {
@@ -87,13 +123,17 @@ struct ArtifactView: View {
             }
         }
         .background {
-            if (!webOwnsEscape || !webKeyboard.hasWebFocus) && (Platform.isMac || isFullScreen) {
-                Button(action: handleEscape) { EmptyView() }
+            if readerOwnsEscape {
+                Button {
+                    if !editingMacPage { handleEscape() }
+                } label: { EmptyView() }
                     .keyboardShortcut(.cancelAction)
                     .frame(width: 0, height: 0)
                     .accessibilityHidden(true)
             }
         }
+        // Catalyst can also treat Escape as dismissal of the reader's cover.
+        .interactiveDismissDisabled(editingMacPage)
         .task { await pollEntry() }
         .fullScreenCover(item: $sketchBase) { base in
             SketchEditor(base: base.image, action: "Send") { sketch in
@@ -158,27 +198,47 @@ struct ArtifactView: View {
     }
 
     private var phoneLayout: some View {
-        // Six direct buttons leave no room for the system's centered title on
-        // a portrait phone. Keep the document name just below the buttons.
-        let titleBelowBar = horizontalSizeClass == .compact && verticalSizeClass != .compact
-        return NavigationStack {
-            content
-                .expandsIntoReaderRail(isFullScreen)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if titleBelowBar && !isFullScreen {
-                        readerTitle
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                            .background(Studio.ground)
+        NavigationStack {
+            GeometryReader { geometry in
+                if #available(iOS 27.1, *) {
+                    ReaderRailContext { hasRail in
+                        phoneReader(width: geometry.size.width, hasRail: hasRail)
                     }
+                } else {
+                    phoneReader(width: geometry.size.width, hasRail: false)
                 }
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(action: back) { Image(systemName: "chevron.backward") }
-                            .accessibilityLabel("Back")
+            }
+        }
+        .statusBarHidden(isFullScreen)
+        .persistentSystemOverlays(isFullScreen ? .hidden : .automatic)
+    }
+
+    private func phoneReader(width: CGFloat, hasRail: Bool) -> some View {
+        let compactPortrait = horizontalSizeClass == .compact && verticalSizeClass != .compact
+        let toolbarWidth = width - 32
+        let hasRoomForTitle = toolbarWidth >= 6 * 44 + 2 * 6 + minimumInlineTitleWidth
+        let inlineTitle = compactPortrait && !hasRail && hasRoomForTitle
+        return content
+            .expandsIntoReaderRail(isFullScreen)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if compactPortrait && !inlineTitle && !isFullScreen {
+                    readerTitle
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .background(Studio.ground)
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if inlineTitle {
+                    ToolbarItem(placement: .principal) {
+                        compactReaderToolbar(width: toolbarWidth)
                     }
-                    if !titleBelowBar {
+                } else {
+                    ToolbarItem(placement: .topBarLeading) {
+                        readerBackButton
+                    }
+                    if !compactPortrait {
                         ToolbarItem(placement: .principal) { readerTitle }
                     }
                     if #available(iOS 27.1, *) {
@@ -188,15 +248,35 @@ struct ArtifactView: View {
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) { actions.labelStyle(.iconOnly) }
                 }
-                .toolbar(isFullScreen ? .hidden : .visible, for: .navigationBar)
+            }
+            .toolbar(isFullScreen ? .hidden : .visible, for: .navigationBar)
+    }
+
+    private func compactReaderToolbar(width: CGFloat) -> some View {
+        // One principal item lets the title use the space between both groups.
+        HStack(spacing: 6) {
+            HStack(spacing: 0) {
+                readerBackButton
+                fullScreenButton
+            }
+            .modifier(ReaderToolbarCapsule())
+            readerTitle.frame(maxWidth: .infinity)
+            HStack(spacing: 0) { actions }
+                .modifier(ReaderToolbarCapsule())
         }
-        .statusBarHidden(isFullScreen)
-        .persistentSystemOverlays(isFullScreen ? .hidden : .automatic)
+        .buttonStyle(CompactReaderButtonStyle())
+        .frame(width: width)
+    }
+
+    private var readerBackButton: some View {
+        Button(action: back) { Image(systemName: "chevron.backward") }
+            .accessibilityLabel("Back")
     }
 
     private var readerTitle: some View {
         VStack(spacing: 0) {
             Text(current.title).font(.ui(.subheadline).weight(.semibold)).foregroundStyle(Studio.ink).lineLimit(1)
+                .accessibilityIdentifier("artifact-reader-title")
             Text(subtitle).font(.ui(.caption)).foregroundStyle(Studio.mute).lineLimit(1)
         }
     }
@@ -222,8 +302,19 @@ struct ArtifactView: View {
             Spacer(minLength: 12)
             fullScreenButton
                 .buttonStyle(.plain)
-                // Control-Command-F belongs to the Mac window.
-                .keyboardShortcut(!isText && webKeyboard.isEditing ? nil : KeyboardShortcut(.return))
+                .background {
+                    // A registered shortcut consumes Command-Return even if its
+                    // action returns early. Let the page receive it while editing.
+                    if !editingMacPage {
+                        Button {
+                            guard !editingMacPage else { return }
+                            isFullScreen = true
+                        } label: { EmptyView() }
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
+                    }
+                }
             actions
                 .buttonStyle(.plain)
                 .labelStyle(.iconOnly)
