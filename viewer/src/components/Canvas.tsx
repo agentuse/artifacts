@@ -9,11 +9,13 @@ import {
   pageBounds,
   pageFromHash,
   parseCanvas,
+  restoredFrameIndex,
   zoomAt,
   type CanvasDoc,
   type CanvasFrame,
   type CanvasNote,
   type Rect,
+  type SavedFrame,
   type View,
 } from "../canvas";
 import type { FeedEntry } from "../types";
@@ -49,16 +51,23 @@ const MAX_FULLSCREEN_SCALE = 2;
 /** Matches .canvas-fullscreen-stage's padding. */
 const STAGE_PADDING = 16;
 
-function readSavedView(key?: string): { page: string; view: View } | null {
+type SavedCanvasView = { page: string; view: View; frame?: SavedFrame };
+
+function readSavedView(key?: string): SavedCanvasView | null {
   if (!key) return null;
   try {
     const raw = sessionStorage.getItem(key);
     if (!raw) return null;
-    const saved = JSON.parse(raw) as { page?: unknown; view?: Partial<View> };
+    const saved = JSON.parse(raw) as { page?: unknown; view?: Partial<View>; frame?: Partial<SavedFrame> };
     const view = saved.view;
     if (typeof saved.page !== "string" || !view || !Number.isFinite(view.x) || !Number.isFinite(view.y)
         || !Number.isFinite(view.scale) || (view.scale ?? 0) <= 0) return null;
-    return { page: saved.page, view: view as View };
+    const frame = saved.frame;
+    return {
+      page: saved.page, view: view as View,
+      frame: typeof frame?.file === "string" && typeof frame.index === "number"
+        ? { file: frame.file, index: frame.index } : undefined,
+    };
   } catch { return null; }
 }
 
@@ -152,8 +161,9 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc; restoreKey?: str
   const viewportRef = useRef<HTMLDivElement>(null);
   const size = useSize(viewportRef);
   const [view, setView] = useState<View>(() => restored ?? { x: 0, y: 0, scale: 1 });
-  const [selected, setSelected] = useState<number | null>(null);
-  const [fullscreen, setFullscreen] = useState<number | null>(null);
+  const [fullscreen, setFullscreen] = useState<number | null>(() =>
+    restoredFrameIndex(frames, restored ? savedView?.frame : undefined));
+  const [selected, setSelected] = useState<number | null>(fullscreen);
   const fullscreenRef = useRef(fullscreen);
   fullscreenRef.current = fullscreen;
   const [panelOpen, setPanelOpen] = useState(() => window.matchMedia("(min-width: 800px)").matches);
@@ -170,7 +180,12 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc; restoreKey?: str
     const save = () => {
       if (!sizeRef.current || fittedPage.current !== pageNameRef.current) return;
       try {
-        sessionStorage.setItem(restoreKey, JSON.stringify({ page: pageNameRef.current, view: viewRef.current }));
+        const index = fullscreenRef.current;
+        const file = index == null ? undefined : framesRef.current[index]?.file;
+        sessionStorage.setItem(restoreKey, JSON.stringify({
+          page: pageNameRef.current, view: viewRef.current,
+          frame: file ? { file, index } : undefined,
+        }));
       } catch { /* The board still works when storage is unavailable. */ }
     };
     window.addEventListener("pagehide", save);

@@ -39,6 +39,16 @@ struct InboxView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let error = model.error {
+                Label(error, systemImage: "wifi.exclamationmark")
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(Studio.slate)
+                    .padding(12)
+                    .frame(maxWidth: .infinity)
+                    .background(Studio.surface)
+            }
+        }
         .animation(.easeOut(duration: 0.2), value: model.undoDismiss?.id)
         // Undo is offered for a few seconds, then the toast goes.
         .task(id: model.undoDismiss?.id) {
@@ -99,13 +109,6 @@ struct InboxView: View {
 
     @ViewBuilder private var list: some View {
         List(selection: $selection) {
-            if let error = model.error {
-                Section {
-                    Label(error, systemImage: "wifi.exclamationmark")
-                        .font(.ui(.subheadline))
-                        .foregroundStyle(Studio.slate)
-                }
-            }
             if model.loaded && model.visible.isEmpty {
                 ContentUnavailableView("No handbacks yet", systemImage: "tray", description: Text("Agents post one when they finish or need you."))
                     .listRowBackground(Color.clear)

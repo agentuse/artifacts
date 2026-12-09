@@ -14,6 +14,19 @@ export interface CanvasFrame {
   autoHeight: boolean;
 }
 
+export interface SavedFrame {
+  file: string;
+  index: number;
+}
+
+export function restoredFrameIndex(frames: Pick<CanvasFrame, "file">[], saved?: SavedFrame): number | null {
+  if (!saved) return null;
+  // A page can use the same file more than once. Prefer the original occurrence.
+  if (frames[saved.index]?.file === saved.file) return saved.index;
+  const index = frames.findIndex(frame => frame.file === saved.file);
+  return index >= 0 ? index : null;
+}
+
 export type NoteColor = "yellow" | "gray" | "blue" | "green" | "pink" | "purple" | "orange";
 const NOTE_COLORS = new Set<string>(["yellow", "gray", "blue", "green", "pink", "purple", "orange"]);
 

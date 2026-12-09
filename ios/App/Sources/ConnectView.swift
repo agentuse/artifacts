@@ -85,7 +85,7 @@ struct ConnectView: View {
             }
         }
         .onAppear { focused = true }
-        .reloadCommand {
+        .reloadCommand(enabled: !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !connecting) {
             if !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { await tryConnection() }
         }
     }

@@ -87,7 +87,13 @@ struct APIClient {
         var request = URLRequest(url: url(apiPath))
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-        let (data, response) = try await send(request)
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await send(request)
+        } catch Failure.server(404, _) {
+            throw Failure.server(404, "This artifact or revision was deleted.")
+        }
         if response.statusCode == 304 { return nil }
         struct Detail: Decodable { let entry: FeedEntry; let pinned: Bool }
         let detail = try JSONDecoder.api.decode(Detail.self, from: data)

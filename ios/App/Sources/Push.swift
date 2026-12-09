@@ -12,10 +12,27 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
         guard builder.system == .main else { return }
-        let reload = UIKeyCommand(title: "Reload", action: #selector(UIWindow.reloadArtifacts(_:)),
+        let reload = UIKeyCommand(title: "Reload", action: #selector(reloadArtifacts(_:)),
                                   input: "r", modifierFlags: .command)
         reload.wantsPriorityOverSystemBehavior = true
         builder.insertChild(UIMenu(options: .displayInline, children: [reload]), atStartOfMenu: .view)
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(reloadArtifacts(_:)) { return ReloadCommands.keyWindowHasAction }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func validate(_ command: UICommand) {
+        if command.action == #selector(reloadArtifacts(_:)) {
+            command.attributes = ReloadCommands.keyWindowHasAction ? [] : .disabled
+        } else {
+            super.validate(command)
+        }
+    }
+
+    @objc private func reloadArtifacts(_ sender: UIKeyCommand) {
+        ReloadCommands.performInKeyWindow()
     }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {

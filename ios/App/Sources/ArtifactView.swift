@@ -13,7 +13,7 @@ struct ArtifactView: View {
     let back: () -> Void
     @State private var current: FeedEntry
     @State private var webEntry: FeedEntry?
-    @State private var activePath: String
+    private let apiPath: String
     @State private var webReloadID = 0
     @State private var entryETag: String?
     @State private var entryRequest: UUID?
@@ -36,7 +36,7 @@ struct ArtifactView: View {
     init(entry: FeedEntry, client: APIClient, apiPath: String, back: @escaping () -> Void, onPinChange: @escaping () -> Void) {
         _current = State(initialValue: entry)
         _webEntry = State(initialValue: entry.usesWebView ? entry : nil)
-        _activePath = State(initialValue: apiPath)
+        self.apiPath = apiPath
         self.client = client
         self.back = back
         self.onPinChange = onPinChange
@@ -86,23 +86,6 @@ struct ArtifactView: View {
                         try? await Task.sleep(for: .seconds(2.5))
                         self.notice = nil
                     }
-            }
-        }
-        .overlay(alignment: .top) {
-            if webLoading && webEntry != nil {
-                ProgressView()
-                    .padding(12)
-                    .background(Studio.raised, in: RoundedRectangle(cornerRadius: 12))
-                    .padding(.top, Platform.isMac ? 42 : 8)
-            } else if let error, !current.isText || document != nil || text != nil {
-                Text(error)
-                    .font(.ui(.subheadline))
-                    .foregroundStyle(Studio.ink)
-                    .padding(12)
-                    .background(Studio.raised, in: RoundedRectangle(cornerRadius: 12))
-                    .padding(.top, Platform.isMac ? 42 : 8)
-                    .padding(.horizontal, 16)
-                    .accessibilityAddTraits(.isStaticText)
             }
         }
     }
@@ -179,7 +162,7 @@ struct ArtifactView: View {
     }
 
     private var viewerURL: URL {
-        activePath == client.latestPath(current) ? client.permalink(current) : client.url("/a/\(AppLink.pathSegment(current.id))")
+        apiPath == client.latestPath(current) ? client.permalink(current) : client.url("/a/\(AppLink.pathSegment(current.id))")
     }
 
     @ViewBuilder private func headerIcon(_ name: String) -> some View {
@@ -212,6 +195,23 @@ struct ArtifactView: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
             }
             nativeContent
+        }
+        .overlay(alignment: .top) {
+            if webLoading && webEntry != nil {
+                ProgressView()
+                    .padding(12)
+                    .background(Studio.raised, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.top, 8)
+            } else if let error, !current.isText || document != nil || text != nil {
+                Text(error)
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(Studio.ink)
+                    .padding(12)
+                    .background(Studio.raised, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.top, 8)
+                    .padding(.horizontal, 16)
+                    .accessibilityAddTraits(.isStaticText)
+            }
         }
     }
 
@@ -288,9 +288,8 @@ struct ArtifactView: View {
         entryRequest = request
         defer { if entryRequest == request { entryRequest = nil } }
 
-        let path = force ? client.latestPath(current) : activePath
         do {
-            guard let fresh = try await client.entry(at: path, etag: force ? nil : entryETag),
+            guard let fresh = try await client.entry(at: apiPath, etag: force ? nil : entryETag),
                   entryRequest == request, !Task.isCancelled else { return }
             let entry = fresh.entry
             if entry.isText, entry.purgedAt == nil,
@@ -314,7 +313,6 @@ struct ArtifactView: View {
                 webLoading = false
             }
             if force || !entry.usesWebView { error = nil }
-            activePath = path
             entryETag = fresh.etag
             if !pinning { pinned = fresh.pinned }
         } catch {

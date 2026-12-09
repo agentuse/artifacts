@@ -32,11 +32,6 @@ struct HandbackDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Platform.isMac ? 24 : 20) {
                 header
-                if let error = model.error {
-                    Label(error, systemImage: "wifi.exclamationmark")
-                        .font(.ui(.subheadline))
-                        .foregroundStyle(Studio.slate)
-                }
                 if handback.state == .superseded {
                     Text("Replaced by a newer handback from this agent.")
                         .font(.ui(.footnote))
