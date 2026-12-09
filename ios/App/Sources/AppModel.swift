@@ -20,8 +20,13 @@ final class AppModel {
 
     /// A handback a notification or link asked to open; the Inbox picks it up.
     var openRequest: String?
-    /// The artifact open full screen, from the Artifacts list or a tapped link.
-    var openArtifact: FeedEntry?
+    /// The screen under the reader stays mounted, including a handback's scroll and drafts.
+    struct Reader {
+        let entry: FeedEntry
+        let apiPath: String
+    }
+    private(set) var readers: [Reader] = []
+    private var linkLoad: Task<Void, Never>?
     /// A project a link asked to show; the Artifacts list filters to it.
     var openProject: String?
     /// Why a tapped link didn't open.
@@ -93,14 +98,31 @@ final class AppModel {
     }
 
     func open(handbackId: String) {
-        openArtifact = nil
+        closeReaders()
         openRequest = handbackId
+    }
+
+    func read(_ entry: FeedEntry) {
+        guard let client else { return }
+        linkLoad?.cancel()
+        readers.append(Reader(entry: entry, apiPath: client.latestPath(entry)))
+    }
+
+    func backFromReader() {
+        linkLoad?.cancel()
+        if !readers.isEmpty { readers.removeLast() }
+    }
+
+    func closeReaders() {
+        linkLoad?.cancel()
+        readers.removeAll()
     }
 
     /// A tapped viewer link. Before the app is connected, the link's own host is
     /// the address: iOS only hands over links to the viewer the app was built for.
     func open(_ url: URL) async {
-        guard let link = AppLink(url) else {
+        let server = client?.base ?? url
+        guard let link = AppLink(url, server: server) else {
             // A viewer page the app has no screen for still opens, in the browser.
             if url.scheme == AppLink.scheme {
                 linkError = "The app can't open that link."
@@ -119,25 +141,38 @@ final class AppModel {
                 return
             }
         }
+        open(link)
+    }
+
+    func open(_ link: AppLink) {
+        linkLoad?.cancel()
         switch link {
         case .handback(let id):
             open(handbackId: id)
         case .project(let id):
-            openArtifact = nil
+            closeReaders()
             openProject = id
         case .artifact(let apiPath):
             guard let client else { return }
-            do {
-                openArtifact = try await client.entry(at: apiPath)
-            } catch APIClient.Failure.server(let code, _) where code == 404 {
-                linkError = "That artifact is no longer on the Mac."
-            } catch {
-                linkError = error.localizedDescription
+            linkLoad = Task {
+                do {
+                    let entry = try await client.entry(at: apiPath)
+                    guard !Task.isCancelled else { return }
+                    readers.append(Reader(entry: entry, apiPath: apiPath))
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    if case APIClient.Failure.server(404, _) = error {
+                        linkError = "That artifact is no longer on the Mac."
+                    } else {
+                        linkError = error.localizedDescription
+                    }
+                }
             }
         }
     }
 
     func forget() async {
+        closeReaders()
         if let client, let pushToken { try? await client.unregisterDevice(token: pushToken) }
         UserDefaults.standard.removeObject(forKey: "artifacts.pushToken")
         pushToken = nil

@@ -10,9 +10,9 @@ struct HandbackDetailView: View {
     /// Back to the list: used when a dismiss leaves nothing waiting.
     let close: () -> Void
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
     @State private var cardHeight: CGFloat = 120
     @State private var cardLoaded = false
-    @State private var report: FeedEntry?
     @State private var viewing: ViewingMedia?
     @State private var drafts: [String: AskDraft] = [:]
     @State private var sending = false
@@ -46,7 +46,7 @@ struct HandbackDetailView: View {
                     if !handback.looseMedia.isEmpty {
                         MediaMosaic(handback: handback, client: client, indexes: handback.looseMedia, open: open)
                     }
-                    Text(handback.summary)
+                    LinkedText(handback.summary, base: client.base)
                         .font(.ui(.body))
                         .foregroundStyle(Studio.slate)
                         .fixedSize(horizontal: false, vertical: true)
@@ -64,7 +64,9 @@ struct HandbackDetailView: View {
                     }
                 }
                 if let entry = handback.visualEntry {
-                    Button { report = entry } label: {
+                    Button {
+                        if let client = model.client { openURL(client.permalink(entry)) }
+                    } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "doc.text")
                                 .frame(width: 36, height: 36)
@@ -85,7 +87,7 @@ struct HandbackDetailView: View {
                         SectionTitle("What it did")
                         ForEach(handback.did, id: \.self) { line in
                             Label {
-                                Text(line).fixedSize(horizontal: false, vertical: true)
+                                LinkedText(line, base: model.client?.base).fixedSize(horizontal: false, vertical: true)
                             } icon: {
                                 Image(systemName: "checkmark").font(.ui(.footnote).weight(.bold)).foregroundStyle(Studio.green)
                             }
@@ -171,9 +173,6 @@ struct HandbackDetailView: View {
         }
         .fullScreenCover(item: $sketchBase) { base in
             SketchEditor(base: base.image, action: "Attach", notePlaceholder: "Note for the agent (optional)") { sketch = $0 }
-        }
-        .fullScreenCover(item: $report) { entry in
-            if let client = model.client { ArtifactView(entry: entry, client: client, onPinChange: model.feedChanged) }
         }
         .fullScreenCover(item: $viewing) { start in
             if let client = model.client {
@@ -436,14 +435,14 @@ struct AskView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !checklist {
-                Text(ask.question)
+                LinkedText(ask.question, base: model.client?.base)
                     .font(.serif(.title2))
                     .foregroundStyle(Studio.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 2)
             }
             if ask.kind == .access, let need = ask.need {
-                Text(need)
+                LinkedText(need, base: model.client?.base)
                     .font(.ui(.callout).monospaced())
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -479,14 +478,14 @@ struct AskView: View {
         let done = shownMarks.compactMap { $0 }.count
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(ask.question).font(.serif(.title2)).foregroundStyle(Studio.ink)
+                LinkedText(ask.question, base: model.client?.base).font(.serif(.title2)).foregroundStyle(Studio.ink)
                 Spacer()
                 Text("\(done) of \(ask.steps.count)").font(.ui(.footnote).monospacedDigit()).foregroundStyle(Studio.mute)
             }
             .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
             ForEach(Array(ask.steps.enumerated()), id: \.offset) { i, step in
                 Rectangle().fill(Studio.line).frame(height: 1)
-                StepRow(number: i + 1, text: step, words: ask.stepWords, mark: shownMarks[safe: i] ?? nil, editable: answerable && !sending) { result in
+                StepRow(number: i + 1, text: step, base: model.client?.base, words: ask.stepWords, mark: shownMarks[safe: i] ?? nil, editable: answerable && !sending) { result in
                     guard draft.marks.indices.contains(i) else { return }
                     draft.marks[i] = draft.marks[i] == result ? nil : result
                 }
@@ -522,7 +521,7 @@ struct AskView: View {
                 } else if let label {
                     Text(label).font(.ui(.body).weight(.semibold))
                 }
-                if let text = reply.text, !text.isEmpty { Text(text).font(.ui(.body)) }
+                if let text = reply.text, !text.isEmpty { LinkedText(text, base: model.client?.base).font(.ui(.body)) }
                 if let name = reply.sketch, let client = model.client { SketchThumbnail(url: client.sketchURL(name)) }
             }
             .foregroundStyle(Studio.onFill)
@@ -540,6 +539,7 @@ struct AskView: View {
 struct StepRow: View {
     let number: Int
     let text: String
+    let base: URL?
     let words: StepWords
     let mark: StepResult?
     let editable: Bool
@@ -559,7 +559,7 @@ struct StepRow: View {
             .frame(width: 20, alignment: .leading)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 10) {
-                Text(text)
+                LinkedText(text, base: base)
                     .font(.ui(.body))
                     .foregroundStyle(mark == .works ? Studio.mute : Studio.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -625,7 +625,7 @@ struct OptionCard: View {
                         Text(option.label).font(.ui(.body).weight(.semibold)).foregroundStyle(Studio.ink)
                         if option.recommended == true { RecommendedTag() }
                         if let detail = option.detail {
-                            Text(detail).font(.ui(.subheadline)).foregroundStyle(Studio.slate)
+                            LinkedText(detail, base: model.client?.base).font(.ui(.subheadline)).foregroundStyle(Studio.slate)
                         }
                         ForEach(option.pros ?? [], id: \.self) { reason("+", $0, Studio.green) }
                         ForEach(option.cons ?? [], id: \.self) { reason("−", $0, Studio.mute) }
@@ -662,7 +662,7 @@ struct OptionCard: View {
     private func reason(_ mark: String, _ text: String, _ tint: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(mark).font(.ui(.subheadline).weight(.bold)).foregroundStyle(tint).accessibilityLabel(mark == "+" ? "For" : "Against")
-            Text(text).font(.ui(.subheadline)).foregroundStyle(mark == "+" ? Studio.green : Studio.mute)
+            LinkedText(text, base: model.client?.base).font(.ui(.subheadline)).foregroundStyle(mark == "+" ? Studio.green : Studio.mute)
         }
     }
 }

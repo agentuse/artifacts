@@ -3,14 +3,15 @@ import WebKit
 
 /// A handback's card visual: the sanitized page from /api/handbacks/:id/card,
 /// with scripts off, no stored data, and its own height so the handback
-/// scrolls as one page. Links open in Safari, never inside the card.
+/// scrolls as one page. Links use the app's shared URL routing.
 struct CardWebView: UIViewRepresentable {
+    @Environment(\.openURL) private var openURL
     let url: URL
     @Binding var height: CGFloat
     /// Set once the page has loaded (or failed), so the panel can show a spinner until then.
     @Binding var loaded: Bool
 
-    func makeCoordinator() -> Coordinator { Coordinator(height: $height, loaded: $loaded) }
+    func makeCoordinator() -> Coordinator { Coordinator(height: $height, loaded: $loaded, scope: url, openURL: openURL) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -28,6 +29,8 @@ struct CardWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.openURL = openURL
+        context.coordinator.scope = url
         if view.url != url, !view.isLoading { view.load(URLRequest(url: url)) }
     }
 
@@ -35,10 +38,14 @@ struct CardWebView: UIViewRepresentable {
         private var height: Binding<CGFloat>
         private var loaded: Binding<Bool>
         private var observation: NSKeyValueObservation?
+        var scope: URL
+        var openURL: OpenURLAction
 
-        init(height: Binding<CGFloat>, loaded: Binding<Bool>) {
+        init(height: Binding<CGFloat>, loaded: Binding<Bool>, scope: URL, openURL: OpenURLAction) {
             self.height = height
             self.loaded = loaded
+            self.scope = scope
+            self.openURL = openURL
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded.wrappedValue = true }
@@ -58,11 +65,15 @@ struct CardWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            if action.navigationType == .linkActivated, let url = action.request.url {
-                await UIApplication.shared.open(url)
-                return .cancel
+            guard let url = action.request.url else { return .cancel }
+            if action.navigationType != .linkActivated {
+                return AppLink.sameServer(url, scope) ? .allow : .cancel
             }
-            return .allow
+            if sameDocument(url, action.sourceFrame.request.url ?? scope) { return .allow }
+            if ["http", "https", "mailto", AppLink.scheme].contains(url.scheme?.lowercased() ?? "") {
+                openURL(url)
+            }
+            return .cancel
         }
     }
 }
@@ -73,6 +84,7 @@ struct CardWebView: UIViewRepresentable {
 /// the next revision: it loads with the page's scroll position in `#sy=&sx=`,
 /// which the viewer's injected script restores, as the web viewer does.
 struct ArtifactWebView: UIViewRepresentable {
+    @Environment(\.openURL) private var openURL
     let url: URL
     /// A canvas zooms and pans its own board. On a Mac the trackpad pinch never
     /// reaches the page's scripts (the web view takes it as page zoom, which the
@@ -83,9 +95,10 @@ struct ArtifactWebView: UIViewRepresentable {
     /// The page pans and zooms itself (a canvas), so the web view's own scrolling
     /// and bounce would only fight its drags.
     var pageOwnsScrolling = false
+    var loadError: Binding<String?> = .constant(nil)
     var onTap: () -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(scope: url, onTap: onTap) }
+    func makeCoordinator() -> Coordinator { Coordinator(scope: url, loadError: loadError, openURL: openURL, onTap: onTap) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -119,9 +132,12 @@ struct ArtifactWebView: UIViewRepresentable {
 
     func updateUIView(_ view: WKWebView, context: Context) {
         context.coordinator.onTap = onTap
+        context.coordinator.openURL = openURL
+        context.coordinator.loadError = loadError
         guard context.coordinator.scope != url else { return }
         context.coordinator.scope = url
         Task { @MainActor in
+            loadError.wrappedValue = nil
             let position = try? await view.evaluateJavaScript("[Math.round(scrollX), Math.round(scrollY)]") as? [Int]
             var next = URLComponents(url: url, resolvingAgainstBaseURL: false)
             if let position, position.count == 2 { next?.fragment = "sy=\(position[1])&sx=\(position[0])" }
@@ -131,17 +147,44 @@ struct ArtifactWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, UIGestureRecognizerDelegate {
         var scope: URL
+        var loadError: Binding<String?>
+        var openURL: OpenURLAction
         var onTap: () -> Void
 
-        init(scope: URL, onTap: @escaping () -> Void) {
+        init(scope: URL, loadError: Binding<String?>, openURL: OpenURLAction, onTap: @escaping () -> Void) {
             self.scope = scope
+            self.loadError = loadError
+            self.openURL = openURL
             self.onTap = onTap
         }
 
         @objc func tapped() { onTap() }
 
         /// iOS kills the page's process when it outgrows its memory; load it again rather than leave a blank screen.
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            loadError.wrappedValue = nil
+            webView.reload()
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+            if response.isForMainFrame, let http = response.response as? HTTPURLResponse, !(200..<400).contains(http.statusCode) {
+                loadError.wrappedValue = "Couldn't load this artifact (HTTP \(http.statusCode))."
+                return .cancel
+            }
+            return .allow
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loadError.wrappedValue = nil }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { show(error) }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { show(error) }
+
+        private func show(_ error: Error) {
+            let failure = error as NSError
+            guard !(failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled) else { return }
+            loadError.wrappedValue = error.localizedDescription
+        }
 
         weak var webView: WKWebView?
         private var lastPinchScale: CGFloat = 1
@@ -186,13 +229,28 @@ struct ArtifactWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url else { return .cancel }
-            if url.host() == scope.host(), url.path().hasPrefix(scope.path()) { return .allow }
-            // A canvas's frames are the viewer's own sandboxed iframes; only the top page is held to its scope.
-            if action.targetFrame?.isMainFrame == false, url.host() == scope.host() { return .allow }
-            if action.navigationType == .linkActivated, ["http", "https", "mailto"].contains(url.scheme ?? "") {
-                await UIApplication.shared.open(url)
+            let scopePath = scope.path()
+            let bundlePath = scopePath.hasSuffix("/") ? scopePath : scopePath + "/"
+            if AppLink.sameServer(url, scope), url.path() == scopePath || url.path().hasPrefix(bundlePath) { return .allow }
+            if action.navigationType == .linkActivated {
+                if sameDocument(url, action.sourceFrame.request.url ?? scope) { return .allow }
+                if ["http", "https", "mailto", AppLink.scheme].contains(url.scheme?.lowercased() ?? "") {
+                    openURL(url)
+                }
+                return .cancel
             }
+            // A canvas's frames are the viewer's own sandboxed iframes; only the top page is held to its scope.
+            if action.targetFrame?.isMainFrame == false, AppLink.sameServer(url, scope) { return .allow }
             return .cancel
         }
     }
+}
+
+private func sameDocument(_ link: URL, _ document: URL) -> Bool {
+    guard AppLink.sameServer(link, document) else { return false }
+    var linkParts = URLComponents(url: link, resolvingAgainstBaseURL: false)
+    var documentParts = URLComponents(url: document, resolvingAgainstBaseURL: false)
+    linkParts?.fragment = nil
+    documentParts?.fragment = nil
+    return linkParts == documentParts
 }

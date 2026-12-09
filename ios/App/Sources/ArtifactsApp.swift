@@ -52,16 +52,30 @@ struct RootView: View {
 
     var body: some View {
         content
+            .environment(\.openURL, openContentLink)
+            .fullScreenCover(isPresented: Binding(
+                get: { !model.readers.isEmpty },
+                set: { if !$0 { model.closeReaders() } }
+            )) {
+                if let reader = model.readers.last, let client = model.client {
+                    ArtifactView(entry: reader.entry, client: client, apiPath: reader.apiPath,
+                                 back: model.backFromReader, onPinChange: model.feedChanged)
+                        .id(reader.apiPath)
+                        .environment(\.openURL, openContentLink)
+                        .modifier(LinkErrorAlert(model: model, inReader: true))
+                }
+            }
             // Viewer links the app is associated with (universal links).
             .onOpenURL { url in Task { await model.open(url) } }
-            .alert("Couldn't open the link", isPresented: Binding(
-                get: { model.linkError != nil },
-                set: { if !$0 { model.linkError = nil } }
-            )) {
-                Button("OK") {}
-            } message: {
-                Text(model.linkError ?? "")
-            }
+            .modifier(LinkErrorAlert(model: model, inReader: false))
+    }
+
+    private var openContentLink: OpenURLAction {
+        OpenURLAction { url in
+            guard let server = model.client?.base, let link = AppLink(url, server: server) else { return .systemAction }
+            model.open(link)
+            return .handled
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -79,9 +93,6 @@ struct RootView: View {
             .task { _ = await PushPermission.request() }
             .onChange(of: model.openRequest) { _, id in
                 if id != nil { tab = .inbox }
-            }
-            .onChange(of: model.openArtifact) { _, entry in
-                if entry != nil { tab = .artifacts }
             }
             .onChange(of: model.openProject) { _, id in
                 if id != nil { tab = .artifacts }
@@ -127,6 +138,22 @@ struct RootView: View {
             .opacity(tab == value ? 1 : 0)
             .allowsHitTesting(tab == value)
             .accessibilityHidden(tab != value)
+    }
+}
+
+private struct LinkErrorAlert: ViewModifier {
+    let model: AppModel
+    let inReader: Bool
+
+    func body(content: Content) -> some View {
+        content.alert("Couldn't open the link", isPresented: Binding(
+            get: { model.linkError != nil && inReader == !model.readers.isEmpty },
+            set: { if !$0 { model.linkError = nil } }
+        )) {
+            Button("OK") {}
+        } message: {
+            Text(model.linkError ?? "")
+        }
     }
 }
 

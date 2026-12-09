@@ -1,9 +1,7 @@
 import Foundation
 
-/// A link to the Mac's viewer that iOS handed the app instead of Safari. The
-/// viewer's /.well-known/apple-app-site-association says which pages the app
-/// takes: an artifact (`/p/:project/:slug`, `/a/:entryId`) and a handback.
-/// The same paths come as `artifacts://inbox/:id` from the web's Open in app.
+/// Native destinations shared by links in content, universal links and the
+/// viewer's “Open in app” action.
 enum AppLink: Equatable {
     case handback(String)
     /// The API route that answers `{ entry }` for the page.
@@ -11,9 +9,23 @@ enum AppLink: Equatable {
     /// `/p/:projectId` with no artifact: that project's artifacts.
     case project(String)
 
+    init?(_ url: URL, server: URL) {
+        guard url.scheme?.lowercased() == Self.scheme || Self.sameServer(url, server) else { return nil }
+        self.init(url)
+    }
+
+    static func sameServer(_ url: URL, _ server: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              scheme == server.scheme?.lowercased(), let host = url.host(),
+              host.lowercased() == server.host()?.lowercased(),
+              url.user == nil, url.password == nil else { return false }
+        let defaultPort = scheme == "https" ? 443 : 80
+        return (url.port ?? defaultPort) == (server.port ?? defaultPort)
+    }
+
     init?(_ url: URL) {
         var parts = url.pathComponents.filter { $0 != "/" }
-        if url.scheme == Self.scheme, let host = url.host() { parts.insert(host, at: 0) }
+        if url.scheme?.lowercased() == Self.scheme, let host = url.host() { parts.insert(host, at: 0) }
         switch (parts.first, parts.count) {
         case ("inbox", 2): self = .handback(parts[1])
         case ("a", 2): self = .artifact(apiPath: "/api/entry/\(Self.pathSegment(parts[1]))")

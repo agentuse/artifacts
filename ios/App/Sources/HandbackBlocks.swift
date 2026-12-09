@@ -1,5 +1,41 @@
 import SwiftUI
 
+/// Keeps inline Markdown and line breaks while making plain web addresses tappable.
+struct LinkedText: View {
+    let value: String
+    var base: URL? = nil
+    @MainActor private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    init(_ value: String, base: URL? = nil) {
+        self.value = value
+        self.base = base
+    }
+
+    var body: some View {
+        Text(Self.attributed(value, base: base)).tint(Studio.green)
+    }
+
+    @MainActor private static func attributed(_ value: String, base: URL?) -> AttributedString {
+        let parsed: AttributedString
+        if value.contains("[") && value.contains("](") {
+            let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+            parsed = (try? AttributedString(markdown: value, options: options, baseURL: base)) ?? AttributedString(value)
+        } else {
+            parsed = AttributedString(value)
+        }
+        let text = NSMutableAttributedString(attributedString: NSAttributedString(parsed))
+        guard let detector else {
+            return parsed
+        }
+        for match in detector.matches(in: text.string, range: NSRange(location: 0, length: text.length)) {
+            guard let url = match.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                  text.attribute(.link, at: match.range.location, effectiveRange: nil) == nil else { continue }
+            text.addAttribute(.link, value: url, range: match.range)
+        }
+        return AttributedString(text)
+    }
+}
+
 /// A component the agent composed the handback from, mirrored from
 /// src/handbackBlocks.ts. Media fields index into the handback's media.
 enum HandbackBlock: Decodable, Hashable {
@@ -75,14 +111,14 @@ struct BlockView: View {
         case .text(let title, let body):
             VStack(alignment: .leading, spacing: 8) {
                 if let title { SectionTitle(title) }
-                Text(body).font(.ui(.body)).foregroundStyle(Studio.slate).fixedSize(horizontal: false, vertical: true)
+                LinkedText(body, base: client.base).font(.ui(.body)).foregroundStyle(Studio.slate).fixedSize(horizontal: false, vertical: true)
             }
         case .gallery(let media, let caption):
             MediaMosaic(handback: handback, client: client, indexes: media, caption: caption, open: open)
         case .compare(let before, let after, let caption) where handback.isPurged(before) || handback.isPurged(after):
             MediaMosaic(handback: handback, client: client, indexes: [before, after], caption: caption, open: open)
         case .compare(let before, let after, let caption):
-            CompareSlider(before: client.mediaURL(handback, before), after: client.mediaURL(handback, after), caption: caption)
+            CompareSlider(before: client.mediaURL(handback, before), after: client.mediaURL(handback, after), caption: caption, base: client.base)
         case .stats(let stats):
             StatsView(stats: stats)
         case .bars(let title, let items):
@@ -95,7 +131,7 @@ struct BlockView: View {
                     if i > 0 { Rectangle().fill(Studio.line).frame(height: 1) }
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(fact.label).font(.ui(.subheadline)).foregroundStyle(Studio.mute).frame(width: 110, alignment: .leading)
-                        Text(fact.value).font(.ui(.body)).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                        LinkedText(fact.value, base: client.base).font(.ui(.body)).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, 11)
                     .padding(.horizontal, 14)
@@ -104,7 +140,7 @@ struct BlockView: View {
             }
             .studioCard()
         case .timeline(let title, let items):
-            TimelineView(title: title, items: items)
+            TimelineView(title: title, items: items, base: client.base)
         case .callout(let tone, let title, let text):
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: tone == .good ? "checkmark.circle" : tone == .info ? "info.circle" : tone == .warn ? "bell" : "exclamationmark.triangle")
@@ -112,7 +148,7 @@ struct BlockView: View {
                     .font(.ui(.body).weight(.medium))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.ui(.body).weight(.semibold)).foregroundStyle(Studio.tone(tone))
-                    if let text { Text(text).font(.ui(.subheadline)).foregroundStyle(Studio.ink) }
+                    if let text { LinkedText(text, base: client.base).font(.ui(.subheadline)).foregroundStyle(Studio.ink) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -158,7 +194,7 @@ struct MediaMosaic: View {
             mosaic
             ForEach(purged, id: \.self) { i in PurgedMediaTile(media: all[i]) }
             if let caption {
-                Text(caption).font(.ui(.footnote)).foregroundStyle(Studio.mute)
+                LinkedText(caption, base: client.base).font(.ui(.footnote)).foregroundStyle(Studio.mute)
             }
         }
     }
@@ -248,6 +284,7 @@ struct CompareSlider: View {
     let before: URL
     let after: URL
     let caption: String?
+    let base: URL
     @State private var at: CGFloat = 0.5
     @State private var size: CGSize = .zero
 
@@ -289,7 +326,7 @@ struct CompareSlider: View {
             .accessibilityAdjustableAction { direction in
                 at = min(1, max(0, at + (direction == .increment ? 0.1 : -0.1)))
             }
-            Text([caption, "Drag the handle to compare."].compactMap { $0 }.joined(separator: " · "))
+            LinkedText([caption, "Drag the handle to compare."].compactMap { $0 }.joined(separator: " · "), base: base)
                 .font(.ui(.footnote)).foregroundStyle(Studio.mute)
         }
     }
@@ -392,7 +429,7 @@ struct ItemsView: View {
                         }
                         if item.recommended == true { RecommendedTag().padding(.top, 4) }
                         Text(item.title).font(.ui(.body).weight(.semibold)).foregroundStyle(Studio.ink).padding(.top, item.recommended == true ? 0 : 4)
-                        if let text = item.text { Text(text).font(.ui(.subheadline)).foregroundStyle(Studio.slate) }
+                        if let text = item.text { LinkedText(text, base: client.base).font(.ui(.subheadline)).foregroundStyle(Studio.slate) }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.78, 320) }
@@ -409,6 +446,7 @@ struct ItemsView: View {
 struct TimelineView: View {
     let title: String?
     let items: [HandbackBlock.Moment]
+    let base: URL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -425,7 +463,7 @@ struct TimelineView: View {
                     .frame(width: 9)
                     VStack(alignment: .leading, spacing: 1) {
                         if let when = item.when { Text(when).font(.ui(.footnote)).foregroundStyle(Studio.mute) }
-                        Text(item.text).font(.ui(.body)).foregroundStyle(Studio.ink)
+                        LinkedText(item.text, base: base).font(.ui(.body)).foregroundStyle(Studio.ink)
                     }
                     .padding(.bottom, i < items.count - 1 ? 14 : 0)
                     .fixedSize(horizontal: false, vertical: true)
@@ -449,17 +487,33 @@ struct RecommendedTag: View {
 /// A link the agent left: the report, build or page to open.
 struct LinkCard: View {
     let link: HandbackLink
+    @Environment(AppModel.self) private var model
+
+    private var route: AppLink? {
+        model.client.flatMap { AppLink(link.url, server: $0.base) }
+    }
+
+    private var icon: String {
+        switch route {
+        case .artifact: "doc.text"
+        case .handback: "bubble.left.and.text.bubble.right"
+        case .project: "folder"
+        case nil: "arrow.up.right"
+        }
+    }
 
     var body: some View {
         Link(destination: link.url) {
             HStack(spacing: 12) {
-                Image(systemName: "arrow.up.right")
+                Image(systemName: icon)
                     .font(.ui(.body).weight(.semibold))
                     .frame(width: 36, height: 36)
                     .background(Studio.wash, in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(link.label).font(.ui(.body).weight(.semibold)).foregroundStyle(Studio.ink)
-                    Text(link.url.host() ?? link.url.absoluteString).font(.ui(.footnote)).foregroundStyle(Studio.mute).lineLimit(1)
+                    if route == nil {
+                        Text(link.url.host() ?? link.url.absoluteString).font(.ui(.footnote)).foregroundStyle(Studio.mute).lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Studio.mute)

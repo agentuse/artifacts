@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// An artifact opened full screen, always at its newest revision: it polls the
-/// viewer like the web detail page and swaps in a resubmitted version, keeping
+/// An artifact opened full screen: it polls the requested revision or permalink
+/// like the web detail page and swaps in a resubmitted version, keeping
 /// the scroll position of an HTML page. On the iPhone a tap on the page hides
 /// or shows the bars; the Mac draws its own header on the window buttons' line.
 /// HTML, images, PDFs and media load the stored file the viewer serves;
@@ -10,7 +10,8 @@ import SwiftUI
 /// here crashed on open ("No Observable object of type AppModel found").
 struct ArtifactView: View {
     let client: APIClient
-    @Environment(\.dismiss) private var dismiss
+    let apiPath: String
+    let back: () -> Void
     @State private var current: FeedEntry
     @State private var barsHidden = false
     @State private var text: String?
@@ -27,9 +28,11 @@ struct ArtifactView: View {
 
     private static let pollSeconds: Duration = .seconds(5)
 
-    init(entry: FeedEntry, client: APIClient, onPinChange: @escaping () -> Void = {}) {
+    init(entry: FeedEntry, client: APIClient, apiPath: String, back: @escaping () -> Void, onPinChange: @escaping () -> Void) {
         _current = State(initialValue: entry)
         self.client = client
+        self.apiPath = apiPath
+        self.back = back
         self.onPinChange = onPinChange
     }
 
@@ -48,7 +51,7 @@ struct ArtifactView: View {
                 phoneLayout
             }
         }
-        .task { await followNewestRevision() }
+        .task { await pollEntry() }
         .fullScreenCover(item: $sketchBase) { base in
             SketchEditor(base: base.image, action: "Send") { sketch in
                 try await client.comment(on: current, body: sketch.note, sketch: sketch.base64)
@@ -94,8 +97,8 @@ struct ArtifactView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button { dismiss() } label: { Image(systemName: "xmark") }
-                            .accessibilityLabel("Close")
+                        Button(action: back) { Image(systemName: "chevron.backward") }
+                            .accessibilityLabel("Back")
                     }
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 0) {
@@ -114,10 +117,10 @@ struct ArtifactView: View {
     /// Like MacHeader: on the line of the window buttons and clear of them.
     private var macHeader: some View {
         HStack(spacing: 10) {
-            Button { dismiss() } label: { headerIcon("xmark") }
+            Button(action: back) { headerIcon("chevron.backward") }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Close")
+                .accessibilityLabel("Back")
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(current.title).font(.ui(.callout).weight(.semibold)).foregroundStyle(Studio.ink).lineLimit(1)
                 Text(subtitle).font(.ui(.footnote)).foregroundStyle(Studio.mute).lineLimit(1)
@@ -145,10 +148,15 @@ struct ArtifactView: View {
         }
         Button { annotate() } label: { headerIcon("pencil.tip.crop.circle") }
             .accessibilityLabel("Draw on it for the agent")
-        Link(destination: client.permalink(current)) { headerIcon("safari") }
+        Link(destination: viewerURL) { headerIcon("safari") }
+            .environment(\.openURL, OpenURLAction { _ in .systemAction })
             .accessibilityLabel("Open in the viewer")
-        ShareLink(item: client.permalink(current)) { headerIcon("square.and.arrow.up") }
+        ShareLink(item: viewerURL) { headerIcon("square.and.arrow.up") }
             .accessibilityLabel("Share the viewer link")
+    }
+
+    private var viewerURL: URL {
+        apiPath == client.latestPath(current) ? client.permalink(current) : client.url("/a/\(AppLink.pathSegment(current.id))")
     }
 
     @ViewBuilder private func headerIcon(_ name: String) -> some View {
@@ -159,7 +167,7 @@ struct ArtifactView: View {
                 .resizable()
                 .scaledToFit()
                 .fontWeight(.semibold)
-                .frame(width: name == "xmark" ? 12 : 16, height: name == "xmark" ? 12 : 16)
+                .frame(width: 16, height: 16)
                 .frame(width: 28, height: 24)
                 .contentShape(Rectangle())
         } else {
@@ -182,13 +190,13 @@ struct ArtifactView: View {
         } else if isText {
             ScrollView {
                 Group {
-                    if let document {
+                    if let error {
+                        Text(error).foregroundStyle(Studio.slate)
+                    } else if let document {
                         MarkdownView(document: document)
                     } else if let text {
                         Text(text)
                             .textSelection(.enabled)
-                    } else if let error {
-                        Text(error).foregroundStyle(Studio.slate)
                     } else {
                         ProgressView()
                     }
@@ -210,8 +218,18 @@ struct ArtifactView: View {
             ArtifactWebView(
                 url: current.type == "canvas" ? client.canvasURL(current) : client.storeURL(current),
                 bridgesTrackpad: current.type == "canvas" && Platform.isMac,
-                pageOwnsScrolling: current.type == "canvas"
+                pageOwnsScrolling: current.type == "canvas",
+                loadError: $error
             ) { toggleBars() }
+                .overlay {
+                    if let error {
+                        Text(error)
+                            .font(.ui(.body)).foregroundStyle(Studio.slate)
+                            .padding()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Studio.ground)
+                    }
+                }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
         }
     }
@@ -252,10 +270,10 @@ struct ArtifactView: View {
     }
 
     /// The viewer answers 304 while nothing changed, so this costs one request per poll.
-    private func followNewestRevision() async {
+    private func pollEntry() async {
         var etag: String?
         while !Task.isCancelled {
-            if let fresh = try? await client.entry(at: client.latestPath(current), etag: etag) {
+            if let fresh = try? await client.entry(at: apiPath, etag: etag) {
                 etag = fresh.etag
                 if fresh.entry.id != current.id { current = fresh.entry }
                 // A poll that left before a pin was sent would put the old state back.

@@ -31,7 +31,7 @@ struct FeedView: View {
                     ScrollView {
                         if let error { errorLabel(error).padding(.horizontal, 16) }
                         if isFiltered { activeFilter.padding(.horizontal, 16) }
-                        FeedCardGrid(sections: sections, client: client, open: { model.openArtifact = $0 }, actions: pinButton)
+                        FeedCardGrid(sections: sections, client: client, open: model.read, actions: pinButton)
                         if isEmpty { ContentUnavailableView.search(text: query) }
                     }
                     .background(Studio.ground)
@@ -131,12 +131,6 @@ struct FeedView: View {
                 etag = nil
                 await load()
             }
-            .fullScreenCover(item: Bindable(model).openArtifact) { entry in
-                // Keyed by artifact: another link opened over this one kept the old page's state.
-                if let client = model.client {
-                    ArtifactView(entry: entry, client: client, onPinChange: model.feedChanged).id("\(entry.projectId)/\(entry.slug)")
-                }
-            }
         }
     }
 
@@ -175,7 +169,7 @@ struct FeedView: View {
     }
 
     private func row(_ entry: FeedEntry) -> some View {
-        Button { model.openArtifact = entry } label: {
+        Button { model.read(entry) } label: {
             HStack(spacing: 12) {
                 TypeTile(type: entry.type)
                 VStack(alignment: .leading, spacing: 2) {
