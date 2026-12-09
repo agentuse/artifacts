@@ -52,7 +52,7 @@ struct ArtifactView: View {
         }
         .overlay {
             if isFullScreen {
-                ReaderFullScreenExit(aboveCanvasToolbar: current.type == "canvas", action: { isFullScreen = false }) { actions }
+                ReaderFullScreenExit(action: { isFullScreen = false }) { actions }
             }
         }
         .task { await pollEntry() }

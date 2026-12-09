@@ -1,31 +1,20 @@
 import SwiftUI
 
 struct ReaderFullScreenExit<MenuItems: View>: View {
-    let aboveCanvasToolbar: Bool
     let action: () -> Void
     @ViewBuilder let menuItems: () -> MenuItems
 
-    @AppStorage("artifacts.readerExitX") private var storedX = -1.0
-    @AppStorage("artifacts.readerExitY") private var storedY = -1.0
+    // New keys give existing installs the new default once, until the next drag.
+    @AppStorage("artifacts.readerExitX.v2") private var storedX = 0.0
+    @AppStorage("artifacts.readerExitY.v2") private var storedY = 1.0
     @Environment(\.layoutDirection) private var layoutDirection
     @GestureState private var drag = CGSize.zero
     @Namespace private var dragSpace
 
-    private func restingFraction(in layout: ReaderFullScreenExitLayout) -> CGPoint {
-        let trailingX = layoutDirection == .rightToLeft ? 0.0 : 1.0
-        let corner = CGPoint(x: trailingX, y: 1)
-        guard (0...1).contains(storedX), (0...1).contains(storedY) else {
-            // The canvas has its own zoom and fit controls along the bottom.
-            let start = layout.center(at: corner, translatedBy: CGSize(width: 0, height: aboveCanvasToolbar ? -64 : 0))
-            return layout.fraction(at: start, preserving: corner)
-        }
-        return CGPoint(x: storedX, y: storedY)
-    }
-
     var body: some View {
         GeometryReader { geometry in
             let layout = ReaderFullScreenExitLayout(size: geometry.size)
-            let fraction = restingFraction(in: layout)
+            let fraction = CGPoint(x: storedX, y: storedY)
 
             Button(action: action) {
                 Image(systemName: "arrow.down.right.and.arrow.up.left")
@@ -48,6 +37,7 @@ struct ReaderFullScreenExit<MenuItems: View>: View {
             .accessibilitySortPriority(1)
             .accessibilityAction(.escape, action)
             .contextMenu(menuItems: menuItems)
+            .environment(\.layoutDirection, layoutDirection)
             .highPriorityGesture(
                 DragGesture(minimumDistance: 6, coordinateSpace: .named(dragSpace))
                     .updating($drag) { value, state, _ in state = value.translation }
@@ -61,6 +51,8 @@ struct ReaderFullScreenExit<MenuItems: View>: View {
             .position(layout.center(at: fraction, translatedBy: drag))
         }
         .coordinateSpace(.named(dragSpace))
+        // The saved position refers to physical screen edges in every language.
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
 
