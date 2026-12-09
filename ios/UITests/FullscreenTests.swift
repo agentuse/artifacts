@@ -20,9 +20,7 @@ final class FullscreenTests: XCTestCase {
         let exit = app.buttons["artifact-reader-exit"]
 
         incrementCounter(in: web, from: 0)
-        XCTAssertTrue(back.isHittable)
-        XCTAssertTrue(enter.isHittable)
-        assertTouchTarget(enter, label: "Full screen")
+        assertReaderToolbar(in: app, enter: enter, back: back)
         attachScreenshot("HTML reader before fullscreen")
 
         enter.tap()
@@ -52,9 +50,7 @@ final class FullscreenTests: XCTestCase {
 
         XCTAssertTrue(zoom.waitForExistence(timeout: 10))
         zoomIn(web)
-        XCTAssertTrue(back.isHittable)
-        XCTAssertTrue(enter.isHittable)
-        assertTouchTarget(enter, label: "Full screen")
+        assertReaderToolbar(in: app, enter: enter, back: back)
         attachScreenshot("Canvas reader before fullscreen")
 
         enter.tap()
@@ -127,6 +123,16 @@ final class FullscreenTests: XCTestCase {
         XCTAssertEqual(control.label, label)
         XCTAssertGreaterThanOrEqual(control.frame.width, 44)
         XCTAssertGreaterThanOrEqual(control.frame.height, 44)
+    }
+
+    private func assertReaderToolbar(in app: XCUIApplication, enter: XCUIElement, back: XCUIElement) {
+        XCTAssertTrue(back.isHittable)
+        XCTAssertTrue(enter.isHittable)
+        assertTouchTarget(enter, label: "Full screen")
+        // Back sits in the trailing rail when the Duo cover uses a vertical toolbar.
+        if back.frame.midX > app.frame.midX {
+            XCTAssertEqual(enter.frame.midX, back.frame.midX, accuracy: 4)
+        }
     }
 
     private func dragToOppositeCorner(_ control: XCUIElement, in app: XCUIApplication, screenshot: String) {

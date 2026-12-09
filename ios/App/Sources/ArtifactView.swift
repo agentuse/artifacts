@@ -110,10 +110,10 @@ struct ArtifactView: View {
                             Text(subtitle).font(.ui(.caption)).foregroundStyle(Studio.mute)
                         }
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        // Keep the 44pt control when the system compacts the bar on Duo.
-                        HStack(spacing: 0) { fullScreenButton.buttonStyle(.plain) }
-                            .fixedSize()
+                    if #available(iOS 27.1, *) {
+                        fullScreenToolbarItem.axisBehavior(.verticalPreferred)
+                    } else {
+                        fullScreenToolbarItem
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu("Artifact actions", systemImage: "ellipsis") { actions }
@@ -123,6 +123,14 @@ struct ArtifactView: View {
         }
         .statusBarHidden(isFullScreen)
         .persistentSystemOverlays(isFullScreen ? .hidden : .automatic)
+    }
+
+    private var fullScreenToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            // A system bar item compresses below 44pt in compact layouts.
+            HStack(spacing: 0) { fullScreenButton.buttonStyle(.plain) }
+                .fixedSize()
+        }
     }
 
     /// Like MacHeader: on the line of the window buttons and clear of them.
