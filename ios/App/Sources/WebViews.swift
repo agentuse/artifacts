@@ -78,7 +78,7 @@ struct CardWebView: UIViewRepresentable {
     }
 }
 
-/// An artifact opened full screen: the stored file the viewer serves, which
+/// The stored file the viewer serves, which
 /// for HTML is already sanitized and carries its CSP. Navigation stays inside
 /// this artifact's stored files; any other link opens in Safari. A new url is
 /// the next revision: it loads with the page's scroll position in `#sy=&sx=`,
@@ -95,25 +95,22 @@ struct ArtifactWebView: UIViewRepresentable {
     /// The page pans and zooms itself (a canvas), so the web view's own scrolling
     /// and bounce would only fight its drags.
     var pageOwnsScrolling = false
+    var fullBleed = false
     var loadError: Binding<String?> = .constant(nil)
-    var onTap: () -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(scope: url, loadError: loadError, openURL: openURL, onTap: onTap) }
+    func makeCoordinator() -> Coordinator { Coordinator(scope: url, loadError: loadError, openURL: openURL) }
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makeUIView(context: Context) -> ReaderWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
-        let view = WKWebView(frame: .zero, configuration: config)
+        let view = ReaderWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = false
         if pageOwnsScrolling {
             view.scrollView.isScrollEnabled = false
             view.scrollView.bounces = false
         }
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
-        tap.delegate = context.coordinator
-        view.addGestureRecognizer(tap)
         if bridgesTrackpad {
             let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pinched(_:)))
             pinch.delegate = context.coordinator
@@ -130,8 +127,8 @@ struct ArtifactWebView: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: WKWebView, context: Context) {
-        context.coordinator.onTap = onTap
+    func updateUIView(_ view: ReaderWebView, context: Context) {
+        view.fullBleed = fullBleed
         context.coordinator.openURL = openURL
         context.coordinator.loadError = loadError
         guard context.coordinator.scope != url else { return }
@@ -149,16 +146,12 @@ struct ArtifactWebView: UIViewRepresentable {
         var scope: URL
         var loadError: Binding<String?>
         var openURL: OpenURLAction
-        var onTap: () -> Void
 
-        init(scope: URL, loadError: Binding<String?>, openURL: OpenURLAction, onTap: @escaping () -> Void) {
+        init(scope: URL, loadError: Binding<String?>, openURL: OpenURLAction) {
             self.scope = scope
             self.loadError = loadError
             self.openURL = openURL
-            self.onTap = onTap
         }
-
-        @objc func tapped() { onTap() }
 
         /// iOS kills the page's process when it outgrows its memory; load it again rather than leave a blank screen.
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -224,7 +217,7 @@ struct ArtifactWebView: UIViewRepresentable {
             webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('\(event)', { detail: { \(fields) } }))", completionHandler: nil)
         }
 
-        // The page keeps its own taps (links, buttons); this one only watches.
+        // The native trackpad bridge runs alongside WebKit's gesture recognizers.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
@@ -244,6 +237,20 @@ struct ArtifactWebView: UIViewRepresentable {
             return .cancel
         }
     }
+}
+
+/// WebKit otherwise reapplies the Duo side-column inset inside the expanded reader.
+final class ReaderWebView: WKWebView {
+    var fullBleed = false {
+        didSet {
+            guard fullBleed != oldValue else { return }
+            scrollView.contentInsetAdjustmentBehavior = fullBleed ? .never : .automatic
+            safeAreaInsetsDidChange()
+            setNeedsLayout()
+        }
+    }
+
+    override var safeAreaInsets: UIEdgeInsets { fullBleed ? .zero : super.safeAreaInsets }
 }
 
 private func sameDocument(_ link: URL, _ document: URL) -> Bool {

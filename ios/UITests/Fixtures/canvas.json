@@ -1,0 +1,9 @@
+{
+  "title": "Fullscreen canvas fixture",
+  "pages": [
+    {
+      "name": "Board",
+      "frames": [{ "file": "counter.html", "title": "Counter frame", "width": 380, "height": 300 }]
+    }
+  ]
+}

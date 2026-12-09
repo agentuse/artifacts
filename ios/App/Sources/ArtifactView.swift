@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// An artifact opened full screen: it polls the requested revision or permalink
-/// like the web detail page and swaps in a resubmitted version, keeping
-/// the scroll position of an HTML page. On the iPhone a tap on the page hides
-/// or shows the bars; the Mac draws its own header on the window buttons' line.
+/// The reader polls the requested revision or permalink. Full screen changes
+/// the surrounding controls while the same document or web view stays mounted.
 /// HTML, images, PDFs and media load the stored file the viewer serves;
 /// markdown and text are fetched and shown natively. The client is passed in
 /// rather than read from the environment: on the Mac, reading the app model
@@ -13,7 +11,7 @@ struct ArtifactView: View {
     let apiPath: String
     let back: () -> Void
     @State private var current: FeedEntry
-    @State private var barsHidden = false
+    @State private var isFullScreen = false
     @State private var text: String?
     @State private var document: MarkdownDocument?
     @State private var error: String?
@@ -43,12 +41,18 @@ struct ArtifactView: View {
         Group {
             if Platform.isMac {
                 VStack(spacing: 0) {
-                    macHeader
+                    if !isFullScreen { macHeader }
                     content
                 }
-                .ignoresSafeArea(.container, edges: .top)
+                // Only the header shares the title bar with the window buttons.
+                .ignoresSafeArea(.container, edges: isFullScreen ? [] : .top)
             } else {
                 phoneLayout
+            }
+        }
+        .overlay {
+            if isFullScreen {
+                ReaderFullScreenExit(aboveCanvasToolbar: current.type == "canvas", action: { isFullScreen = false }) { actions }
             }
         }
         .task { await pollEntry() }
@@ -93,7 +97,7 @@ struct ArtifactView: View {
     private var phoneLayout: some View {
         NavigationStack {
             content
-                .ignoresSafeArea(edges: barsHidden ? .all : [])
+                .ignoresSafeArea(.container, edges: isFullScreen ? .all : [])
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -106,12 +110,19 @@ struct ArtifactView: View {
                             Text(subtitle).font(.ui(.caption)).foregroundStyle(Studio.mute)
                         }
                     }
-                    ToolbarItemGroup(placement: .topBarTrailing) { actions }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        // Keep the 44pt control when the system compacts the bar on Duo.
+                        HStack(spacing: 0) { fullScreenButton.buttonStyle(.plain) }
+                            .fixedSize()
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu("Artifact actions", systemImage: "ellipsis") { actions }
+                    }
                 }
-                .toolbar(barsHidden ? .hidden : .visible, for: .navigationBar)
-                .statusBarHidden(barsHidden)
-                .animation(.easeInOut(duration: 0.2), value: barsHidden)
+                .toolbar(isFullScreen ? .hidden : .visible, for: .navigationBar)
         }
+        .statusBarHidden(isFullScreen)
+        .persistentSystemOverlays(isFullScreen ? .hidden : .automatic)
     }
 
     /// Like MacHeader: on the line of the window buttons and clear of them.
@@ -126,11 +137,16 @@ struct ArtifactView: View {
                 Text(subtitle).font(.ui(.footnote)).foregroundStyle(Studio.mute).lineLimit(1)
             }
             Spacer(minLength: 12)
+            fullScreenButton
+                .buttonStyle(.plain)
+                // Control-Command-F belongs to the Mac window.
+                .keyboardShortcut(.return, modifiers: .command)
             actions
                 .buttonStyle(.plain)
+                .labelStyle(.iconOnly)
                 .foregroundStyle(Studio.ink)
         }
-        .frame(height: 28)
+        .frame(minHeight: 44)
         .padding(.leading, 80)
         .padding(.trailing, 14)
         .padding(.top, 2)
@@ -139,20 +155,37 @@ struct ArtifactView: View {
         .overlay(alignment: .bottom) { Studio.line.frame(height: 1) }
     }
 
+    private var fullScreenButton: some View {
+        Button { isFullScreen = true } label: {
+            Label {
+                Text("Full screen")
+            } icon: {
+                headerIcon("arrow.up.left.and.arrow.down.right")
+            }
+            .labelStyle(.iconOnly)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .help("Full screen")
+        .accessibilityLabel("Full screen")
+    }
+
     @ViewBuilder private var actions: some View {
         if let pinned {
-            Button { Task { await setPinned(!pinned) } } label: { headerIcon(pinned ? "pin.fill" : "pin") }
-                .disabled(pinning)
-                .accessibilityLabel(pinned ? "Unpin" : "Pin to top of feed")
-                .help(pinned ? "Unpin" : "Pin to top of feed")
+            Button { Task { await setPinned(!pinned) } } label: {
+                actionLabel(pinned ? "Unpin" : "Pin to top of feed", pinned ? "pin.fill" : "pin")
+            }
+            .disabled(pinning)
+            .help(pinned ? "Unpin" : "Pin to top of feed")
         }
-        Button { annotate() } label: { headerIcon("pencil.tip.crop.circle") }
-            .accessibilityLabel("Draw on it for the agent")
-        Link(destination: viewerURL) { headerIcon("safari") }
+        Button { annotate() } label: { actionLabel("Draw on it for the agent", "pencil.tip.crop.circle") }
+        Link(destination: viewerURL) { actionLabel("Open in the viewer", "safari") }
             .environment(\.openURL, OpenURLAction { _ in .systemAction })
-            .accessibilityLabel("Open in the viewer")
-        ShareLink(item: viewerURL) { headerIcon("square.and.arrow.up") }
-            .accessibilityLabel("Share the viewer link")
+        ShareLink(item: viewerURL) { actionLabel("Share the viewer link", "square.and.arrow.up") }
+    }
+
+    private func actionLabel(_ title: String, _ symbol: String) -> some View {
+        Label { Text(title) } icon: { headerIcon(symbol) }
     }
 
     private var viewerURL: URL {
@@ -211,7 +244,6 @@ struct ArtifactView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Studio.ground)
-            .onTapGesture { toggleBars() }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
             .task(id: current.id) { await loadText() }
         } else {
@@ -219,8 +251,9 @@ struct ArtifactView: View {
                 url: current.type == "canvas" ? client.canvasURL(current) : client.storeURL(current),
                 bridgesTrackpad: current.type == "canvas" && Platform.isMac,
                 pageOwnsScrolling: current.type == "canvas",
+                fullBleed: isFullScreen && !Platform.isMac,
                 loadError: $error
-            ) { toggleBars() }
+            )
                 .overlay {
                     if let error {
                         Text(error)
@@ -245,11 +278,6 @@ struct ArtifactView: View {
         } catch {
             pinError = error.localizedDescription
         }
-    }
-
-    /// A canvas takes taps itself (selecting frames, its zoom buttons), so they never hide the bars.
-    private func toggleBars() {
-        if !Platform.isMac && current.type != "canvas" { barsHidden.toggle() }
     }
 
     /// Keeps what's on screen while the next revision loads, so it swaps without a flash.

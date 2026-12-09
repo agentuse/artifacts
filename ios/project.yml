@@ -79,6 +79,18 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: Artifacts
+  ArtifactsUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+        excludes: [Fixtures, run.sh]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Artifacts
+    dependencies:
+      - target: Artifacts
 schemes:
   Artifacts:
     build:
@@ -88,3 +100,11 @@ schemes:
     test:
       targets:
         - ArtifactsTests
+  ArtifactsUI:
+    build:
+      targets:
+        Artifacts: all
+        ArtifactsUITests: [test]
+    test:
+      targets:
+        - ArtifactsUITests
