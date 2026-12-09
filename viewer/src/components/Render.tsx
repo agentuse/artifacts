@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import type { ExtraProps } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
@@ -285,6 +286,45 @@ function PlainTextBody(props: { entry: FeedEntry }) {
   );
 }
 
+/**
+ * A table fills the column and wraps its cells. Only one that can't fit even
+ * then scrolls, inside its own frame, with a shadow on each side that has more.
+ * The table itself can't be the scroller: that needs `display: block`, which
+ * sizes the columns to unwrapped text and runs the last one off the edge.
+ */
+function MarkdownTable({ node: _node, ...tableProps }: ComponentPropsWithoutRef<"table"> & ExtraProps) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const update = () => {
+      const left = el.scrollLeft > 1;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const resize = new ResizeObserver(update);
+    resize.observe(el);
+    if (el.firstElementChild) resize.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener("scroll", update);
+      resize.disconnect();
+    };
+  }, []);
+
+  const scrolls = more.left || more.right;
+  return (
+    <div className="table-frame" data-more-left={more.left || undefined} data-more-right={more.right || undefined}>
+      <div className="table-scroll" ref={scroller} tabIndex={scrolls ? 0 : undefined}>
+        <table {...tableProps} />
+      </div>
+    </div>
+  );
+}
+
 function MarkdownBody(props: { entry: FeedEntry }) {
   const url = bundleUrl(props.entry);
   const { text, error } = useArtifactText(url);
@@ -313,6 +353,7 @@ function MarkdownBody(props: { entry: FeedEntry }) {
                 }
                 return <img {...imgProps} alt={alt} src={resolved} />;
               },
+              table: MarkdownTable,
               a: ({ href, children, ...anchorProps }) =>
                 isExternalHref(href) ? (
                   <a {...anchorProps} href={href} target="_blank" rel="noopener noreferrer">
