@@ -1,5 +1,26 @@
 import SwiftUI
 
+extension View {
+    @ViewBuilder func expandsIntoReaderRail(_ enabled: Bool) -> some View {
+        if #available(iOS 27.1, *) {
+            modifier(ReaderRailInsets(expanded: enabled))
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 27.1, *)
+private struct ReaderRailInsets: ViewModifier {
+    @Environment(\.toolbarVerticalEdge) private var rail
+    let expanded: Bool
+
+    func body(content: Content) -> some View {
+        let edge: Edge.Set = rail == .leading ? .leading : .trailing
+        content.ignoresSafeArea(.container, edges: expanded && rail != nil ? edge : [])
+    }
+}
+
 /// The reader polls the requested revision or permalink. Full screen changes
 /// the surrounding controls while the same document or web view stays mounted.
 /// HTML, images, PDFs and media load the stored file the viewer serves;
@@ -10,12 +31,16 @@ struct ArtifactView: View {
     let client: APIClient
     let apiPath: String
     let back: () -> Void
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var current: FeedEntry
     @State private var isFullScreen = false
+    @State private var webKeyboard = ReaderWebKeyboard()
+    @State private var handlingCanvasEscape = false
     @State private var text: String?
     @State private var document: MarkdownDocument?
     @State private var error: String?
-    @State private var contentFrame: CGRect = .zero
+    @State private var snapshot = ReaderSnapshot()
     @State private var sketchBase: SketchBase?
     @State private var notice: String?
     /// Unknown until the first poll answers, so the button never shows a guess.
@@ -36,6 +61,10 @@ struct ArtifactView: View {
 
     private var isText: Bool { ["markdown", "text", "agentuse"].contains(current.type) }
     private var subtitle: String { "\(current.projectName) · rev \(current.rev) · \(current.submittedAt.shortAge)" }
+    private var webOwnsEscape: Bool {
+        !Platform.isMac && current.type == "canvas" && current.purgedAt == nil &&
+            (isFullScreen || webKeyboard.canvasFrameOpen)
+    }
 
     var body: some View {
         Group {
@@ -44,15 +73,25 @@ struct ArtifactView: View {
                     if !isFullScreen { macHeader }
                     content
                 }
-                // Only the header shares the title bar with the window buttons.
-                .ignoresSafeArea(.container, edges: isFullScreen ? [] : .top)
+                // Canvas content fills the titlebar area. Its interactive top
+                // controls stay below the window buttons.
+                .ignoresSafeArea(.container, edges: .top)
             } else {
                 phoneLayout
             }
         }
         .overlay {
             if isFullScreen {
-                ReaderFullScreenExit(action: { isFullScreen = false }) { actions }
+                ReaderFullScreenExit(reservedFrames: current.type == "canvas" ? webKeyboard.canvasControlFrames : [],
+                                     action: { isFullScreen = false }, onEscape: handleEscape)
+            }
+        }
+        .background {
+            if (!webOwnsEscape || !webKeyboard.hasWebFocus) && (Platform.isMac || isFullScreen) {
+                Button(action: handleEscape) { EmptyView() }
+                    .keyboardShortcut(.cancelAction)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
             }
         }
         .task { await pollEntry() }
@@ -88,36 +127,66 @@ struct ArtifactView: View {
         }
     }
 
+    private func handleEscape() {
+        guard current.type == "canvas" else {
+            leaveReaderLayer()
+            return
+        }
+        guard !handlingCanvasEscape else { return }
+        handlingCanvasEscape = true
+        Task {
+            let closedFrame = await webKeyboard.closeCanvasFrame()
+            handlingCanvasEscape = false
+            if !closedFrame { leaveReaderLayer() }
+        }
+    }
+
+    private func leaveReaderLayer() {
+        if isFullScreen {
+            isFullScreen = false
+        } else if Platform.isMac {
+            back()
+        }
+    }
+
     /// Freezes what's on screen so the pen never scrolls the page under it.
     private func annotate() {
-        guard let image = ScreenCapture.image(of: contentFrame) else { return }
-        sketchBase = SketchBase(image: image)
+        Task { @MainActor in
+            guard let image = await snapshot.image() else { return }
+            sketchBase = SketchBase(image: image)
+        }
     }
 
     private var phoneLayout: some View {
-        NavigationStack {
+        // Six direct buttons leave no room for the system's centered title on
+        // a portrait phone. Keep the document name just below the buttons.
+        let titleBelowBar = horizontalSizeClass == .compact && verticalSizeClass != .compact
+        return NavigationStack {
             content
-                .ignoresSafeArea(.container, edges: isFullScreen ? .all : [])
+                .expandsIntoReaderRail(isFullScreen)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if titleBelowBar && !isFullScreen {
+                        readerTitle
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                            .background(Studio.ground)
+                    }
+                }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button(action: back) { Image(systemName: "chevron.backward") }
                             .accessibilityLabel("Back")
                     }
-                    ToolbarItem(placement: .principal) {
-                        VStack(spacing: 0) {
-                            Text(current.title).font(.ui(.subheadline).weight(.semibold)).foregroundStyle(Studio.ink).lineLimit(1)
-                            Text(subtitle).font(.ui(.caption)).foregroundStyle(Studio.mute)
-                        }
+                    if !titleBelowBar {
+                        ToolbarItem(placement: .principal) { readerTitle }
                     }
                     if #available(iOS 27.1, *) {
                         fullScreenToolbarItem.axisBehavior(.verticalPreferred)
                     } else {
                         fullScreenToolbarItem
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu("Artifact actions", systemImage: "ellipsis") { actions }
-                    }
+                    ToolbarItemGroup(placement: .topBarTrailing) { actions.labelStyle(.iconOnly) }
                 }
                 .toolbar(isFullScreen ? .hidden : .visible, for: .navigationBar)
         }
@@ -125,8 +194,15 @@ struct ArtifactView: View {
         .persistentSystemOverlays(isFullScreen ? .hidden : .automatic)
     }
 
+    private var readerTitle: some View {
+        VStack(spacing: 0) {
+            Text(current.title).font(.ui(.subheadline).weight(.semibold)).foregroundStyle(Studio.ink).lineLimit(1)
+            Text(subtitle).font(.ui(.caption)).foregroundStyle(Studio.mute).lineLimit(1)
+        }
+    }
+
     private var fullScreenToolbarItem: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .topBarLeading) {
             // A system bar item compresses below 44pt in compact layouts.
             HStack(spacing: 0) { fullScreenButton.buttonStyle(.plain) }
                 .fixedSize()
@@ -138,7 +214,6 @@ struct ArtifactView: View {
         HStack(spacing: 10) {
             Button(action: back) { headerIcon("chevron.backward") }
                 .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Back")
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(current.title).font(.ui(.callout).weight(.semibold)).foregroundStyle(Studio.ink).lineLimit(1)
@@ -148,7 +223,7 @@ struct ArtifactView: View {
             fullScreenButton
                 .buttonStyle(.plain)
                 // Control-Command-F belongs to the Mac window.
-                .keyboardShortcut(.return, modifiers: .command)
+                .keyboardShortcut(!isText && webKeyboard.isEditing ? nil : KeyboardShortcut(.return))
             actions
                 .buttonStyle(.plain)
                 .labelStyle(.iconOnly)
@@ -176,6 +251,7 @@ struct ArtifactView: View {
         }
         .help("Full screen")
         .accessibilityLabel("Full screen")
+        .accessibilityIdentifier("artifact-reader-enter")
     }
 
     @ViewBuilder private var actions: some View {
@@ -216,7 +292,11 @@ struct ArtifactView: View {
         }
     }
 
-    @ViewBuilder private var content: some View {
+    private var content: some View {
+        ReaderSurface(snapshot: snapshot, content: artifactBody)
+    }
+
+    @ViewBuilder private var artifactBody: some View {
         if let purgedAt = current.purgedAt {
             VStack(spacing: 8) {
                 Text("Deleted to free space").font(.serif(.title2)).foregroundStyle(Studio.ink)
@@ -252,7 +332,6 @@ struct ArtifactView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Studio.ground)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
             .task(id: current.id) { await loadText() }
         } else {
             ArtifactWebView(
@@ -260,6 +339,10 @@ struct ArtifactView: View {
                 bridgesTrackpad: current.type == "canvas" && Platform.isMac,
                 pageOwnsScrolling: current.type == "canvas",
                 fullBleed: isFullScreen && !Platform.isMac,
+                fillsMacTitlebar: isFullScreen && Platform.isMac,
+                keyboard: webKeyboard,
+                ownsEscape: webOwnsEscape,
+                onEscape: current.type == "canvas" ? handleEscape : nil,
                 loadError: $error
             )
                 .overlay {
@@ -271,7 +354,6 @@ struct ArtifactView: View {
                             .background(Studio.ground)
                     }
                 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contentFrame = $0 }
         }
     }
 

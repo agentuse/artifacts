@@ -16,20 +16,24 @@ final class FullscreenTests: XCTestCase {
         let app = try openArtifact("Fullscreen HTML fixture")
         let web = app.webViews.firstMatch
         let back = app.buttons["Back"]
-        let enter = app.buttons["Full screen"]
+        let enter = app.buttons["artifact-reader-enter"]
         let exit = app.buttons["artifact-reader-exit"]
 
         incrementCounter(in: web, from: 0)
         assertReaderToolbar(in: app, enter: enter, back: back)
+        if app.frame.width >= 400 && back.frame.midX < app.frame.midX {
+            assertDirectReaderActions(in: app)
+        }
         attachScreenshot("HTML reader before fullscreen")
 
         enter.tap()
         XCTAssertTrue(exit.waitForExistence(timeout: 5))
-        assertTouchTarget(exit, label: "Exit full screen")
+        assertTouchTarget(exit, label: "Exit reader full screen")
         XCTAssertFalse(back.isHittable)
         incrementCounter(in: web, from: 1)
         attachScreenshot("HTML fullscreen portrait")
-        dragToOppositeCorner(exit, in: app, screenshot: "HTML fullscreen portrait after drag")
+        dragToOppositeCorner(exit, in: app, screenshot: "HTML fullscreen portrait after quick drag")
+        dragToOppositeCorner(exit, in: app, hold: 1.2, screenshot: "HTML fullscreen portrait after held drag")
 
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(exit.exists)
@@ -38,45 +42,62 @@ final class FullscreenTests: XCTestCase {
         verifyLandscapeReentry(enter: enter, exit: exit, back: back)
         XCTAssertTrue(web.buttons["Count: 3"].isHittable)
         attachScreenshot("HTML reader after exit")
+        verifyDraw(in: app, web: web)
     }
 
     func testCanvasPreservesBoardAndFrameInteraction() throws {
         let app = try openArtifact("Fullscreen canvas fixture")
         let web = app.webViews.firstMatch
         let back = app.buttons["Back"]
-        let enter = app.buttons["Full screen"]
+        let enter = app.buttons["artifact-reader-enter"]
         let exit = app.buttons["artifact-reader-exit"]
         let zoom = web.buttons["Zoom in"]
 
         XCTAssertTrue(zoom.waitForExistence(timeout: 10))
         zoomIn(web)
         assertReaderToolbar(in: app, enter: enter, back: back)
+        let portraitSize = app.frame.size
+        let hasNotchedPhoneInsets = portraitSize == CGSize(width: 402, height: 874)
+        let usesCoverRail = back.frame.midX > app.frame.midX
         attachScreenshot("Canvas reader before fullscreen")
 
         enter.tap()
         XCTAssertTrue(exit.waitForExistence(timeout: 5))
-        assertTouchTarget(exit, label: "Exit full screen")
+        assertTouchTarget(exit, label: "Exit reader full screen")
         XCTAssertFalse(back.isHittable)
         attachScreenshot("Canvas fullscreen portrait")
+        assertCanvasChromeFits(in: app, web: web, hasNotchedPhoneInsets: hasNotchedPhoneInsets, usesCoverRail: usesCoverRail)
+        web.buttons["Board"].tap()
+        web.buttons["Counter frame"].tap()
+        XCTAssertTrue(web.buttons["Zoom to frame"].exists)
         zoomIn(web)
         XCTAssertTrue(exit.exists, controlsState(in: app))
-        dragToOppositeCorner(exit, in: app, screenshot: "Canvas fullscreen portrait after drag")
+        let fit = web.buttons["Fit page"]
+        placeExitOverFitAndVerifyFitStillWorks(exit: exit, fit: fit, web: web)
 
-        web.buttons["Fit page"].tap()
-        let enterFrame = web.buttons["Show Counter frame full screen"]
+        let farEdge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.55))
+        drag(exit, to: farEdge)
+        XCTAssertTrue(exit.exists)
+        XCTAssertGreaterThan(exit.frame.maxX, app.frame.maxX - 70)
+        XCTAssertLessThanOrEqual(exit.frame.maxX, app.frame.maxX - 12)
+        attachScreenshot("Canvas reader exit at far right")
+
+        let enterFrame = web.buttons["Full screen"]
         XCTAssertTrue(enterFrame.waitForExistence(timeout: 5))
         enterFrame.tap()
         let frameDialog = web.otherElements.matching(NSPredicate(format: "label BEGINSWITH %@", "Counter frame, full screen")).firstMatch
         incrementCounter(in: frameDialog, from: 0)
         attachScreenshot("Canvas frame fullscreen")
-        frameDialog.buttons["Exit full screen"].tap()
+        XCTAssertTrue(exit.exists)
+        frameDialog.buttons["Exit frame full screen"].tap()
+        XCTAssertFalse(frameDialog.exists)
         XCTAssertTrue(zoom.waitForExistence(timeout: 5))
         XCTAssertTrue(exit.exists)
-
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(exit.exists)
         zoomIn(web)
         attachScreenshot("Canvas fullscreen landscape")
+        assertCanvasChromeFits(in: app, web: web, hasNotchedPhoneInsets: hasNotchedPhoneInsets, usesCoverRail: usesCoverRail)
         verifyLandscapeReentry(enter: enter, exit: exit, back: back)
         XCTAssertTrue(zoom.isHittable)
         attachScreenshot("Canvas reader after exit")
@@ -113,10 +134,64 @@ final class FullscreenTests: XCTestCase {
     }
 
     private func zoomIn(_ web: XCUIElement) {
-        let level = web.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "set to 100%")).firstMatch
+        let level = zoomLevel(in: web)
         let before = level.label
         web.buttons["Zoom in"].tap()
         XCTAssertNotEqual(level.label, before)
+    }
+
+    private func zoomLevel(in web: XCUIElement) -> XCUIElement {
+        web.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "set to 100%")).firstMatch
+    }
+
+    private func placeExitOverFitAndVerifyFitStillWorks(exit: XCUIElement, fit: XCUIElement, web: XCUIElement) {
+        let level = zoomLevel(in: web)
+        let before = level.label
+        drag(exit, to: fit.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        XCTAssertTrue(exit.exists)
+        attachScreenshot("Canvas exit after dragging onto Fit page")
+        fit.tap()
+        XCTAssertTrue(exit.exists)
+        XCTAssertNotEqual(level.label, before)
+    }
+
+    private func verifyDraw(in app: XCUIApplication, web: XCUIElement) {
+        let draw = app.buttons["Draw on it for the agent"]
+        if app.frame.width > app.frame.height {
+            assertDirectReaderActions(in: app)
+        }
+        if !draw.isHittable { app.buttons["More"].tap() }
+        draw.tap()
+        XCTAssertTrue(app.navigationBars["Draw on it"].waitForExistence(timeout: 5))
+        attachScreenshot("Draw captures reader content after fullscreen")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(web.buttons["Count: 3"].waitForExistence(timeout: 5))
+    }
+
+    private func assertDirectReaderActions(in app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["Pin to top of feed"].isHittable)
+        XCTAssertTrue(app.buttons["Draw on it for the agent"].isHittable)
+        XCTAssertTrue(app.buttons["Open in the viewer"].isHittable || app.links["Open in the viewer"].isHittable)
+        XCTAssertTrue(app.buttons["Share the viewer link"].isHittable)
+    }
+
+    private func assertCanvasChromeFits(
+        in app: XCUIApplication, web: XCUIElement, hasNotchedPhoneInsets: Bool, usesCoverRail: Bool
+    ) {
+        let screen = app.frame
+        let panel = web.buttons["Board"].frame
+        let fit = web.buttons["Fit page"].frame
+        let landscape = screen.width > screen.height
+        // The 402 × 874 iPhone fixture has cutout and home indicator insets.
+        // Other simulators still need the web controls' ordinary margins.
+        let minimumSideInset: CGFloat = hasNotchedPhoneInsets && landscape ? 40 : 12
+        let minimumTopInset: CGFloat = hasNotchedPhoneInsets && !landscape ? 60 : 12
+        let minimumBottomInset: CGFloat = (hasNotchedPhoneInsets || usesCoverRail) && !landscape ? 36 : 12
+        print("Canvas control margins in \(screen.size): Board left \(panel.minX - screen.minX), top \(panel.minY - screen.minY); Fit right \(screen.maxX - fit.maxX), bottom \(screen.maxY - fit.maxY)")
+        XCTAssertGreaterThanOrEqual(panel.minX - screen.minX, minimumSideInset, "Board panel is too close to the screen edge")
+        XCTAssertGreaterThanOrEqual(panel.minY - screen.minY, minimumTopInset, "Board panel overlaps the top safe area")
+        XCTAssertGreaterThanOrEqual(screen.maxX - fit.maxX, minimumSideInset, "Fit page is too close to the screen edge")
+        XCTAssertGreaterThanOrEqual(screen.maxY - fit.maxY, minimumBottomInset, "Fit page overlaps the bottom safe area")
     }
 
     private func assertTouchTarget(_ control: XCUIElement, label: String) {
@@ -135,22 +210,27 @@ final class FullscreenTests: XCTestCase {
         }
     }
 
-    private func dragToOppositeCorner(_ control: XCUIElement, in app: XCUIApplication, screenshot: String) {
+    private func dragToOppositeCorner(_ control: XCUIElement, in app: XCUIApplication, hold: TimeInterval = 0.1, screenshot: String) {
         let start = control.frame
         let x = start.midX < app.frame.midX ? 0.86 : 0.14
         let y = start.midY < app.frame.midY ? 0.86 : 0.14
         let destination = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
-        control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: destination)
+        drag(control, to: destination, hold: hold)
         attachScreenshot(screenshot)
         XCTAssertTrue(control.exists, controlsState(in: app))
         XCTAssertGreaterThan(abs(control.frame.midX - start.midX), 40)
         XCTAssertGreaterThan(abs(control.frame.midY - start.midY), 40)
     }
 
+    private func drag(_ control: XCUIElement, to destination: XCUICoordinate, hold: TimeInterval = 0.1) {
+        control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: hold, thenDragTo: destination)
+    }
+
     private func verifyLandscapeReentry(enter: XCUIElement, exit: XCUIElement, back: XCUIElement) {
         let position = exit.frame.origin
         exit.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(exit.waitForNonExistence(timeout: 5), "Reader exit did not restore chrome")
         XCTAssertTrue(enter.waitForExistence(timeout: 5))
         XCTAssertTrue(back.isHittable)
 
@@ -161,9 +241,9 @@ final class FullscreenTests: XCTestCase {
         XCTAssertFalse(back.isHittable)
 
         exit.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(exit.waitForNonExistence(timeout: 5), "Reader exit did not restore chrome after re-entry")
         XCTAssertTrue(enter.waitForExistence(timeout: 5))
         XCTAssertTrue(back.isHittable)
-        XCTAssertFalse(exit.exists)
     }
 
     private func attachScreenshot(_ name: String) {
@@ -174,7 +254,7 @@ final class FullscreenTests: XCTestCase {
     }
 
     private func controlsState(in app: XCUIApplication) -> String {
-        let labels = ["Full screen", "artifact-reader-exit", "Back"]
+        let labels = ["artifact-reader-enter", "artifact-reader-exit", "Back"]
         return labels.map { label in
             let control = app.buttons[label].firstMatch
             return "\(label): exists=\(control.exists) frame=\(control.frame) hittable=\(control.isHittable)"

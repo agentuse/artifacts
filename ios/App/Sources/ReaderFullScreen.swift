@@ -1,19 +1,21 @@
 import SwiftUI
 
-struct ReaderFullScreenExit<MenuItems: View>: View {
+struct ReaderFullScreenExit: View {
+    var reservedFrames: [CGRect] = []
     let action: () -> Void
-    @ViewBuilder let menuItems: () -> MenuItems
+    let onEscape: () -> Void
 
     // New keys give existing installs the new default once, until the next drag.
     @AppStorage("artifacts.readerExitX.v2") private var storedX = 0.0
     @AppStorage("artifacts.readerExitY.v2") private var storedY = 1.0
-    @Environment(\.layoutDirection) private var layoutDirection
     @GestureState private var drag = CGSize.zero
     @Namespace private var dragSpace
 
     var body: some View {
         GeometryReader { geometry in
-            let layout = ReaderFullScreenExitLayout(size: geometry.size)
+            let frame = geometry.frame(in: .global)
+            let localControls = reservedFrames.map { $0.offsetBy(dx: -frame.minX, dy: -frame.minY) }
+            let layout = ReaderFullScreenExitLayout(size: geometry.size, reservedFrames: localControls)
             let fraction = CGPoint(x: storedX, y: storedY)
 
             Button(action: action) {
@@ -26,18 +28,14 @@ struct ReaderFullScreenExit<MenuItems: View>: View {
                     .overlay(Circle().strokeBorder(Studio.line))
                     .shadow(color: .black.opacity(0.28), radius: 8, y: 2)
                     .contentShape(Rectangle())
-                    .contentShape(.contextMenuPreview, Circle())
             }
             .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-            .help("Exit full screen")
-            .accessibilityLabel("Exit full screen")
+            .help("Exit reader full screen")
+            .accessibilityLabel("Exit reader full screen")
             .accessibilityIdentifier("artifact-reader-exit")
-            .accessibilityHint("Artifact actions are available in the context menu")
+            .accessibilityHint("Drag to move")
             .accessibilitySortPriority(1)
-            .accessibilityAction(.escape, action)
-            .contextMenu(menuItems: menuItems)
-            .environment(\.layoutDirection, layoutDirection)
+            .accessibilityAction(.escape, onEscape)
             .highPriorityGesture(
                 DragGesture(minimumDistance: 6, coordinateSpace: .named(dragSpace))
                     .updating($drag) { value, state, _ in state = value.translation }
@@ -53,26 +51,63 @@ struct ReaderFullScreenExit<MenuItems: View>: View {
         .coordinateSpace(.named(dragSpace))
         // The saved position refers to physical screen edges in every language.
         .environment(\.layoutDirection, .leftToRight)
+        .expandsIntoReaderRail(true)
     }
 }
 
 struct ReaderFullScreenExitLayout {
     static let buttonSize: CGFloat = 48
     private static let edgeInset: CGFloat = 16 + buttonSize / 2
+    private static let controlClearance: CGFloat = 8 + buttonSize / 2
 
     private let horizontal: ClosedRange<CGFloat>
     private let vertical: ClosedRange<CGFloat>
+    private let excludedCenters: [CGRect]
 
-    init(size: CGSize) {
+    init(size: CGSize, reservedFrames: [CGRect] = []) {
         horizontal = Self.bounds(for: size.width)
         vertical = Self.bounds(for: size.height)
+        excludedCenters = reservedFrames.filter { !$0.isEmpty }.map {
+            $0.insetBy(dx: -Self.controlClearance, dy: -Self.controlClearance)
+        }
     }
 
     func center(at fraction: CGPoint, translatedBy translation: CGSize = .zero) -> CGPoint {
-        CGPoint(
-            x: Self.coordinate(at: fraction.x, plus: translation.width, in: horizontal),
-            y: Self.coordinate(at: fraction.y, plus: translation.height, in: vertical)
-        )
+        let rest = avoidingControls(CGPoint(
+            x: Self.coordinate(at: fraction.x, in: horizontal),
+            y: Self.coordinate(at: fraction.y, in: vertical)
+        ))
+        return avoidingControls(CGPoint(
+            x: Self.clamp(rest.x + translation.width, in: horizontal),
+            y: Self.clamp(rest.y + translation.height, in: vertical)
+        ))
+    }
+
+    private func avoidingControls(_ center: CGPoint) -> CGPoint {
+        guard overlapsControl(center) else { return center }
+
+        // The nearest clear point is on an edge of an exclusion rect or the reader.
+        let xCandidates = [center.x, horizontal.lowerBound, horizontal.upperBound]
+            + excludedCenters.flatMap { [$0.minX, $0.maxX] }.filter(horizontal.contains)
+        let yCandidates = [center.y, vertical.lowerBound, vertical.upperBound]
+            + excludedCenters.flatMap { [$0.minY, $0.maxY] }.filter(vertical.contains)
+        return xCandidates
+            .flatMap { x in yCandidates.map { y in CGPoint(x: x, y: y) } }
+            .filter { !overlapsControl($0) }
+            .min { Self.distanceSquared(from: center, to: $0) < Self.distanceSquared(from: center, to: $1) }
+            ?? center
+    }
+
+    private func overlapsControl(_ center: CGPoint) -> Bool {
+        excludedCenters.contains {
+            $0.minX < center.x && center.x < $0.maxX && $0.minY < center.y && center.y < $0.maxY
+        }
+    }
+
+    private static func distanceSquared(from start: CGPoint, to end: CGPoint) -> CGFloat {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        return dx * dx + dy * dy
     }
 
     func fraction(at center: CGPoint, preserving previous: CGPoint) -> CGPoint {
@@ -87,9 +122,13 @@ struct ReaderFullScreenExitLayout {
         return inset...(length - inset)
     }
 
-    private static func coordinate(at fraction: CGFloat, plus translation: CGFloat, in bounds: ClosedRange<CGFloat>) -> CGFloat {
-        let center = bounds.lowerBound + (bounds.upperBound - bounds.lowerBound) * fraction + translation
-        return min(max(bounds.lowerBound, center), bounds.upperBound)
+    private static func coordinate(at fraction: CGFloat, in bounds: ClosedRange<CGFloat>) -> CGFloat {
+        let center = bounds.lowerBound + (bounds.upperBound - bounds.lowerBound) * fraction
+        return clamp(center, in: bounds)
+    }
+
+    private static func clamp(_ coordinate: CGFloat, in bounds: ClosedRange<CGFloat>) -> CGFloat {
+        min(max(bounds.lowerBound, coordinate), bounds.upperBound)
     }
 
     private static func fraction(at center: CGFloat, in bounds: ClosedRange<CGFloat>, otherwise previous: CGFloat) -> CGFloat {

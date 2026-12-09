@@ -568,7 +568,7 @@ function FrameFullscreen(props: {
         >
           <ExternalLink size={18} strokeWidth={1.75} />
         </a>
-        <button type="button" className="icon-btn" ref={closeRef} onClick={onClose} aria-label="Exit full screen" title="Exit full screen (esc)">
+        <button type="button" className="icon-btn" ref={closeRef} onClick={onClose} aria-label="Exit frame full screen" title="Exit frame full screen (esc)">
           <X size={18} strokeWidth={1.75} />
         </button>
       </header>
