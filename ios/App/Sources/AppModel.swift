@@ -171,11 +171,7 @@ final class AppModel {
                     readers.append(Reader(entry: entry, apiPath: apiPath))
                 } catch {
                     guard !Task.isCancelled else { return }
-                    if case APIClient.Failure.server(404, _) = error {
-                        linkError = "That artifact is no longer on the Mac."
-                    } else {
-                        linkError = error.localizedDescription
-                    }
+                    linkError = error.localizedDescription
                 }
             }
         }

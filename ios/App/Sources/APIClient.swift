@@ -17,12 +17,15 @@ struct APIClient {
 
     enum Failure: LocalizedError {
         case unreachable(String)
+        case entryNotFound
         case server(Int, String)
 
         var errorDescription: String? {
             switch self {
             case .unreachable(let host):
                 "Can't reach \(host). Tailscale may be off on this device, or the Mac is asleep."
+            case .entryNotFound:
+                "Artifact or revision not found."
             case .server(let code, let message):
                 message.isEmpty ? "The Mac answered \(code)." : message
             }
@@ -92,7 +95,7 @@ struct APIClient {
         do {
             (data, response) = try await send(request)
         } catch Failure.server(404, _) {
-            throw Failure.server(404, "This artifact or revision was deleted.")
+            throw Failure.entryNotFound
         }
         if response.statusCode == 304 { return nil }
         struct Detail: Decodable { let entry: FeedEntry; let pinned: Bool }

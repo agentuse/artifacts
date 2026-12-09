@@ -207,7 +207,8 @@ struct ArtifactView: View {
                     .font(.ui(.subheadline))
                     .foregroundStyle(Studio.ink)
                     .padding(12)
-                    .background(Studio.raised, in: RoundedRectangle(cornerRadius: 12))
+                    .background(Studio.surface, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Studio.control))
                     .padding(.top, 8)
                     .padding(.horizontal, 16)
                     .accessibilityAddTraits(.isStaticText)
@@ -319,7 +320,12 @@ struct ArtifactView: View {
             // Polls stay quiet once content is visible. Explicit reloads report errors in place.
             guard entryRequest == request, !Task.isCancelled else { return }
             if force || (current.isText && text == nil && document == nil) {
-                self.error = error.localizedDescription
+                // This reader already has a server entry for the same route.
+                if case APIClient.Failure.entryNotFound = error {
+                    self.error = "This artifact or revision was deleted."
+                } else {
+                    self.error = error.localizedDescription
+                }
             }
         }
     }

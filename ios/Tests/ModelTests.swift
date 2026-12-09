@@ -103,6 +103,22 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(HandbackReloadProtocol.requestETags, [nil, "v1", nil, nil])
     }
 
+    func testMissingArtifactLinkReportsNotFound() async {
+        HandbackReloadProtocol.configure([.notFound])
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HandbackReloadProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = APIClient(base: URL(string: "https://artifacts.example.test")!, session: session)
+
+        do {
+            _ = try await client.entry(at: "/api/entry/art_typo")
+            XCTFail("Expected a missing artifact")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Artifact or revision not found.")
+        }
+    }
+
     func testAgentNamesAreSpelledOneWay() {
         XCTAssertEqual(AgentName.display("claude-code"), "Claude Code")
         XCTAssertEqual(AgentName.display("Claude Code"), "Claude Code")
@@ -124,6 +140,7 @@ private final class HandbackReloadProtocol: URLProtocol {
     enum Response {
         case json(String, etag: String)
         case notModified
+        case notFound
         case failure
     }
 
@@ -156,6 +173,8 @@ private final class HandbackReloadProtocol: URLProtocol {
             (status, body, headers) = (200, json, ["ETag": etag])
         case .notModified:
             (status, body, headers) = (304, "", [:])
+        case .notFound:
+            (status, body, headers) = (404, "not found", [:])
         case .failure:
             client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
             return
