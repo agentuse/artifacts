@@ -243,20 +243,7 @@ struct MarkdownView: View {
         case .media(let url, let alt):
             MarkdownMedia(url: url, alt: alt)
         case .table(let header, let rows):
-            ScrollView(.horizontal, showsIndicators: false) {
-                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
-                    if !header.isEmpty {
-                        GridRow { ForEach(header.indices, id: \.self) { Text(header[$0]).font(.ui(.subheadline).weight(.semibold)) } }
-                        Divider().gridCellUnsizedAxes(.horizontal)
-                    }
-                    ForEach(rows.indices, id: \.self) { r in
-                        GridRow { ForEach(rows[r].indices, id: \.self) { Text(rows[r][$0]).font(.ui(.subheadline)) } }
-                    }
-                }
-                .padding(12)
-            }
-            .background(Studio.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Studio.line))
+            MarkdownTable(header: header, rows: rows)
         case .rule:
             Studio.line.frame(height: 1)
         }
@@ -283,6 +270,177 @@ struct MarkdownView: View {
         case 3: .serif(.title3)
         default: .ui(.headline)
         }
+    }
+}
+
+/// A table that fits its columns to the width and wraps the cells, as the
+/// viewer does. Only a table too wide even with every column down to its
+/// longest word scrolls sideways, with a shadow on each side that has more.
+/// It used to sit unwrapped in a scroll view with the indicators hidden, so
+/// the last column ran off the edge with nothing to say it was there.
+private struct MarkdownTable: View {
+    let header: [AttributedString]
+    let rows: [[AttributedString]]
+    @State private var width: CGFloat = 0
+    @State private var more = MoreEdges()
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static let inset: CGFloat = 12
+
+    private struct MoreEdges: Equatable {
+        var leading = false
+        var trailing = false
+    }
+
+    private var columns: Int { max(header.count, rows.map(\.count).max() ?? 0) }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            TableLayout(columns: columns, fitWidth: width - Self.inset * 2) {
+                if !header.isEmpty {
+                    ForEach(0..<columns, id: \.self) { cell(header, $0, bold: true) }
+                }
+                ForEach(rows.indices, id: \.self) { r in
+                    if r > 0 || !header.isEmpty {
+                        Studio.line.frame(height: 1).layoutValue(key: TableRule.self, value: true)
+                    }
+                    ForEach(0..<columns, id: \.self) { cell(rows[r], $0, bold: false) }
+                }
+            }
+            .padding(Self.inset)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollIndicatorsFlash(onAppear: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onScrollGeometryChange(for: MoreEdges.self) { geometry in
+            MoreEdges(
+                leading: geometry.contentOffset.x > 1,
+                trailing: geometry.contentOffset.x + geometry.containerSize.width < geometry.contentSize.width - 1
+            )
+        } action: { _, edges in
+            more = edges
+        }
+        .overlay(alignment: .leading) { edgeShadow(from: .leading).opacity(more.leading ? 1 : 0) }
+        .overlay(alignment: .trailing) { edgeShadow(from: .trailing).opacity(more.trailing ? 1 : 0) }
+        .animation(.easeOut(duration: 0.15), value: more)
+        .background(Studio.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Studio.line))
+    }
+
+    private func cell(_ row: [AttributedString], _ column: Int, bold: Bool) -> some View {
+        let text = column < row.count ? row[column] : AttributedString()
+        return Text(text)
+            .font(bold ? .ui(.subheadline).weight(.semibold) : .ui(.subheadline))
+            .layoutValue(key: LongestWord.self, value: Self.longestWord(text, bold: bold))
+    }
+
+    /// The narrowest a column can get without breaking a word. Hyphens don't
+    /// count as breaks, so an id like ST-B01-I01 stays on one line.
+    private static func longestWord(_ text: AttributedString, bold: Bool) -> CGFloat {
+        let font = UIFont.ui(.subheadline, weight: bold ? .semibold : .regular)
+        return String(text.characters)
+            .split(whereSeparator: \.isWhitespace)
+            .map { ceil((String($0) as NSString).size(withAttributes: [.font: font]).width) }
+            .max() ?? 0
+    }
+
+    private func edgeShadow(from edge: HorizontalEdge) -> some View {
+        let shade = Color.black.opacity(colorScheme == .dark ? 0.55 : 0.14)
+        return LinearGradient(
+            colors: [shade, .clear],
+            startPoint: edge == .leading ? .leading : .trailing,
+            endPoint: edge == .leading ? .trailing : .leading
+        )
+        .frame(width: 24)
+        .allowsHitTesting(false)
+    }
+}
+
+private struct TableRule: LayoutValueKey { static let defaultValue = false }
+private struct LongestWord: LayoutValueKey { static let defaultValue: CGFloat = 0 }
+
+/// Cells in rows of `columns`, with each `TableRule` view drawn across between
+/// rows. Columns keep their unwrapped width when the table fits `fitWidth`;
+/// otherwise each gives up width down to its longest word, in proportion to
+/// how much it has to give, the way a browser sizes a table. One too wide even
+/// then keeps every column at its longest word, and its scroll view scrolls.
+private struct TableLayout: Layout {
+    let columns: Int
+    let fitWidth: CGFloat
+    var columnSpacing: CGFloat = 16
+    var rowSpacing: CGFloat = 8
+
+    private struct Line {
+        let views: Range<Int>
+        let height: CGFloat
+        let isRule: Bool
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = columnWidths(subviews)
+        let width = widths.reduce(0, +) + columnSpacing * CGFloat(max(columns - 1, 0))
+        let height = lines(subviews, widths).reduce(0) { $0 + $1.height }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let widths = columnWidths(subviews)
+        var y = bounds.minY
+        for line in lines(subviews, widths) {
+            if line.isRule {
+                subviews[line.views.lowerBound].place(
+                    at: CGPoint(x: bounds.minX, y: y + rowSpacing),
+                    proposal: ProposedViewSize(width: bounds.width, height: 1)
+                )
+            } else {
+                var x = bounds.minX
+                for (column, index) in line.views.enumerated() {
+                    subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: widths[column], height: nil))
+                    x += widths[column] + columnSpacing
+                }
+            }
+            y += line.height
+        }
+    }
+
+    private func lines(_ subviews: Subviews, _ widths: [CGFloat]) -> [Line] {
+        var lines: [Line] = []
+        var start = 0
+        while start < subviews.count {
+            if subviews[start][TableRule.self] {
+                lines.append(Line(views: start..<start + 1, height: 1 + rowSpacing * 2, isRule: true))
+                start += 1
+                continue
+            }
+            let end = min(start + columns, subviews.count)
+            let height = (start..<end)
+                .map { subviews[$0].sizeThatFits(ProposedViewSize(width: widths[$0 - start], height: nil)).height }
+                .max() ?? 0
+            lines.append(Line(views: start..<end, height: height, isRule: false))
+            start = end
+        }
+        return lines
+    }
+
+    private func columnWidths(_ subviews: Subviews) -> [CGFloat] {
+        guard columns > 0 else { return [] }
+        var ideal = [CGFloat](repeating: 0, count: columns)
+        var least = [CGFloat](repeating: 0, count: columns)
+        var column = 0
+        for view in subviews where !view[TableRule.self] {
+            let width = ceil(view.sizeThatFits(.unspecified).width)
+            ideal[column] = max(ideal[column], width)
+            least[column] = max(least[column], min(width, view[LongestWord.self]))
+            column = (column + 1) % columns
+        }
+        let room = fitWidth - columnSpacing * CGFloat(columns - 1)
+        let idealSum = ideal.reduce(0, +)
+        let leastSum = least.reduce(0, +)
+        if fitWidth <= 0 || idealSum <= room { return ideal }
+        if leastSum >= room { return least }
+        let share = (room - leastSum) / (idealSum - leastSum)
+        return zip(least, ideal).map { $0 + ($1 - $0) * share }
     }
 }
 

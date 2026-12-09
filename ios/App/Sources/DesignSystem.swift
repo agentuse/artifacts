@@ -91,7 +91,7 @@ extension Font {
     /// New York: titles, section names, the ask's kind.
     static func serif(_ style: TextStyle) -> Font { ui(style, design: .serif).weight(.medium) }
 
-    private static func macSize(_ style: TextStyle) -> CGFloat {
+    fileprivate static func macSize(_ style: TextStyle) -> CGFloat {
         switch style {
         case .largeTitle: 30
         case .title: 25
@@ -104,6 +104,33 @@ extension Font {
         case .caption: 12
         case .caption2: 11
         @unknown default: 15
+        }
+    }
+}
+
+extension UIFont {
+    /// The UIKit twin of `Font.ui`, for measuring text before SwiftUI lays it out.
+    static func ui(_ style: Font.TextStyle, weight: Weight = .regular) -> UIFont {
+        let size = Platform.isMac ? Font.macSize(style) : preferredFont(forTextStyle: style.uiKit).pointSize
+        return systemFont(ofSize: size, weight: weight)
+    }
+}
+
+private extension Font.TextStyle {
+    var uiKit: UIFont.TextStyle {
+        switch self {
+        case .largeTitle: .largeTitle
+        case .title: .title1
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .body: .body
+        case .callout: .callout
+        case .subheadline: .subheadline
+        case .footnote: .footnote
+        case .caption: .caption1
+        case .caption2: .caption2
+        @unknown default: .body
         }
     }
 }
