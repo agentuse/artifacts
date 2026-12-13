@@ -151,9 +151,15 @@ struct ArtifactView: View {
         Link(destination: viewerURL) { headerIcon("safari") }
             .environment(\.openURL, OpenURLAction { _ in .systemAction })
             .accessibilityLabel("Open in the viewer")
-        ShareLink(item: viewerURL) { headerIcon("square.and.arrow.up") }
-            .accessibilityLabel("Share the viewer link")
+        if isImage {
+            ImageShareButton(url: client.storeURL(current), name: current.title)
+        } else {
+            ShareLink(item: viewerURL) { headerIcon("square.and.arrow.up") }
+                .accessibilityLabel("Share the viewer link")
+        }
     }
+
+    private var isImage: Bool { ["png", "jpg", "webp"].contains(current.type) }
 
     private var viewerURL: URL {
         apiPath == client.latestPath(current) ? client.permalink(current) : client.url("/a/\(AppLink.pathSegment(current.id))")

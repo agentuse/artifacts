@@ -46,6 +46,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
+        # The share sheet's Save Image on a full-screen image or an image artifact.
+        NSPhotoLibraryAddUsageDescription: Save images from your Inbox and artifacts to Photos.
         # artifacts://inbox/<id> and the like: the web Inbox's "Open in app" on
         # a Mac, where browsers such as Chrome never hand https links to apps.
         CFBundleURLTypes:

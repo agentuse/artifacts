@@ -102,6 +102,33 @@ struct InlineVideo: View {
     }
 }
 
+/// Shares the image itself, not its link, so the sheet offers Save Image to
+/// Photos. Dimmed until the file has loaded.
+struct ImageShareButton: View {
+    let url: URL
+    let name: String
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                let picture = Image(uiImage: image)
+                ShareLink(item: picture, preview: SharePreview(name, image: picture)) {
+                    Image(systemName: "square.and.arrow.up")
+                }
+            } else {
+                Image(systemName: "square.and.arrow.up").opacity(0.35)
+            }
+        }
+        .accessibilityLabel("Share or save the image")
+        .task(id: url) {
+            image = nil
+            guard let (data, _) = try? await URLSession.shared.data(from: url) else { return }
+            image = UIImage(data: data)
+        }
+    }
+}
+
 struct FullScreenImages: View {
     let handback: Handback
     let client: APIClient
@@ -163,6 +190,9 @@ struct FullScreenImages: View {
                         Button { Task { await annotate() } } label: { Image(systemName: "pencil.tip.crop.circle") }
                             .accessibilityLabel("Draw on this image for the agent")
                     }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    ImageShareButton(url: client.mediaURL(handback, start), name: handback.media?[safe: start]?.name ?? "Image")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
