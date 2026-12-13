@@ -70,8 +70,10 @@ final class FullscreenTests: XCTestCase {
         XCTAssertFalse(back.isHittable)
         attachScreenshot("Canvas fullscreen portrait")
         assertCanvasChromeFits(in: app, web: web, hasNotchedPhoneInsets: hasNotchedPhoneInsets, usesCoverRail: usesCoverRail)
-        web.buttons["Board"].tap()
-        web.buttons["Counter frame"].tap()
+        let frameLabel = web.buttons["Show Counter frame full screen"]
+        XCTAssertTrue(frameLabel.isHittable)
+        frameLabel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: -32, dy: 60)).tap()
         XCTAssertTrue(web.buttons["Zoom to frame"].exists)
         zoomIn(web)
         XCTAssertTrue(exit.exists, controlsState(in: app))
@@ -85,17 +87,18 @@ final class FullscreenTests: XCTestCase {
         XCTAssertLessThanOrEqual(exit.frame.maxX, app.frame.maxX - 12)
         attachScreenshot("Canvas reader exit at far right")
 
-        let enterFrame = web.buttons["Full screen"]
+        let readerExitPosition = exit.frame.origin
+        let enterFrame = web.buttons["Zoom to frame"]
         XCTAssertTrue(enterFrame.waitForExistence(timeout: 5))
         enterFrame.tap()
-        let frameDialog = web.otherElements.matching(NSPredicate(format: "label BEGINSWITH %@", "Counter frame, full screen")).firstMatch
-        incrementCounter(in: frameDialog, from: 0)
-        attachScreenshot("Canvas frame fullscreen")
-        XCTAssertTrue(exit.exists)
-        frameDialog.buttons["Exit frame full screen"].tap()
-        XCTAssertFalse(frameDialog.exists)
+        assertArtboardFullScreen(in: app, web: web, exit: exit)
+        incrementCounter(in: web, from: 0)
+        exit.tap()
         XCTAssertTrue(zoom.waitForExistence(timeout: 5))
-        XCTAssertTrue(exit.exists)
+        XCTAssertEqual(exit.label, "Exit reader full screen")
+        XCTAssertEqual(exit.frame.minX, readerExitPosition.x, accuracy: 2)
+        XCTAssertEqual(exit.frame.minY, readerExitPosition.y, accuracy: 2)
+        XCTAssertTrue(enterFrame.isHittable)
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(exit.exists)
         zoomIn(web)
@@ -104,6 +107,80 @@ final class FullscreenTests: XCTestCase {
         verifyLandscapeReentry(enter: enter, exit: exit, back: back)
         XCTAssertTrue(zoom.isHittable)
         attachScreenshot("Canvas reader after exit")
+    }
+
+    func testArtboardsFillScreenAndReturnToTheSameCanvas() throws {
+        let app = try openArtifact("Fullscreen canvas fixture")
+        let web = app.webViews.firstMatch
+        let exit = app.buttons["artifact-reader-exit"]
+        let back = app.buttons["Back"]
+        let counterFrame = web.buttons["Show Counter frame full screen"]
+        XCTAssertTrue(counterFrame.waitForExistence(timeout: 10))
+        zoomIn(web)
+        let boardZoom = zoomLevel(in: web).label
+        let counterFramePosition = counterFrame.frame
+        attachScreenshot("Two artboards on the canvas")
+
+        counterFrame.tap()
+        assertArtboardFullScreen(in: app, web: web, exit: exit)
+        let bottomLeft = exit.frame
+        incrementCounter(in: web, from: 0)
+        attachScreenshot("Counter artboard fills the iPhone")
+        dragToOppositeCorner(exit, in: app, screenshot: "Counter artboard with relocated exit")
+        let resetExit = app.coordinate(withNormalizedOffset: CGVector(
+            dx: (bottomLeft.midX - app.frame.minX) / app.frame.width,
+            dy: (bottomLeft.midY - app.frame.minY) / app.frame.height
+        ))
+        drag(exit, to: resetExit)
+        XCTAssertEqual(exit.frame.minX, bottomLeft.minX, accuracy: 4)
+        XCTAssertEqual(exit.frame.minY, bottomLeft.minY, accuracy: 4)
+        exit.tap()
+
+        XCTAssertTrue(exit.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(back.isHittable)
+        XCTAssertEqual(zoomLevel(in: web).label, boardZoom)
+        XCTAssertEqual(counterFrame.frame.minX, counterFramePosition.minX, accuracy: 2)
+        XCTAssertEqual(counterFrame.frame.minY, counterFramePosition.minY, accuracy: 2)
+
+        let overview = web.buttons["Overview frame"]
+        if !overview.exists { web.buttons["Board"].tap() }
+        overview.tap()
+        assertArtboardFullScreen(in: app, web: web, exit: exit)
+        XCTAssertTrue(web.staticTexts["Canvas overview"].isHittable)
+        attachScreenshot("Overview artboard fills the iPhone")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        assertArtboardFullScreen(in: app, web: web, exit: exit)
+        attachScreenshot("Overview artboard fills the iPhone in landscape")
+        XCUIDevice.shared.orientation = .portrait
+
+        web.links["Open interactive counter"].tap()
+        XCTAssertTrue(web.buttons["Count: 0"].waitForExistence(timeout: 5))
+        assertArtboardFullScreen(in: app, web: web, exit: exit)
+        exit.tap()
+
+        XCTAssertTrue(exit.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(back.isHittable)
+        XCTAssertTrue(overview.isHittable)
+        XCTAssertEqual(zoomLevel(in: web).label, boardZoom)
+        XCTAssertEqual(counterFrame.frame.minX, counterFramePosition.minX, accuracy: 2)
+        XCTAssertEqual(counterFrame.frame.minY, counterFramePosition.minY, accuracy: 2)
+        attachScreenshot("Original canvas restored after the artboards")
+    }
+
+    private func assertArtboardFullScreen(in app: XCUIApplication, web: XCUIElement, exit: XCUIElement) {
+        XCTAssertTrue(exit.waitForExistence(timeout: 5))
+        let frameExit = app.buttons.matching(NSPredicate(format: "label == %@", "Exit frame full screen"))
+        XCTAssertTrue(frameExit.firstMatch.waitForExistence(timeout: 5))
+        assertTouchTarget(exit, label: "Exit frame full screen")
+        XCTAssertEqual(frameExit.count, 1)
+        XCTAssertFalse(app.buttons["Back"].isHittable)
+        XCTAssertFalse(web.buttons["Fit page"].isHittable)
+        XCTAssertLessThan(exit.frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(exit.frame.midY, app.frame.midY)
+        XCTAssertEqual(web.frame.minX, app.frame.minX, accuracy: 2)
+        XCTAssertEqual(web.frame.minY, app.frame.minY, accuracy: 2)
+        XCTAssertEqual(web.frame.maxX, app.frame.maxX, accuracy: 2)
+        XCTAssertEqual(web.frame.maxY, app.frame.maxY, accuracy: 2)
     }
 
     private func openArtifact(_ title: String) throws -> XCUIApplication {

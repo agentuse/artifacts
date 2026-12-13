@@ -249,6 +249,7 @@ export const ARTIFACT_SCROLL_SHIM = `<script>
   // frame would zoom the whole viewer, toolbars and all. The board asks for it,
   // so ordinary HTML artifacts keep the browser's own zoom.
   let forwardZoom = false;
+  let forwardEscape = false;
   const postZoom = (factor, x, y) => {
     try { window.parent.postMessage({ type: "agentuse:zoom", factor, x, y }, "*"); } catch {}
   };
@@ -261,8 +262,16 @@ export const ARTIFACT_SCROLL_SHIM = `<script>
   };
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent || !event.data || event.data.type !== "agentuse:forward-zoom") return;
-    forwardZoom = true;
+    forwardZoom = event.data.forwardZoom !== false;
+    forwardEscape = event.data.forwardEscape === true;
     if (Array.isArray(event.data.frames)) boardFrames = new Set(event.data.frames.filter((f) => typeof f === "string"));
+  });
+  // Key events inside an opaque iframe never bubble to the reader's modal dialog.
+  window.addEventListener("keydown", (event) => {
+    if (!forwardEscape || event.defaultPrevented || event.isComposing || event.key !== "Escape") return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    window.parent.postMessage({ type: "agentuse:close-frame" }, "*");
   });
   window.addEventListener("click", (event) => {
     if (!boardFrames.size || event.defaultPrevented || event.button !== 0) return;

@@ -2422,51 +2422,21 @@ dialog.sheet::backdrop { background: rgba(20, 18, 15, 0.42); }
 .canvas-fullscreen {
   position: fixed;
   inset: 0;
-  z-index: 400;
-  display: flex;
-  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
   background: var(--ground);
-  animation: fade-in 120ms ease both;
 }
-.canvas-fullscreen-bar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 60px;
-  gap: 8px;
-  padding: env(safe-area-inset-top, 0px) 10px 0 20px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
+.canvas-frame-exit {
+  inset: auto auto calc(env(safe-area-inset-bottom, 0px) + 12px) calc(env(safe-area-inset-left, 0px) + 12px);
 }
-.canvas-fullscreen-bar .icon-btn { color: var(--fg); }
-.canvas-fullscreen-bar .icon-btn:disabled { opacity: 0.35; cursor: default; }
-.canvas-fullscreen-title { flex: 1; min-width: 0; overflow: hidden; font: 500 19px/1.2 var(--serif); white-space: nowrap; text-overflow: ellipsis; }
-.canvas-fullscreen-stage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  margin-bottom: env(safe-area-inset-bottom, 0px);
-  overflow: hidden;
-  touch-action: none;
-  overscroll-behavior: contain;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-.canvas-fullscreen-stage.zoomed { cursor: grab; }
-.canvas-fullscreen-stage.zoomed:active { cursor: grabbing; }
-/* Zoomed in, the frame is something to look around, not to use: input pans it. */
-.canvas-fullscreen-stage.zoomed .canvas-fullscreen-frame iframe { pointer-events: none; }
-.canvas-fullscreen-frame {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform-origin: 0 0;
-  will-change: transform;
-  overflow: hidden;
-  background: #fff;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.06);
-}
+[data-native-frame-exit] .canvas-frame-exit { display: none; }
+.canvas-fullscreen-frame { width: 100%; height: 100%; }
 .canvas-fullscreen-frame iframe,
 .canvas-fullscreen-frame img { display: block; width: 100%; height: 100%; border: none; object-fit: contain; }
 

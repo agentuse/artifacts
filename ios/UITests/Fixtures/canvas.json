@@ -3,7 +3,10 @@
   "pages": [
     {
       "name": "Board",
-      "frames": [{ "file": "counter.html", "title": "Counter frame", "width": 380, "height": 300 }]
+      "frames": [
+        { "file": "counter.html", "title": "Counter frame", "width": 380, "height": 300 },
+        { "file": "overview.html", "title": "Overview frame", "width": 380, "height": 300 }
+      ]
     }
   ]
 }

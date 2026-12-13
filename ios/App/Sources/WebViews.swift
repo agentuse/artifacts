@@ -202,8 +202,10 @@ struct ArtifactWebView: UIViewRepresentable {
             if message.name == "canvasControlFrames", message.frameInfo.isMainFrame,
                let controls = message.body as? [String: Any],
                let width = controls["width"] as? Double, let height = controls["height"] as? Double,
-               let rects = controls["rects"] as? [[Double]], let frameOpen = controls["frameOpen"] as? Bool {
-                keyboard.updateCanvasControls(rects, viewport: CGSize(width: width, height: height), frameOpen: frameOpen)
+               let rects = controls["rects"] as? [[Double]], let frameOpen = controls["frameOpen"] as? Bool,
+               let usesNativeFrameExit = controls["usesNativeFrameExit"] as? Bool {
+                keyboard.updateCanvasControls(rects, viewport: CGSize(width: width, height: height),
+                                              frameOpen: frameOpen, usesNativeFrameExit: usesNativeFrameExit)
                 return
             }
             guard message.name == "readerFocus", let focus = message.body as? [String: Any], let frame = focus["frame"] as? String,
@@ -367,6 +369,7 @@ final class ReaderWebKeyboard {
     private(set) var isEditing = false
     private(set) var canvasControlFrames: [CGRect] = []
     private(set) var canvasFrameOpen = false
+    private(set) var canvasUsesNativeFrameExit = false
     private(set) var hasWebFocus = false
     private var focusedFrame: String?
 
@@ -379,6 +382,7 @@ final class ReaderWebKeyboard {
         clearFocus()
         canvasControlFrames = []
         canvasFrameOpen = false
+        canvasUsesNativeFrameExit = false
     }
 
     fileprivate func clearFocus() {
@@ -397,8 +401,9 @@ final class ReaderWebKeyboard {
         }
     }
 
-    fileprivate func updateCanvasControls(_ rects: [[Double]], viewport: CGSize, frameOpen: Bool) {
-        canvasFrameOpen = frameOpen
+    fileprivate func updateCanvasControls(_ rects: [[Double]], viewport: CGSize, frameOpen: Bool, usesNativeFrameExit: Bool) {
+        if canvasFrameOpen != frameOpen { canvasFrameOpen = frameOpen }
+        if canvasUsesNativeFrameExit != usesNativeFrameExit { canvasUsesNativeFrameExit = usesNativeFrameExit }
         guard viewport.width.isFinite, viewport.height.isFinite, viewport.width > 0,
               viewport.height > 0, let webView, webView.window != nil else { return }
         let scaleX = webView.bounds.width / viewport.width
@@ -470,17 +475,21 @@ private enum CanvasReaderBridge {
           let inset = 0;
           let observed = [];
           let pending = false;
-          const frameExit = () => document.querySelector(
-            '.canvas-fullscreen-bar button[aria-label="Exit frame full screen"], .canvas-fullscreen-bar button[aria-label="Exit full screen"]'
+          const bridge = window.webkit.messageHandlers.canvasControlFrames;
+          if (bridge) document.documentElement.setAttribute("data-native-frame-exit", "");
+          const frameExit = (frame) => frame?.querySelector(
+            '.canvas-frame-exit, .canvas-fullscreen-bar button[aria-label="Exit frame full screen"], .canvas-fullscreen-bar button[aria-label="Exit full screen"]'
           );
           globalThis.closeCanvasReaderFrame = () => {
-            const exit = frameExit();
+            const exit = frameExit(document.querySelector(".canvas-fullscreen"));
             if (!exit) return false;
             exit.click();
             return true;
           };
           const update = () => {
-            const exit = frameExit();
+            const frame = document.querySelector(".canvas-fullscreen");
+            const exit = frameExit(frame);
+            const usesNativeFrameExit = exit?.matches(".canvas-frame-exit") === true;
             if (exit && exit.getAttribute("aria-label") !== "Exit frame full screen") {
               exit.setAttribute("aria-label", "Exit frame full screen");
             }
@@ -489,9 +498,9 @@ private enum CanvasReaderBridge {
               panel.style.top = inset ? (12 + inset) + "px" : "";
               panel.style.maxHeight = inset ? "calc(100% - " + (88 + inset) + "px)" : "";
             }
-            const bar = document.querySelector(".canvas-fullscreen-bar");
+            const bar = frame?.querySelector(".canvas-fullscreen-bar");
             if (bar) bar.style.paddingTop = inset ? inset + "px" : "";
-            const controls = bar ? [bar] : [panel, document.querySelector(".canvas-toolbar")].filter(Boolean);
+            const controls = (frame ? [bar] : [panel, document.querySelector(".canvas-toolbar")]).filter(Boolean);
             if (controls.length !== observed.length || controls.some((control, index) => control !== observed[index])) {
               resize.disconnect();
               controls.forEach(control => resize.observe(control));
@@ -501,8 +510,8 @@ private enum CanvasReaderBridge {
               const rect = control.getBoundingClientRect();
               return [rect.x, rect.y, rect.width, rect.height];
             });
-            window.webkit.messageHandlers.canvasControlFrames?.postMessage({
-              width: innerWidth, height: innerHeight, rects, frameOpen: !!bar
+            bridge?.postMessage({
+              width: innerWidth, height: innerHeight, rects, frameOpen: !!frame, usesNativeFrameExit
             });
           };
           const schedule = () => {

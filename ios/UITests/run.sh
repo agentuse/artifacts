@@ -20,7 +20,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 mkdir "$scratch/canvas"
-cp ios/UITests/Fixtures/counter.html ios/UITests/Fixtures/canvas.json "$scratch/canvas/"
+cp ios/UITests/Fixtures/counter.html ios/UITests/Fixtures/overview.html ios/UITests/Fixtures/canvas.json "$scratch/canvas/"
 run_artifacts() {
     env -i PATH="$PATH" AGENTUSE_ARTIFACTS_HOME="$scratch/store" node dist/bin.js "$@"
 }

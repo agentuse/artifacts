@@ -93,20 +93,24 @@ struct ArtifactView: View {
     private var isText: Bool { ["markdown", "text", "agentuse"].contains(current.type) }
     private var editingMacPage: Bool { Platform.isMac && !isText && webKeyboard.isEditing }
     private var subtitle: String { "\(current.projectName) · rev \(current.rev) · \(current.submittedAt.shortAge)" }
+    private var canvasFrameFullScreen: Bool {
+        current.type == "canvas" && current.purgedAt == nil && webKeyboard.canvasUsesNativeFrameExit
+    }
+    private var readerExpanded: Bool { isFullScreen || canvasFrameFullScreen }
     private var webOwnsEscape: Bool {
         !Platform.isMac && current.type == "canvas" && current.purgedAt == nil &&
             (isFullScreen || webKeyboard.canvasFrameOpen)
     }
     private var readerOwnsEscape: Bool {
         if Platform.isMac { return !editingMacPage }
-        return isFullScreen && (!webOwnsEscape || !webKeyboard.hasWebFocus)
+        return readerExpanded && (!webOwnsEscape || !webKeyboard.hasWebFocus)
     }
 
     var body: some View {
         Group {
             if Platform.isMac {
                 VStack(spacing: 0) {
-                    if !isFullScreen { macHeader }
+                    if !readerExpanded { macHeader }
                     content
                 }
                 // Canvas content fills the titlebar area. Its interactive top
@@ -117,9 +121,14 @@ struct ArtifactView: View {
             }
         }
         .overlay {
-            if isFullScreen {
-                ReaderFullScreenExit(reservedFrames: current.type == "canvas" ? webKeyboard.canvasControlFrames : [],
-                                     action: { isFullScreen = false }, onEscape: handleEscape)
+            if readerExpanded {
+                ReaderFullScreenExit(
+                    reservedFrames: current.type == "canvas" ? webKeyboard.canvasControlFrames : [],
+                    exitsCanvasFrame: canvasFrameFullScreen,
+                    action: exitFullScreen,
+                    onEscape: handleEscape
+                )
+                .id(canvasFrameFullScreen)
             }
         }
         .background {
@@ -133,7 +142,7 @@ struct ArtifactView: View {
             }
         }
         // Catalyst can also treat Escape as dismissal of the reader's cover.
-        .interactiveDismissDisabled(editingMacPage)
+        .interactiveDismissDisabled(editingMacPage || canvasFrameFullScreen)
         .task { await pollEntry() }
         .fullScreenCover(item: $sketchBase) { base in
             SketchEditor(base: base.image, action: "Send") { sketch in
@@ -164,6 +173,14 @@ struct ArtifactView: View {
                         self.notice = nil
                     }
             }
+        }
+    }
+
+    private func exitFullScreen() {
+        if canvasFrameFullScreen {
+            handleEscape()
+        } else {
+            isFullScreen = false
         }
     }
 
@@ -209,8 +226,8 @@ struct ArtifactView: View {
                 }
             }
         }
-        .statusBarHidden(isFullScreen)
-        .persistentSystemOverlays(isFullScreen ? .hidden : .automatic)
+        .statusBarHidden(readerExpanded)
+        .persistentSystemOverlays(readerExpanded ? .hidden : .automatic)
     }
 
     private func phoneReader(width: CGFloat, hasRail: Bool) -> some View {
@@ -219,9 +236,10 @@ struct ArtifactView: View {
         let hasRoomForTitle = toolbarWidth >= 6 * 44 + 2 * 6 + minimumInlineTitleWidth
         let inlineTitle = compactPortrait && !hasRail && hasRoomForTitle
         return content
-            .expandsIntoReaderRail(isFullScreen)
+            .expandsIntoReaderRail(readerExpanded)
+            .ignoresSafeArea(.container, edges: canvasFrameFullScreen ? .all : [])
             .safeAreaInset(edge: .top, spacing: 0) {
-                if compactPortrait && !inlineTitle && !isFullScreen {
+                if compactPortrait && !inlineTitle && !readerExpanded {
                     readerTitle
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
@@ -249,7 +267,7 @@ struct ArtifactView: View {
                     ToolbarItemGroup(placement: .topBarTrailing) { actions.labelStyle(.iconOnly) }
                 }
             }
-            .toolbar(isFullScreen ? .hidden : .visible, for: .navigationBar)
+            .toolbar(readerExpanded ? .hidden : .visible, for: .navigationBar)
     }
 
     private func compactReaderToolbar(width: CGFloat) -> some View {
@@ -429,8 +447,8 @@ struct ArtifactView: View {
                 url: current.type == "canvas" ? client.canvasURL(current) : client.storeURL(current),
                 bridgesTrackpad: current.type == "canvas" && Platform.isMac,
                 pageOwnsScrolling: current.type == "canvas",
-                fullBleed: isFullScreen && !Platform.isMac,
-                fillsMacTitlebar: isFullScreen && Platform.isMac,
+                fullBleed: readerExpanded && !Platform.isMac,
+                fillsMacTitlebar: readerExpanded && Platform.isMac,
                 keyboard: webKeyboard,
                 ownsEscape: webOwnsEscape,
                 onEscape: current.type == "canvas" ? handleEscape : nil,

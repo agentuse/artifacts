@@ -1,15 +1,25 @@
 import SwiftUI
 
 struct ReaderFullScreenExit: View {
-    var reservedFrames: [CGRect] = []
+    let reservedFrames: [CGRect]
+    let exitsCanvasFrame: Bool
     let action: () -> Void
     let onEscape: () -> Void
 
-    // New keys give existing installs the new default once, until the next drag.
-    @AppStorage("artifacts.readerExitX.v2") private var storedX = 0.0
-    @AppStorage("artifacts.readerExitY.v2") private var storedY = 1.0
+    @AppStorage private var storedX: Double
+    @AppStorage private var storedY: Double
     @GestureState private var drag = CGSize.zero
     @Namespace private var dragSpace
+
+    init(reservedFrames: [CGRect] = [], exitsCanvasFrame: Bool = false, action: @escaping () -> Void,
+         onEscape: @escaping () -> Void) {
+        self.reservedFrames = reservedFrames
+        self.exitsCanvasFrame = exitsCanvasFrame
+        self.action = action
+        self.onEscape = onEscape
+        _storedX = AppStorage(wrappedValue: 0, exitsCanvasFrame ? "artifacts.canvasFrameExitX" : "artifacts.readerExitX.v2")
+        _storedY = AppStorage(wrappedValue: 1, exitsCanvasFrame ? "artifacts.canvasFrameExitY" : "artifacts.readerExitY.v2")
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -17,41 +27,45 @@ struct ReaderFullScreenExit: View {
             let localControls = reservedFrames.map { $0.offsetBy(dx: -frame.minX, dy: -frame.minY) }
             let layout = ReaderFullScreenExitLayout(size: geometry.size, reservedFrames: localControls)
             let fraction = CGPoint(x: storedX, y: storedY)
-
-            Button(action: action) {
-                Image(systemName: "arrow.down.right.and.arrow.up.left")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Studio.ink)
-                    .frame(width: ReaderFullScreenExitLayout.buttonSize, height: ReaderFullScreenExitLayout.buttonSize)
-                    .background(Studio.ground.opacity(0.75), in: Circle())
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().strokeBorder(Studio.line))
-                    .shadow(color: .black.opacity(0.28), radius: 8, y: 2)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Exit reader full screen")
-            .accessibilityLabel("Exit reader full screen")
-            .accessibilityIdentifier("artifact-reader-exit")
-            .accessibilityHint("Drag to move")
-            .accessibilitySortPriority(1)
-            .accessibilityAction(.escape, onEscape)
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 6, coordinateSpace: .named(dragSpace))
-                    .updating($drag) { value, state, _ in state = value.translation }
-                    .onEnded { value in
-                        let center = layout.center(at: fraction, translatedBy: value.translation)
-                        let updated = layout.fraction(at: center, preserving: fraction)
-                        storedX = updated.x
-                        storedY = updated.y
-                    }
-            )
-            .position(layout.center(at: fraction, translatedBy: drag))
+            button
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 6, coordinateSpace: .named(dragSpace))
+                        .updating($drag) { value, state, _ in state = value.translation }
+                        .onEnded { value in
+                            let center = layout.center(at: fraction, translatedBy: value.translation)
+                            let updated = layout.fraction(at: center, preserving: fraction)
+                            storedX = updated.x
+                            storedY = updated.y
+                        }
+                )
+                .position(layout.center(at: fraction, translatedBy: drag))
         }
         .coordinateSpace(.named(dragSpace))
         // The saved position refers to physical screen edges in every language.
         .environment(\.layoutDirection, .leftToRight)
         .expandsIntoReaderRail(true)
+    }
+
+    private var button: some View {
+        let label = exitsCanvasFrame ? "Exit frame full screen" : "Exit reader full screen"
+        return Button(action: action) {
+            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Studio.ink)
+                .frame(width: ReaderFullScreenExitLayout.buttonSize, height: ReaderFullScreenExitLayout.buttonSize)
+                .background(Studio.ground.opacity(0.75), in: Circle())
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Studio.line))
+                .shadow(color: .black.opacity(0.28), radius: 8, y: 2)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("artifact-reader-exit")
+        .accessibilityHint("Drag to move")
+        .accessibilitySortPriority(1)
+        .accessibilityAction(.escape, onEscape)
     }
 }
 
