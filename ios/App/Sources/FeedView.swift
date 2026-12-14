@@ -5,6 +5,7 @@ import SwiftUI
 /// runs over what's loaded. Polled while the app is in front,
 /// like the web feed: a 304 costs one request and changes nothing.
 struct FeedView: View {
+    let openProject: String?
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var etag: String?
@@ -112,8 +113,8 @@ struct FeedView: View {
                 }
             }
             // Initial too: on a phone this tab may first appear because a project link opened it.
-            .onChange(of: model.openProject, initial: true) { _, id in
-                guard let id else { return }
+            .onChange(of: openProject, initial: true) { _, id in
+                guard let id, model.openProject == id else { return }
                 project = id
                 tag = nil
                 query = ""

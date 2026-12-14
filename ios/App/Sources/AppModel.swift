@@ -99,6 +99,7 @@ final class AppModel {
 
     func open(handbackId: String) {
         closeReaders()
+        openProject = nil
         openRequest = handbackId
     }
 
@@ -151,6 +152,7 @@ final class AppModel {
             open(handbackId: id)
         case .project(let id):
             closeReaders()
+            openRequest = nil
             openProject = id
         case .artifact(let apiPath):
             guard let client else { return }

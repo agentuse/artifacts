@@ -4,6 +4,7 @@ import SwiftUI
 /// them side by side where there's room (iPad, iPhone Duo open like a book)
 /// and pushes the handback on a phone, the same split as the web Inbox.
 struct InboxView: View {
+    let openRequest: String?
     @Environment(AppModel.self) private var model
     @State private var selection: String?
     @State private var showAllDone = false
@@ -53,9 +54,9 @@ struct InboxView: View {
             guard sizeClass == .regular, selection == nil, model.openRequest == nil, let first = order.first else { return }
             selection = first.id
         }
-        // A tapped notification opens its handback.
-        .onChange(of: model.openRequest, initial: true) { _, id in
-            guard let id else { return }
+        // A viewer link or tapped notification opens its handback.
+        .onChange(of: openRequest, initial: true) { _, id in
+            guard let id, model.openRequest == id else { return }
             selection = id
             model.openRequest = nil
         }

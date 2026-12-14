@@ -67,6 +67,12 @@ struct RootView: View {
             }
             // Viewer links the app is associated with (universal links).
             .onOpenURL { url in Task { await model.open(url) } }
+            .onChange(of: model.openRequest, initial: true) { _, id in
+                if id != nil { tab = .inbox }
+            }
+            .onChange(of: model.openProject, initial: true) { _, id in
+                if id != nil { tab = .artifacts }
+            }
             .modifier(LinkErrorAlert(model: model, inReader: false))
     }
 
@@ -91,13 +97,16 @@ struct RootView: View {
             // Inbox. iOS only shows it once; after that this just re-registers,
             // which keeps the Mac's copy of the token current.
             .task { _ = await PushPermission.request() }
-            .onChange(of: model.openRequest) { _, id in
-                if id != nil { tab = .inbox }
-            }
-            .onChange(of: model.openProject) { _, id in
-                if id != nil { tab = .artifacts }
-            }
         }
+    }
+
+    // A hidden tab can already be mounted. Hand it the request once it is selected.
+    private var inbox: some View {
+        InboxView(openRequest: tab == .inbox ? model.openRequest : nil)
+    }
+
+    private var feed: some View {
+        FeedView(openProject: tab == .artifacts ? model.openProject : nil)
     }
 
     @ViewBuilder private var tabs: some View {
@@ -106,8 +115,8 @@ struct RootView: View {
                 MacHeader(tab: $tab, waiting: model.waiting.count)
                 // All three stay alive, so switching keeps the open handback and scroll.
                 ZStack {
-                    page(.inbox) { InboxView() }
-                    page(.artifacts) { FeedView() }
+                    page(.inbox) { inbox }
+                    page(.artifacts) { feed }
                     page(.settings) { SettingsView() }
                 }
             }
@@ -119,11 +128,11 @@ struct RootView: View {
         } else {
             TabView(selection: $tab) {
                 SwiftUI.Tab("Inbox", systemImage: "tray", value: Tab.inbox) {
-                    InboxView()
+                    inbox
                 }
                 .badge(model.waiting.count)
                 SwiftUI.Tab("Artifacts", systemImage: "square.grid.2x2", value: Tab.artifacts) {
-                    FeedView()
+                    feed
                 }
                 SwiftUI.Tab("Settings", systemImage: "gearshape", value: Tab.settings) {
                     SettingsView()
