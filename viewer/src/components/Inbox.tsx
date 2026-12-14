@@ -158,7 +158,7 @@ function useInboxKeys(enabled: boolean, onMove: (step: number) => void, detail: 
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.fullscreenElement || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       // Typing needs every key. A focused row, button or link keeps Enter for
       // itself, but j/k and 1–4 still work, so the list can be driven from it.

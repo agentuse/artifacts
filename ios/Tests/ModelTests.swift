@@ -38,6 +38,20 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(list.handbacks[2].visualEntry?.slug, "report")
     }
 
+    func testChoiceVideoRemainsPlayableWithoutRepeatingImageThumbnailsOrGalleryClips() throws {
+        let card = """
+        {"id":"hb_media","projectId":"p","projectName":"test","createdAt":"2026-11-13T18:34:00Z",
+         "status":"decide","title":"Clips","summary":"Compare","did":[],"links":[],"replies":[],"state":"open",
+         "asks":[{"id":"q","kind":"choice","question":"Which?","options":[
+           {"id":"a","label":"A","media":0},{"id":"b","label":"B","media":1},{"id":"c","label":"C","media":2}]}],
+         "media":[{"name":"a.mp4","type":"video","bytes":10},{"name":"b.png","type":"image","bytes":10},
+                  {"name":"c.mp4","type":"video","bytes":10}],
+         "blocks":[{"type":"gallery","media":[2]}]}
+        """
+        let handback = try JSONDecoder.api.decode(Handback.self, from: Data(card.utf8))
+        XCTAssertEqual(handback.looseMedia, [0])
+    }
+
     @MainActor
     func testGroupsMatchTheWebInbox() throws {
         let list = try JSONDecoder.api.decode(HandbackList.self, from: Data(sample.utf8))

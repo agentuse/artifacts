@@ -186,6 +186,7 @@ function HtmlBody(props: { entry: FeedEntry; comments?: FrameComments }) {
         ref={frameRef}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
         allow="clipboard-write"
+        allowFullScreen
         src={src}
         title={entry.title}
         onLoad={sendPickMode}

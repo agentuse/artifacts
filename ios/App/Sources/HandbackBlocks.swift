@@ -116,7 +116,11 @@ extension Handback {
 
     var looseMedia: [Int] {
         var used = Set((blocks ?? []).flatMap(\.mediaUsed))
-        for ask in asks { for option in ask.options { if let m = option.media { used.insert(m) } } }
+        for option in asks.flatMap(\.options) {
+            if let index = option.media, media?[safe: index]?.type == .image {
+                used.insert(index)
+            }
+        }
         return (media ?? []).indices.filter { !used.contains($0) }
     }
 }
@@ -136,10 +140,13 @@ struct BlockView: View {
             }
         case .gallery(let media, let caption):
             MediaMosaic(handback: handback, client: client, indexes: media, caption: caption, open: open)
-        case .compare(let before, let after, let caption) where handback.isPurged(before) || handback.isPurged(after):
-            MediaMosaic(handback: handback, client: client, indexes: [before, after], caption: caption, open: open)
         case .compare(let before, let after, let caption):
-            CompareSlider(before: client.mediaURL(handback, before), after: client.mediaURL(handback, after), caption: caption, base: client.base)
+            if [before, after].allSatisfy({ handback.media?[safe: $0]?.type == .image && !handback.isPurged($0) }) {
+                CompareSlider(before: client.mediaURL(handback, before), after: client.mediaURL(handback, after), caption: caption, base: client.base)
+            } else {
+                let indexes = before == after ? [before] : [before, after]
+                MediaMosaic(handback: handback, client: client, indexes: indexes, caption: caption, open: open)
+            }
         case .stats(let stats):
             StatsView(stats: stats)
         case .bars(let title, let items):
@@ -203,14 +210,14 @@ struct MediaMosaic: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if videos.count == 1, let i = videos.first {
-                InlineVideo(url: client.mediaURL(handback, i))
-                    .accessibilityLabel(all[i].name)
+                let url = client.mediaURL(handback, i)
+                InlineVideo(url: url, layout: .gallery, label: all[i].name).id(url)
             } else if videos.count > 1 {
                 // Side by side where the column is wide enough (iPad, Mac), stacked on a phone.
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 8)], spacing: 8) {
                     ForEach(videos, id: \.self) { i in
-                        InlineVideo(url: client.mediaURL(handback, i), height: nil)
-                            .accessibilityLabel(all[i].name)
+                        let url = client.mediaURL(handback, i)
+                        InlineVideo(url: url, layout: .tile, label: all[i].name).id(url)
                     }
                 }
             }
@@ -434,8 +441,8 @@ struct ItemsView: View {
                 ForEach(items, id: \.self) { item in
                     VStack(alignment: .leading, spacing: 4) {
                         if let m = item.media, handback.media?[safe: m]?.type == .video, !handback.isPurged(m) {
-                            InlineVideo(url: client.mediaURL(handback, m), height: nil)
-                                .accessibilityLabel(item.title)
+                            let url = client.mediaURL(handback, m)
+                            InlineVideo(url: url, layout: .tile, label: item.title).id(url)
                         } else if let m = item.media, !handback.isPurged(m) {
                             Button { open(m) } label: {
                                 Color.clear.aspectRatio(5 / 4, contentMode: .fit)

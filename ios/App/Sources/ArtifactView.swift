@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 extension View {
@@ -53,8 +54,8 @@ private struct ReaderToolbarCapsule: ViewModifier {
 
 /// The reader polls the requested revision or permalink. Full screen changes
 /// the surrounding controls while the same document or web view stays mounted.
-/// HTML, images, PDFs and media load the stored file the viewer serves;
-/// markdown and text are fetched and shown natively. The client is passed in
+/// Video files share the native player used by Markdown and Inbox clips.
+/// WebKit remains the fallback for formats AVKit cannot load. The client is passed in
 /// rather than read from the environment: on the Mac, reading the app model
 /// here crashed on open ("No Observable object of type AppModel found").
 struct ArtifactView: View {
@@ -68,8 +69,10 @@ struct ArtifactView: View {
     @State private var webKeyboard = ReaderWebKeyboard()
     @State private var handlingCanvasEscape = false
     @State private var webEntry: FeedEntry?
+    @State private var webVideoID: String?
+    @State private var preparedVideo: AVPlayer?
     private let apiPath: String
-    @State private var webReloadID = 0
+    @State private var mediaReloadID = 0
     @State private var entryETag: String?
     @State private var entryRequest: UUID?
     @State private var webLoading = false
@@ -107,6 +110,7 @@ struct ArtifactView: View {
             (isFullScreen || webKeyboard.canvasFrameOpen)
     }
     private var readerOwnsEscape: Bool {
+        if webKeyboard.elementFullScreen { return false }
         if Platform.isMac { return !editingMacPage }
         return readerExpanded && (!webOwnsEscape || !webKeyboard.hasWebFocus)
     }
@@ -126,7 +130,7 @@ struct ArtifactView: View {
             }
         }
         .overlay {
-            if readerExpanded {
+            if readerExpanded && !webKeyboard.elementFullScreen {
                 ReaderFullScreenExit(
                     reservedFrames: current.type == "canvas" ? webKeyboard.canvasControlFrames : [],
                     exitsCanvasFrame: canvasFrameFullScreen,
@@ -134,6 +138,7 @@ struct ArtifactView: View {
                     onEscape: handleEscape,
                     onFrameStep: { webKeyboard.stepCanvasFrame($0) }
                 )
+                .padding(.bottom, current.type == "video" ? 52 : 0)
                 .id(canvasFrameFullScreen)
             }
         }
@@ -148,7 +153,7 @@ struct ArtifactView: View {
             }
         }
         // Catalyst can also treat Escape as dismissal of the reader's cover.
-        .interactiveDismissDisabled(editingMacPage || canvasFrameFullScreen)
+        .interactiveDismissDisabled(editingMacPage || canvasFrameFullScreen || webKeyboard.elementFullScreen)
         .task { await pollEntry() }
         .reloadCommand { await refreshEntry(force: true) }
         .fullScreenCover(item: $sketchBase) { base in
@@ -192,6 +197,7 @@ struct ArtifactView: View {
     }
 
     private func handleEscape() {
+        guard !webKeyboard.elementFullScreen else { return }
         guard current.type == "canvas" else {
             leaveReaderLayer()
             return
@@ -430,7 +436,7 @@ struct ArtifactView: View {
                     keyboard: webKeyboard,
                     ownsEscape: webOwnsEscape,
                     onEscape: entry.type == "canvas" ? handleEscape : nil,
-                    reloadID: webReloadID, loading: $webLoading, loadError: $error,
+                    reloadID: mediaReloadID, loading: $webLoading, loadError: $error,
                     onLoad: { if webEntry?.id == entry.id { current = entry } }
                 )
             }
@@ -468,6 +474,14 @@ struct ArtifactView: View {
             .frame(maxWidth: 420)
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if current.type == "video", webEntry?.id != current.id {
+            InlineVideo(url: client.storeURL(current), layout: .reader, label: current.title, preparedPlayer: preparedVideo) {
+                guard webEntry == nil else { return }
+                preparedVideo = nil
+                webVideoID = current.id
+                webEntry = current
+            }
+            .id("\(current.id):\(mediaReloadID)")
         } else if current.isText {
             ScrollView {
                 Group {
@@ -536,8 +550,23 @@ struct ArtifactView: View {
                 document = parsed
                 text = parsed == nil ? source : nil
             }
-            if entry.usesWebView {
-                if force { webReloadID += 1 }
+            // Keep the playing revision on screen while AVKit buffers the next one.
+            if entry.type == "video", entry.purgedAt == nil, current.id != entry.id, webVideoID != entry.id {
+                let item = AVPlayerItem(url: client.storeURL(entry))
+                let player = AVPlayer(playerItem: item)
+                for await status in item.publisher(for: \.status).values where status != .unknown {
+                    guard entryRequest == request, !Task.isCancelled else { return }
+                    if status == .failed { webVideoID = entry.id }
+                    else { preparedVideo = player }
+                    break
+                }
+                guard entryRequest == request, !Task.isCancelled else { return }
+            } else if force || entry.type != "video" || entry.purgedAt != nil {
+                preparedVideo = nil
+            }
+            if force { mediaReloadID += 1 }
+            let usesWebView = entry.usesWebView || (entry.id == webVideoID && entry.purgedAt == nil)
+            if usesWebView {
                 // Keep the displayed revision until its replacement finishes navigating.
                 webEntry = entry
                 if current.id == entry.id { current = entry }
@@ -546,7 +575,7 @@ struct ArtifactView: View {
                 current = entry
                 webLoading = false
             }
-            if force || !entry.usesWebView { error = nil }
+            if force || !usesWebView { error = nil }
             entryETag = fresh.etag
             if !pinning { pinned = fresh.pinned }
         } catch {
@@ -566,5 +595,5 @@ struct ArtifactView: View {
 
 private extension FeedEntry {
     var isText: Bool { ["markdown", "text", "agentuse"].contains(type) }
-    var usesWebView: Bool { !isText && purgedAt == nil }
+    var usesWebView: Bool { !isText && type != "video" && purgedAt == nil }
 }

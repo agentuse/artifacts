@@ -274,7 +274,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc; restoreKey?: str
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+      if (document.fullscreenElement || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
       if (e.key === "Escape" && selectedRef.current != null) {
         // Before the detail page's own Escape, which would leave the artifact.
         e.preventDefault();
@@ -655,14 +655,23 @@ function FrameContent(props: {
   const iframe = useRef<HTMLIFrameElement>(null);
   const configureFrame = useCallback(() => {
     if (!props.interactive) return;
+    // Let a full-screen player handle seek, Escape and zoom. Restore the
+    // artboard's shortcuts when the same iframe returns to the board.
+    const expanded = document.fullscreenElement === iframe.current;
     iframe.current?.contentWindow?.postMessage({
       type: "agentuse:forward-zoom",
+      forwardZoom: !expanded,
       frames: props.links ?? [],
-      readerKeys: props.readerKeys,
-      forwardEscape: !!props.readerKeys && !document.documentElement.hasAttribute("data-native-frame-exit"),
+      readerKeys: expanded ? [] : props.readerKeys,
+      forwardEscape: !expanded && !!props.readerKeys && !document.documentElement.hasAttribute("data-native-frame-exit"),
     }, "*");
   }, [props.interactive, props.links, props.readerKeys]);
-  useEffect(configureFrame, [configureFrame]);
+  useEffect(() => {
+    if (!iframe.current || !props.interactive) return;
+    configureFrame();
+    document.addEventListener("fullscreenchange", configureFrame);
+    return () => document.removeEventListener("fullscreenchange", configureFrame);
+  }, [configureFrame, props.interactive]);
 
   if (props.frame.kind === "image") {
     return (
@@ -682,6 +691,7 @@ function FrameContent(props: {
       src={src}
       title={props.frame.title}
       sandbox={props.interactive ? FRAME_SANDBOX : ""}
+      allowFullScreen={props.interactive}
       tabIndex={props.interactive ? undefined : -1}
       ref={iframe}
       onLoad={configureFrame}
@@ -731,7 +741,7 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: V
         applyView((v) => updates.reduce((next, apply) => apply(next), v));
       });
     };
-    const active = () => optionsRef.current.active();
+    const active = () => !document.fullscreenElement && optionsRef.current.active();
     const local = (e: { clientX: number; clientY: number }) => {
       const rect = el.getBoundingClientRect();
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };

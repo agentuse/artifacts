@@ -7,12 +7,9 @@ struct ViewingMedia: Identifiable {
     var id: Int { index }
 }
 
-/// Left, Right and Escape for the full-screen images. A SwiftUI shortcut never
-/// fired on the Mac: the cover doesn't take the keyboard's first responder there,
-/// and arrow keys go to scrolling first. This controller takes first responder
-/// when the cover appears and claims the keys ahead of the system.
-struct PagerKeys: UIViewControllerRepresentable {
-    let onStep: (Int) -> Void
+/// Catalyst covers need a first responder to handle Escape and image paging keys.
+private struct MediaKeys: UIViewControllerRepresentable {
+    var onStep: ((Int) -> Void)?
     let onClose: () -> Void
 
     func makeUIViewController(context: Context) -> Controller { Controller() }
@@ -23,7 +20,7 @@ struct PagerKeys: UIViewControllerRepresentable {
     }
 
     final class Controller: UIViewController {
-        var onStep: (Int) -> Void = { _ in }
+        var onStep: ((Int) -> Void)?
         var onClose: () -> Void = {}
 
         override var canBecomeFirstResponder: Bool { true }
@@ -34,11 +31,12 @@ struct PagerKeys: UIViewControllerRepresentable {
         }
 
         override var keyCommands: [UIKeyCommand]? {
-            [
-                command(UIKeyCommand.inputLeftArrow, #selector(previousImage)),
-                command(UIKeyCommand.inputRightArrow, #selector(nextImage)),
-                command(UIKeyCommand.inputEscape, #selector(close)),
-            ]
+            var keys = [command(UIKeyCommand.inputEscape, #selector(close))]
+            if onStep != nil {
+                keys.append(command(UIKeyCommand.inputLeftArrow, #selector(previousImage)))
+                keys.append(command(UIKeyCommand.inputRightArrow, #selector(nextImage)))
+            }
+            return keys
         }
 
         private func command(_ input: String, _ action: Selector) -> UIKeyCommand {
@@ -47,14 +45,14 @@ struct PagerKeys: UIViewControllerRepresentable {
             return command
         }
 
-        @objc private func previousImage() { onStep(-1) }
-        @objc private func nextImage() { onStep(1) }
+        @objc private func previousImage() { onStep?(-1) }
+        @objc private func nextImage() { onStep?(1) }
         @objc private func close() { onClose() }
     }
 }
 
-/// AVKit's own player controller, because SwiftUI's VideoPlayer has no full screen button.
-struct PlayerView: UIViewControllerRepresentable {
+/// Keep AVKit's standard playback and route controls in both presentations.
+private struct PlayerView: UIViewControllerRepresentable {
     let player: AVPlayer?
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
@@ -70,35 +68,207 @@ struct PlayerView: UIViewControllerRepresentable {
             controller.player = player
         }
     }
+
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
+        controller.player = nil
+    }
 }
 
 /// An inline player at the panel's width, with a button to go full screen.
 struct InlineVideo: View {
+    enum Layout {
+        case reader, markdown, gallery, tile
+
+        var showsTransport: Bool { self == .reader || self == .markdown }
+    }
+
     let url: URL
-    /// nil sizes it 16:9 to its column instead, for videos side by side.
-    var height: CGFloat? = 360
+    let layout: Layout
+    let label: String
+    var preparedPlayer: AVPlayer?
+    var onLoadFailure: (() -> Void)?
     @State private var player: AVPlayer?
+    @State private var ready = false
+    @State private var isFullScreen = false
 
     var body: some View {
-        sized(PlayerView(player: player).frame(maxWidth: .infinity))
-            .background(Color.black)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .onAppear {
-                if player == nil {
-                    player = AVPlayer(url: url)
+        VStack(spacing: 0) {
+            // Give only the visible controller the player. The playback bar and
+            // both presentations keep the same item, position and audio state.
+            sized(PlayerView(player: isFullScreen ? nil : player).frame(maxWidth: .infinity))
+                .accessibilityLabel(videoLabel)
+                .overlay(alignment: .topTrailing) {
+                    if !layout.showsTransport, ready {
+                        VideoExpandButton { isFullScreen = true }
+                            .background(.black.opacity(0.65), in: Circle())
+                            .padding(6)
+                    }
+                }
+            if layout.showsTransport, let player, let item = player.currentItem {
+                PlaybackBar(player: player, item: item) { isFullScreen = true }
+                    .disabled(!ready)
+            }
+        }
+        .background(Color.black)
+        .clipShape(RoundedRectangle(cornerRadius: layout == .reader ? 0 : 12))
+        .background {
+            if let item = player?.currentItem {
+                Color.clear.onReceive(item.publisher(for: \.status)) { status in
+                    ready = status == .readyToPlay
+                    if status == .failed {
+                        isFullScreen = false
+                        onLoadFailure?()
+                    }
                 }
             }
-            .onDisappear { player?.pause() }
+        }
+        .overlay {
+            if layout == .reader && !ready { ProgressView().tint(.white) }
+        }
+        .onAppear {
+            if player == nil { player = preparedPlayer ?? AVPlayer(url: url) }
+        }
+        .onDisappear {
+            if !isFullScreen { player?.pause() }
+        }
+        .fullScreenCover(isPresented: $isFullScreen) {
+            if let player {
+                FullScreenVideo(player: player, label: videoLabel)
+            }
+        }
     }
+
+    private var videoLabel: String { label.isEmpty ? "Video" : label }
 
     /// aspectRatio(nil) would size the player from its ideal size, which is
     /// zero on the Mac, so a fixed height must not go through it at all.
     @ViewBuilder private func sized(_ view: some View) -> some View {
-        if let height {
-            view.frame(height: height)
-        } else {
-            view.aspectRatio(16 / 9, contentMode: .fit)
+        switch layout {
+        case .reader: view.frame(maxHeight: .infinity)
+        case .gallery: view.frame(height: 360)
+        case .markdown, .tile: view.aspectRatio(16 / 9, contentMode: .fit)
         }
+    }
+}
+
+private struct VideoExpandButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .accessibilityLabel("Full Screen Video")
+        .accessibilityIdentifier("video-enter-full-screen")
+    }
+}
+
+private struct FullScreenVideo: View {
+    let player: AVPlayer
+    let label: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        PlayerView(player: player)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityLabel(label)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Button { dismiss() } label: {
+                    Text("Done")
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .foregroundStyle(.white)
+                .accessibilityIdentifier("video-exit-full-screen")
+                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .ignoresSafeArea(.container, edges: .horizontal)
+            .background { MediaKeys(onClose: { dismiss() }) }
+            .background { Color.black.ignoresSafeArea() }
+            .statusBarHidden()
+            .blocksReloadCommand()
+    }
+}
+
+/// AVKit can hide its whole overlay even before the first play. Keep inline
+/// transport available while leaving its full-screen and AirPlay UI intact.
+private struct PlaybackBar: View {
+    let player: AVPlayer
+    let item: AVPlayerItem
+    let openFullScreen: () -> Void
+    @State private var playing = false
+    @State private var muted = false
+    @State private var position: Double = 0
+    @State private var duration: Double = 0
+    @State private var scrubbing = false
+    @State private var timeObserver: Any?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: togglePlayback) {
+                Image(systemName: playing ? "pause.fill" : "play.fill")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(playing ? "Pause" : "Play")
+
+            Text(Duration.seconds(position).formatted(.time(pattern: .minuteSecond)))
+                .font(.ui(.caption).monospacedDigit())
+                .accessibilityHidden(true)
+            Slider(value: Binding(get: { min(position, duration) }, set: seek),
+                   in: 0...(duration > 0 ? duration : 1), onEditingChanged: { scrubbing = $0 })
+                .disabled(duration == 0)
+                .accessibilityLabel("Playback position")
+                .accessibilityValue("\(Int(position)) of \(Int(duration)) seconds")
+
+            Button { player.isMuted.toggle() } label: {
+                Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(muted ? "Unmute" : "Mute")
+
+            VideoExpandButton(action: openFullScreen)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .tint(.white)
+        .environment(\.colorScheme, .dark)
+        .padding(.horizontal, 4)
+        .onReceive(player.publisher(for: \.timeControlStatus)) { playing = $0 != .paused }
+        .onReceive(player.publisher(for: \.isMuted)) { muted = $0 }
+        .onReceive(item.publisher(for: \.duration)) { duration = $0.seconds.isFinite ? max(0, $0.seconds) : 0 }
+        .onAppear {
+            timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { time in
+                if !scrubbing, time.seconds.isFinite { position = max(0, time.seconds) }
+            }
+        }
+        .onDisappear {
+            if let timeObserver { player.removeTimeObserver(timeObserver) }
+            timeObserver = nil
+        }
+    }
+
+    private func togglePlayback() {
+        if playing {
+            player.pause()
+        } else {
+            if duration > 0, player.currentTime() >= item.duration { player.seek(to: .zero) }
+            player.play()
+        }
+    }
+
+    private func seek(to seconds: Double) {
+        position = seconds
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 }
 
@@ -175,7 +345,7 @@ struct FullScreenImages: View {
                 if let now { start = now }
             }
             .overlay(alignment: .bottom) { pageDots }
-            .background { PagerKeys(onStep: step, onClose: { dismiss() }) }
+            .background { MediaKeys(onStep: step, onClose: { dismiss() }) }
             .background(Color.black)
             .ignoresSafeArea(edges: .bottom)
             .navigationBarTitleDisplayMode(.inline)

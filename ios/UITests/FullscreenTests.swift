@@ -210,6 +210,9 @@ final class FullscreenTests: XCTestCase {
         let titleField = web.textFields["Counter label"]
         XCTAssertTrue(titleField.waitForExistence(timeout: 5))
         titleField.tap()
+        // A cold simulator can still be bringing up the input session when
+        // the tap returns. A connected hardware keyboard may keep it hidden.
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 4)
         let valueBeforeTyping = titleField.value as? String
         titleField.typeKey(XCUIKeyboardKey(rawValue: "x"), modifierFlags: [])
         let deliveredHardwareKey = titleField.value as? String != valueBeforeTyping
@@ -221,6 +224,95 @@ final class FullscreenTests: XCTestCase {
         XCTAssertTrue(deliveredHardwareKey)
         titleField.typeKey(.rightArrow, modifierFlags: [])
         XCTAssertTrue(web.staticTexts["Canvas overview"].waitForExistence(timeout: 5))
+    }
+
+    func testVideoFileReturnsToExpandedReader() throws {
+        let app = try openArtifact("Video file fixture")
+        app.buttons["artifact-reader-enter"].tap()
+        try verifyVideo(in: app, name: "File")
+        XCTAssertTrue(app.buttons["artifact-reader-exit"].waitForExistence(timeout: 4))
+        app.buttons["artifact-reader-exit"].tap()
+        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 4))
+    }
+
+    func testVideoMarkdown() throws {
+        let app = try openArtifact("Video Markdown fixture")
+        try verifyVideo(in: app, name: "Markdown")
+    }
+
+    private func verifyVideo(in app: XCUIApplication, name: String) throws {
+        let expand = app.buttons["video-enter-full-screen"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 6))
+        let slider = app.sliders["Playback position"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        let play = try XCTUnwrap(app.buttons.matching(identifier: "Play").allElementsBoundByIndex.last)
+        play.tap()
+        XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 4))
+        attachScreenshot(name + " inline")
+        expand.tap()
+        let done = app.buttons["video-exit-full-screen"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        attachScreenshot(name + " full screen")
+        XCTAssertGreaterThan(done.frame.midX, app.frame.maxX - 65)
+        done.tap()
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        attachScreenshot(name + " restored")
+        XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testVideoHTML() throws {
+        let app = try openArtifact("Video HTML fixture")
+        app.buttons["artifact-reader-enter"].tap()
+        try verifyWebVideo(in: app, name: "HTML")
+    }
+
+    func testVideoCanvas() throws {
+        let app = try openArtifact("Video canvas fixture")
+        let frame = app.webViews.buttons["Show Test pattern full screen"]
+        XCTAssertTrue(frame.waitForExistence(timeout: 8))
+        frame.tap()
+        try verifyWebVideo(in: app, name: "Canvas")
+    }
+
+    private func verifyWebVideo(in app: XCUIApplication, name: String) throws {
+        let expand = app.webViews.buttons["Expand clip"].firstMatch
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        attachScreenshot(name + " inline")
+        expand.tap()
+        let exit = app.buttons["Close Button"].firstMatch
+        if !exit.waitForExistence(timeout: 2) {
+            // The system player hides its controls during playback.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(exit.waitForExistence(timeout: 3))
+        attachScreenshot(name + " full screen controls")
+        exit.tap()
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        XCTAssertTrue(exit.waitForNonExistence(timeout: 5))
+        attachScreenshot(name + " restored")
+        let readerExit = app.buttons["artifact-reader-exit"]
+        XCTAssertTrue(readerExit.waitForExistence(timeout: 5))
+        readerExit.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 5))
+    }
+
+    func testVideoInbox() throws {
+        let server = try XCTUnwrap(ProcessInfo.processInfo.environment["ARTIFACTS_UI_TEST_SERVER"])
+        let app = XCUIApplication()
+        app.launchArguments = ["-artifacts.baseURL", server, "-artifacts.tab", "inbox"]
+        app.launch()
+        let title = app.staticTexts["Inbox video fixture"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        title.tap()
+        let expand = app.buttons["video-enter-full-screen"].firstMatch
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        attachScreenshot("Inbox inline")
+        expand.tap()
+        let done = app.buttons["video-exit-full-screen"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        attachScreenshot("Inbox full screen")
+        done.tap()
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
     }
 
     private func assertArtboardFullScreen(in app: XCUIApplication, web: XCUIElement, exit: XCUIElement) {

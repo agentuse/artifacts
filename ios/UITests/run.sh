@@ -24,6 +24,23 @@ cp ios/UITests/Fixtures/counter.html ios/UITests/Fixtures/overview.html ios/UITe
 run_artifacts() {
     env -i PATH="$PATH" AGENTUSE_ARTIFACTS_HOME="$scratch/store" node dist/bin.js "$@"
 }
+# The same moving test pattern as a file, two bundle types, an artboard and an Inbox clip.
+clip=ios/UITests/Fixtures/pattern.mp4
+mkdir "$scratch/html" "$scratch/markdown" "$scratch/board"
+for folder in html markdown board; do cp "$clip" "$scratch/$folder/"; done
+cp ios/UITests/Fixtures/video.html "$scratch/html/index.html"
+cp ios/UITests/Fixtures/video.html "$scratch/board/"
+printf '![Test pattern](pattern.mp4)\n' > "$scratch/markdown/index.md"
+cat > "$scratch/board/canvas.json" <<'JSON'
+{"pages":[{"name":"Clips","frames":[{"file":"video.html","title":"Test pattern","width":640,"height":540}]}]}
+JSON
+run_artifacts submit "$scratch/html" --title "Video HTML fixture" --new
+run_artifacts submit "$scratch/board" --title "Video canvas fixture" --new
+run_artifacts submit "$scratch/markdown" --title "Video Markdown fixture" --new
+run_artifacts submit "$clip" --title "Video file fixture" --new
+printf '%s\n' '{"status":"done","agent":"test","title":"Inbox video fixture","summary":"Test pattern"}' > "$scratch/card.json"
+run_artifacts handback "$scratch/card.json" --media "$clip"
+
 run_artifacts submit ios/UITests/Fixtures/counter.html --title "Fullscreen HTML fixture" --new
 run_artifacts submit "$scratch/canvas" --title "Fullscreen canvas fixture" --new
 

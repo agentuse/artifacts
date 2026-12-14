@@ -89,7 +89,7 @@ export function Detail(props: {
   const onBack = props.onBack;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || document.fullscreenElement) return;
       // The sheets are modal <dialog>s: Escape closes them natively.
       if (detailsOpen || commentsOpen) return;
       if (pickingElement) {

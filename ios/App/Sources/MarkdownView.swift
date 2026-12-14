@@ -1,4 +1,3 @@
-import AVKit
 import SwiftUI
 
 /// A markdown artifact drawn natively, close to what the web viewer shows:
@@ -454,7 +453,7 @@ private struct MarkdownMedia: View {
     var body: some View {
         Group {
             if isVideo {
-                MarkdownVideo(url: url, label: alt).id(url)
+                InlineVideo(url: url, layout: .markdown, label: alt).id(url)
             } else {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image {
@@ -471,98 +470,5 @@ private struct MarkdownMedia: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 14))
-    }
-}
-
-private struct MarkdownVideo: View {
-    let url: URL
-    let label: String
-    @State private var player: AVPlayer?
-
-    var body: some View {
-        VStack(spacing: 0) {
-            PlayerView(player: player)
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .accessibilityLabel(label)
-            if let player, let item = player.currentItem {
-                PlaybackBar(player: player, item: item)
-            }
-        }
-        .background(Color.black)
-        .onAppear {
-            if player == nil { player = AVPlayer(url: url) }
-        }
-        .onDisappear { player?.pause() }
-    }
-}
-
-/// AVKit can hide its whole overlay even before the first play. Keep inline
-/// transport available while leaving its full-screen and AirPlay UI intact.
-private struct PlaybackBar: View {
-    let player: AVPlayer
-    let item: AVPlayerItem
-    @State private var playing = false
-    @State private var muted = false
-    @State private var position: Double = 0
-    @State private var duration: Double = 0
-    @State private var scrubbing = false
-    @State private var timeObserver: Any?
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Button(action: togglePlayback) {
-                Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(playing ? "Pause" : "Play")
-
-            Text(Duration.seconds(position).formatted(.time(pattern: .minuteSecond)))
-                .font(.ui(.caption).monospacedDigit())
-                .accessibilityHidden(true)
-            Slider(value: Binding(get: { min(position, duration) }, set: seek),
-                   in: 0...(duration > 0 ? duration : 1), onEditingChanged: { scrubbing = $0 })
-                .disabled(duration == 0)
-                .accessibilityLabel("Playback position")
-                .accessibilityValue("\(Int(position)) of \(Int(duration)) seconds")
-
-            Button { player.isMuted.toggle() } label: {
-                Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(muted ? "Unmute" : "Mute")
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white)
-        .tint(.white)
-        .environment(\.colorScheme, .dark)
-        .padding(.horizontal, 4)
-        .onReceive(player.publisher(for: \.timeControlStatus)) { playing = $0 != .paused }
-        .onReceive(player.publisher(for: \.isMuted)) { muted = $0 }
-        .onReceive(item.publisher(for: \.duration)) { duration = $0.seconds.isFinite ? max(0, $0.seconds) : 0 }
-        .onAppear {
-            timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { time in
-                if !scrubbing, time.seconds.isFinite { position = max(0, time.seconds) }
-            }
-        }
-        .onDisappear {
-            if let timeObserver { player.removeTimeObserver(timeObserver) }
-            timeObserver = nil
-        }
-    }
-
-    private func togglePlayback() {
-        if playing {
-            player.pause()
-        } else {
-            if duration > 0, player.currentTime() >= item.duration { player.seek(to: .zero) }
-            player.play()
-        }
-    }
-
-    private func seek(to seconds: Double) {
-        position = seconds
-        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 }

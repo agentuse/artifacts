@@ -168,6 +168,7 @@ struct ArtifactWebView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
+        config.preferences.isElementFullscreenEnabled = true
         if keyboard != nil && (Platform.isMac || onEscape != nil) {
             config.userContentController.add(context.coordinator, contentWorld: .defaultClient, name: "readerFocus")
             config.userContentController.addUserScript(WKUserScript(
@@ -439,7 +440,7 @@ final class ReaderWebView: WKWebView {
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        if action == #selector(escapeReader) { return readerOwnsEscape }
+        if action == #selector(escapeReader) { return readerOwnsEscape && fullscreenState == .notInFullscreen }
         return super.canPerformAction(action, withSender: sender)
     }
 
@@ -479,6 +480,8 @@ final class ReaderWebView: WKWebView {
 @Observable
 final class ReaderWebKeyboard {
     private(set) weak var webView: WKWebView?
+    private(set) var elementFullScreen = false
+    @ObservationIgnored private var fullscreenObservation: NSKeyValueObservation?
     private(set) var isEditing = false
     private(set) var canvasControlFrames: [CGRect] = []
     private(set) var canvasFrameOpen = false
@@ -488,6 +491,13 @@ final class ReaderWebKeyboard {
 
     fileprivate func attach(to view: WKWebView) {
         webView = view
+        // WebKit presents a player over the reader. Let it own dismissal
+        // through both transitions, even when a canvas frame is underneath.
+        fullscreenObservation = view.observe(\.fullscreenState, options: [.initial, .new]) { [weak self] view, _ in
+            MainActor.assumeIsolated {
+                self?.elementFullScreen = view.fullscreenState != .notInFullscreen
+            }
+        }
         resetDocument()
     }
 
@@ -538,7 +548,7 @@ final class ReaderWebKeyboard {
         // JavaScript round trip. Keep that press at the frame layer.
         let hadOpenFrame = canvasFrameOpen
         let closed = try? await webView.evaluateJavaScript(
-            "globalThis.closeCanvasReaderFrame?.() ?? false", in: nil, in: .defaultClient
+            "globalThis.closeCanvasReaderFrame?.() ?? false", in: nil, contentWorld: .defaultClient
         )
         return hadOpenFrame || closed as? Bool == true
     }
@@ -574,7 +584,7 @@ final class ReaderWebKeyboard {
     // Forward real presses from all frames to the same native dismissal.
     fileprivate static let escapeScript = """
         window.addEventListener("keydown", (event) => {
-          if (event.isTrusted && event.key === "Escape" &&
+          if (!document.fullscreenElement && event.isTrusted && event.key === "Escape" &&
               !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
             if (window.top === window && document.querySelector(".canvas-fullscreen")) {
               event.preventDefault();

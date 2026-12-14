@@ -38,7 +38,10 @@ export function mediaShownElsewhere(h: Handback): Set<number> {
     else if (b.type === "items") b.items.forEach((it) => it.media !== undefined && used.add(it.media));
   }
   for (const ask of h.asks) {
-    if (ask.kind !== "text") ask.options.forEach((o) => o.media !== undefined && used.add(o.media));
+    // Only images appear on option buttons. Keep video attachments playable above.
+    if (ask.kind !== "text") ask.options.forEach((o) => {
+      if (o.media !== undefined && h.media?.[o.media]?.type === "image") used.add(o.media);
+    });
   }
   return used;
 }
@@ -295,8 +298,8 @@ function Block(props: { handback: Handback; block: HandbackBlock; onOpen: (i: nu
     case "gallery":
       return <Mosaic handback={h} media={b.media} caption={b.caption} onOpen={props.onOpen} />;
     case "compare":
-      if (isPurged(h, b.before) || isPurged(h, b.after)) {
-        return <Mosaic handback={h} media={[b.before, b.after]} caption={b.caption} onOpen={props.onOpen} />;
+      if ([b.before, b.after].some((i) => isPurged(h, i) || h.media?.[i]?.type === "video")) {
+        return <Mosaic handback={h} media={[...new Set([b.before, b.after])]} caption={b.caption} onOpen={props.onOpen} />;
       }
       return <CompareSlider handback={h} before={b.before} after={b.after} caption={b.caption} />;
     case "stats":
