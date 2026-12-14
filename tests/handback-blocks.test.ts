@@ -69,6 +69,25 @@ describe("handback blocks", () => {
     expect(fs.existsSync(path.join(root, "handbacks.jsonl"))).toBe(false);
   });
 
+  it("stores a diff block as the computed diff and rejects one with no text or an over-long side", async () => {
+    const h = await postHandback({
+      status: "fyi",
+      title: "Script changes",
+      summary: "One edit.",
+      blocks: [{ type: "diff", title: "Graduation", note: "One line.", before: "Intro.\n\nOur program helps.", after: "Intro.\n\nWhen it's ready, our program helps." }],
+    }, { cwd: project });
+    expect(h.hasBlocks).toBe(true);
+    const stored = JSON.parse(fs.readFileSync(path.join(root, "handback-blocks", `${h.id}.json`), "utf8"));
+    expect(stored[0]).toMatchObject({ type: "diff", title: "Graduation", note: "One line.", removed: 1, added: 4 });
+    expect(stored[0].paragraphs[0]).toEqual({ kind: "same", text: "Intro." });
+    expect(stored[0].before).toBeUndefined();
+
+    await expect(postHandback({ ...decide, blocks: [{ type: "diff", before: "", after: " " }] }, { cwd: project }))
+      .rejects.toThrow(/blocks\[0\] needs before or after text/);
+    await expect(postHandback({ ...decide, blocks: [{ type: "diff", before: "x".repeat(8001), after: "y" }] }, { cwd: project }))
+      .rejects.toThrow(/before is 8001 characters; the limit is 8000/);
+  });
+
   it("records a checklist step by step and tells the agent which steps broke", async () => {
     const h = await postHandback({
       status: "test",

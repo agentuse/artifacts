@@ -1935,6 +1935,33 @@ dialog.sheet::backdrop { background: rgba(20, 18, 15, 0.42); }
 .hbx-callout.warn { background: var(--wait-bg); color: var(--wait); }
 .hbx-callout.bad { background: var(--failed-bg); color: var(--failed); }
 
+/* Diff block: removed struck through on a red tint, added on a green tint, unchanged text dimmed or folded. */
+.hbx-diff-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.hbx-diff-hd .hbx-h { margin-bottom: 0; }
+.hbx-diff-n { flex: none; font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.hbx-diff-n .del { color: var(--failed); font-weight: 600; }
+.hbx-diff-n .ins { color: var(--good); font-weight: 600; }
+.hbx-diff-note { margin: 4px 0 0; font-size: 14.5px; line-height: 1.45; color: var(--slate); }
+.hbx-diff-body { margin-top: 10px; padding: 0 18px; border-radius: 16px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.hbx-diff-p { margin: 0; padding: 12px 0; font-size: 16px; line-height: 1.6; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
+.hbx-diff-p + .hbx-diff-p, .hbx-diff-fold + .hbx-diff-p, .hbx-diff-p + .hbx-diff-fold { border-top: 1px solid var(--line); }
+.hbx-diff-p.ctx { color: var(--mute); }
+.hbx-diff-p del { color: var(--failed); background: var(--failed-bg); text-decoration: line-through; text-decoration-thickness: 1px; border-radius: 3px; padding: 0 1px; }
+.hbx-diff-p ins { color: var(--good); background: var(--good-bg); text-decoration: none; border-radius: 3px; padding: 0 1px; }
+.hbx-diff-p del + ins { margin-left: 2px; }
+.hbx-diff-p.del, .hbx-diff-p.ins { margin: 0 -18px; padding: 12px 18px 12px 15px; border-left: 3px solid; }
+.hbx-diff-p.del del { text-decoration-color: color-mix(in srgb, var(--failed) 50%, transparent); }
+.hbx-diff-p.del { border-left-color: var(--failed); background: var(--failed-bg); }
+.hbx-diff-p.ins { border-left-color: var(--good); background: var(--good-bg); }
+.hbx-diff-p.del del, .hbx-diff-p.ins ins { background: none; padding: 0; }
+.hbx-diff-p.del + .hbx-diff-p.del, .hbx-diff-p.ins + .hbx-diff-p.ins, .hbx-diff-p.del + .hbx-diff-p.ins { border-top: 1px solid var(--surface); }
+.hbx-diff-fold { display: block; width: calc(100% + 36px); margin: 0 -18px; min-height: 44px; padding: 10px 18px; border: 0; background: var(--wash); color: var(--slate); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.hbx-diff-fold::before { content: "⋯  "; color: var(--mute); }
+.hbx-diff-fold.removed { background: var(--failed-bg); color: var(--failed); box-shadow: inset 3px 0 0 var(--failed); }
+.hbx-diff-fold.removed::before { content: "−  "; color: inherit; }
+.hbx-diff-fold:hover { color: var(--ink); }
+.hbx-diff-same { margin: 0; padding: 12px 0; color: var(--mute); font-size: 15px; }
+
 .hbx-links { display: flex; flex-direction: column; border-radius: 18px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
 .hbx-link { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 16px; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; }
 .hbx-link:first-child { border-top: none; }

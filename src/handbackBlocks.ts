@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CliError } from "./errors.js";
 import { handbackBlocksPath } from "./paths.js";
+import { diffText, type DiffParagraph } from "./textDiff.js";
 
 /**
  * The components a handback is composed from, drawn by the Inbox and the
@@ -23,7 +24,9 @@ export type HandbackBlock =
   | { type: "items"; items: { title: string; text?: string; media?: number; recommended?: boolean }[] }
   | { type: "facts"; items: { label: string; value: string }[] }
   | { type: "timeline"; title?: string; items: { text: string; when?: string }[] }
-  | { type: "callout"; tone: Tone | "info"; title: string; text?: string };
+  | { type: "callout"; tone: Tone | "info"; title: string; text?: string }
+  /** Posted as before/after text; stored as the diff, so both clients draw the same one. */
+  | { type: "diff"; title?: string; note?: string; removed: number; added: number; paragraphs: DiffParagraph[] };
 
 type Tone = "good" | "bad" | "warn";
 
@@ -38,12 +41,15 @@ export const BLOCKS_GUIDE =
   "items {items:[{title, text?, media?, recommended?}] 1–6}: swipeable cards (concepts, results); " +
   "facts {items:[{label ≤24, value ≤140}] 1–8}; timeline {title?, items:[{text, when?}] 1–8}; " +
   "callout {tone: info|good|warn|bad, title ≤80, text? ≤280}: something blocked or risky. " +
+  "diff {title? ≤80, before ≤8000, after ≤8000, note? ≤280}: text changes (a script, copy, a doc) drawn word by word, " +
+  "removed struck through and added highlighted, unchanged paragraphs folded; one block per document. " +
   "Media not used by a block shows as a gallery at the top.";
 
-export const BLOCK_TYPES = ["text", "gallery", "compare", "stats", "bars", "items", "facts", "timeline", "callout"] as const;
+export const BLOCK_TYPES = ["text", "gallery", "compare", "stats", "bars", "items", "facts", "timeline", "callout", "diff"] as const;
 const MAX_BLOCKS = 12;
-/** Blocks live in their own file, but stay small enough to read at a glance. */
-export const MAX_BLOCKS_BYTES = 24 * 1024;
+/** Blocks live in their own file. Diff blocks carry whole documents, so the cap leaves room for a few scripts. */
+export const MAX_BLOCKS_BYTES = 96 * 1024;
+const MAX_DIFF_SIDE = 8000;
 
 function bad(message: string): never {
   throw new CliError("INVALID_INPUT", `handback: ${message}`);
@@ -182,6 +188,17 @@ function parseBlock(raw: unknown, i: number, mediaCount: number): HandbackBlock 
         title: str(b.title, `${f}.title`, 80)!,
         ...opt("text", str(b.text, `${f}.text`, 280, { optional: true })),
       };
+    case "diff": {
+      const before = str(b.before, `${f}.before`, MAX_DIFF_SIDE, { optional: true, multiline: true }) ?? "";
+      const after = str(b.after, `${f}.after`, MAX_DIFF_SIDE, { optional: true, multiline: true }) ?? "";
+      if (!before && !after) bad(`${f} needs before or after text`);
+      return {
+        type: "diff",
+        ...opt("title", str(b.title, `${f}.title`, 80, { optional: true })),
+        ...opt("note", str(b.note, `${f}.note`, 280, { optional: true })),
+        ...diffText(before, after),
+      };
+    }
     default:
       bad(`${f}.type must be one of ${BLOCK_TYPES.join(", ")}`);
   }

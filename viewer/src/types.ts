@@ -140,7 +140,15 @@ export type HandbackBlock =
   | { type: "items"; items: { title: string; text?: string; media?: number; recommended?: boolean }[] }
   | { type: "facts"; items: { label: string; value: string }[] }
   | { type: "timeline"; title?: string; items: { text: string; when?: string }[] }
-  | { type: "callout"; tone: Tone | "info"; title: string; text?: string };
+  | { type: "callout"; tone: Tone | "info"; title: string; text?: string }
+  | { type: "diff"; title?: string; note?: string; removed: number; added: number; paragraphs: DiffParagraph[] };
+
+/** A paragraph of a diff block, computed by src/textDiff.ts when the handback was posted. */
+export type DiffParagraph =
+  | { kind: "same"; text: string }
+  | { kind: "edit"; parts: { op: "eq" | "del" | "ins"; text: string }[] }
+  | { kind: "del"; text: string }
+  | { kind: "ins"; text: string };
 
 export interface Handback {
   id: string;

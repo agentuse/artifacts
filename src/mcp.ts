@@ -44,7 +44,7 @@ const HANDBACK_DESCRIPTION =
   "Hand the thread back to the user when you finish or need them. It reaches their phone, so keep it short: " +
   "status (decide, test, access, failed, fyi, done), title ≤60, summary ≤140 (the notification text: what you did and what you need), " +
   "did (≤5 lines), and for decide/test/access at least one ask. Attach the screenshots or recordings the work produced " +
-  "in media. Then compose the card from blocks (stats, compare slider, bars, callout…, see the blocks field): the user " +
+  "in media. Then compose the card from blocks (stats, compare slider, bars, callout, diff for text changes…, see the blocks field): the user " +
   "reads that, not your terminal. Options are drawn as cards, so give each a detail or pros/cons instead of repeating " +
   "them in a block; a steps ask becomes a checklist the user marks step by step. Text only is fine for done and fyi. " +
   "Use attach for a longer or scripted report. A new handback replaces your previous open one. " +

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowUp, Check, ChevronLeft, ChevronRight, CircleCheck, Info, Leaf, MoveHorizontal, OctagonAlert, X } from "lucide-react";
 import { postHandbackReplies, type ReplyAnswer } from "../api";
 import { SketchImage } from "./SketchImage";
-import type { Handback, HandbackAsk, HandbackBlock, HandbackOption, HandbackReply, StepResult } from "../types";
+import type { DiffParagraph, Handback, HandbackAsk, HandbackBlock, HandbackOption, HandbackReply, StepResult } from "../types";
 
 /**
  * The parts a handback is drawn from: the agent's components (blocks), its
@@ -187,6 +187,99 @@ function CompareSlider(props: { handback: Handback; before: number; after: numbe
   );
 }
 
+type DiffRow =
+  | { kind: "para"; index: number; context: boolean }
+  | { kind: "fold"; from: number; count: number }
+  | { kind: "removed"; from: number; count: number; words: number };
+
+/** A rewrite removes many paragraphs at once; past this many in a row they fold, so the new text comes first. */
+const FOLD_REMOVED = 3;
+const wordsIn = (text: string) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+/**
+ * Changed paragraphs, each with one unchanged neighbour either side (dimmed)
+ * for context; longer unchanged stretches fold into a button, so a long
+ * script with two edits reads in a glance. Long runs of removed paragraphs
+ * fold too, behind a button that says how much went.
+ */
+function diffRows(paragraphs: DiffParagraph[], open: Set<number>): DiffRow[] {
+  const changed = (k: number) => paragraphs[k] !== undefined && paragraphs[k]!.kind !== "same";
+  const near = (i: number) => changed(i - 1) || changed(i + 1);
+  const rows: DiffRow[] = [];
+  let i = 0;
+  while (i < paragraphs.length) {
+    let dels = i;
+    while (dels < paragraphs.length && paragraphs[dels]!.kind === "del" && !open.has(dels)) dels++;
+    if (dels - i >= FOLD_REMOVED) {
+      const words = paragraphs.slice(i, dels).reduce((n, p) => n + (p.kind === "del" ? wordsIn(p.text) : 0), 0);
+      rows.push({ kind: "removed", from: i, count: dels - i, words });
+      i = dels;
+      continue;
+    }
+    if (paragraphs[i]!.kind !== "same" || near(i) || open.has(i)) {
+      rows.push({ kind: "para", index: i, context: paragraphs[i]!.kind === "same" });
+      i++;
+      continue;
+    }
+    let end = i;
+    while (end < paragraphs.length && paragraphs[end]!.kind === "same" && !near(end) && !open.has(end)) end++;
+    if (end - i === 1) rows.push({ kind: "para", index: i, context: true });
+    else rows.push({ kind: "fold", from: i, count: end - i });
+    i = end;
+  }
+  return rows;
+}
+
+function DiffBlock(props: { block: Extract<HandbackBlock, { type: "diff" }> }) {
+  const { title, note, removed, added, paragraphs } = props.block;
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const unchanged = removed === 0 && added === 0;
+  const rows = unchanged ? [] : diffRows(paragraphs, open);
+  return (
+    <section className="hbx-diff" aria-label={title ? `Changes to ${title}` : "Changes"}>
+      <div className="hbx-diff-hd">
+        <h3 className="hbx-h">{title ?? "Changes"}</h3>
+        {!unchanged && (
+          <span className="hbx-diff-n" aria-label={`${removed} words removed, ${added} words added`}>
+            <span className="del">−{removed}</span> <span className="ins">+{added}</span> words
+          </span>
+        )}
+      </div>
+      {note && <p className="hbx-diff-note">{note}</p>}
+      <div className="hbx-diff-body">
+        {unchanged && <p className="hbx-diff-same">No changes.</p>}
+        {rows.map((row) => {
+          if (row.kind === "fold" || row.kind === "removed") {
+            return (
+              <button
+                key={`f${row.from}`}
+                type="button"
+                className={"hbx-diff-fold" + (row.kind === "removed" ? " removed" : "")}
+                onClick={() => setOpen((prev) => new Set([...prev, ...Array.from({ length: row.count }, (_, k) => row.from + k)]))}
+              >
+                {row.kind === "removed" ? `${row.count} paragraphs removed (${row.words} words)` : `${row.count} unchanged paragraphs`}
+              </button>
+            );
+          }
+          const p = paragraphs[row.index]!;
+          if (p.kind === "edit") {
+            return (
+              <p key={row.index} className="hbx-diff-p edit">
+                {p.parts.map((part, k) =>
+                  part.op === "del" ? <del key={k}>{part.text}</del> : part.op === "ins" ? <ins key={k}>{part.text}</ins> : <span key={k}>{part.text}</span>,
+                )}
+              </p>
+            );
+          }
+          if (p.kind === "del") return <p key={row.index} className="hbx-diff-p del"><span className="sr-only">Removed: </span><del>{p.text}</del></p>;
+          if (p.kind === "ins") return <p key={row.index} className="hbx-diff-p ins"><span className="sr-only">Added: </span><ins>{p.text}</ins></p>;
+          return <p key={row.index} className={"hbx-diff-p same" + (row.context ? " ctx" : "")}>{p.text}</p>;
+        })}
+      </div>
+    </section>
+  );
+}
+
 const CALLOUT_ICON = { info: Info, good: CircleCheck, warn: AlertTriangle, bad: OctagonAlert } as const;
 
 function Block(props: { handback: Handback; block: HandbackBlock; onOpen: (i: number) => void }) {
@@ -274,6 +367,8 @@ function Block(props: { handback: Handback; block: HandbackBlock; onOpen: (i: nu
           </ol>
         </section>
       );
+    case "diff":
+      return <DiffBlock block={b} />;
     case "callout": {
       const Icon = CALLOUT_ICON[b.tone];
       return (
