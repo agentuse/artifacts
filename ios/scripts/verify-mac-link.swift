@@ -14,6 +14,9 @@ let expected = URL(fileURLWithPath: arguments[1]).resolvingSymlinksInPath()
 let configuration = NSWorkspace.OpenConfiguration()
 configuration.requiresUniversalLinks = arguments.count == 3
 configuration.activates = false
+// Activation and error UI are independent. A missing handler must return an
+// error to the probe, even when nobody is there to dismiss a system dialog.
+configuration.promptsUserIfNeeded = false
 NSWorkspace.shared.open(link, configuration: configuration) { app, error in
     if let error {
         fputs("LaunchServices failed: \(error as NSError)\n", stderr)
