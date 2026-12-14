@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, ExternalLink, Focus, Layers, Maximize2, Minus, Plus, Scan, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Layers, Maximize2, Minimize2, Minus, Plus, Scan } from "lucide-react";
 import { bundleUrl, fetchText } from "../api";
 import {
   fitView,
@@ -19,7 +19,6 @@ import {
 import type { FeedEntry } from "../types";
 
 const FIT_PADDING = 48;
-const FRAME_FIT_PADDING = 24;
 /** Live pages a board keeps at once (see liveFrames); a phone's web view has far less memory than a Mac's. */
 const MAX_LIVE_FRAMES = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches ? 6 : 12;
 const MIN_LABEL_WIDTH = 56;
@@ -44,10 +43,7 @@ const CLICK_SLOP = 4;
 const FRAME_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
 const PREVIEW_HEIGHT = 200;
 const PREVIEW_LIVE_FRAMES = 6;
-/** A small frame shown full screen may grow, but not into a blur. */
-const MAX_FULLSCREEN_SCALE = 2;
-/** Matches .canvas-fullscreen-stage's padding. */
-const STAGE_PADDING = 16;
+type FrameTarget = { page: string; index: number };
 
 /** The last good canvas.json stays on screen while the next revision's loads, so a resubmit never flashes. */
 function useCanvasDoc(entry: FeedEntry): { doc: CanvasDoc | null; error: string | null } {
@@ -130,17 +126,15 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
   const [pageName, setPageName] = useState(() => pageFromHash(window.location.hash));
   const pageIndex = Math.max(0, doc.pages.findIndex((p) => p.name === pageName));
   const page = doc.pages[pageIndex]!;
-  const pageNameRef = useRef(page.name);
-  pageNameRef.current = page.name;
   const { frames, onImageLoad } = useFrameHeights(page.frames);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const size = useSize(viewportRef);
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [selected, setSelected] = useState<number | null>(null);
-  const [fullscreen, setFullscreen] = useState<number | null>(null);
-  const fullscreenRef = useRef(fullscreen);
-  fullscreenRef.current = fullscreen;
+  const [fullscreen, setFullscreen] = useState<FrameTarget | null>(null);
+  const fullscreenPage = fullscreen && doc.pages.find((p) => p.name === fullscreen.page);
+  const fullscreenFrame = fullscreen && fullscreenPage?.frames[fullscreen.index];
   const [panelOpen, setPanelOpen] = useState(() => window.matchMedia("(min-width: 800px)").matches);
   const live = useRef({ page: "", frames: new Set<number>() });
   const fittedPage = useRef<string | null>(null);
@@ -155,26 +149,19 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
   framesRef.current = frames;
   const notesRef = useRef(page.notes);
   notesRef.current = page.notes;
-  /** A link in another page's frame switches page first, then lands here. */
-  const pendingFrame = useRef<number | null>(null);
 
   const panelOpenRef = useRef(panelOpen);
   panelOpenRef.current = panelOpen;
-  const fitTo = useCallback((rect: Rect | null, padding: number) => {
+  const fitPage = useCallback(() => {
     const viewport = sizeRef.current;
-    if (!rect || !viewport) return;
-    // An open panel covers the board's left edge; fit beside it when there's room to.
+    const bounds = pageBounds(framesRef.current, notesRef.current);
+    if (!bounds || !viewport) return;
     const left = panelOpenRef.current && viewport.width >= WIDE_BOARD ? PANEL_ROOM : 0;
-    setView(fitView(rect, { ...viewport, left }, padding));
+    setView(fitView(bounds, { ...viewport, left }, FIT_PADDING));
   }, []);
-  const fitPage = useCallback(() => fitTo(pageBounds(framesRef.current, notesRef.current), FIT_PADDING), [fitTo]);
-  const zoomToFrame = useCallback(
-    (index: number | null) => {
-      const frame = index == null ? undefined : framesRef.current[index];
-      if (frame) fitTo(frame, FRAME_FIT_PADDING);
-    },
-    [fitTo],
-  );
+  const openFrame = useCallback((index: number | null) => {
+    if (index != null) setFullscreen({ page: page.name, index });
+  }, [page.name]);
   const zoomBy = useCallback((factor: number) => {
     const viewport = sizeRef.current;
     if (viewport) setView((v) => zoomAt(v, factor, viewport.width / 2, viewport.height / 2));
@@ -184,12 +171,13 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
   useLayoutEffect(() => {
     if (!size || fittedPage.current === page.name) return;
     fittedPage.current = page.name;
-    const target = pendingFrame.current;
-    pendingFrame.current = null;
-    setSelected(target);
-    if (target == null) fitPage();
-    else zoomToFrame(target);
-  }, [size, page.name, fitPage, zoomToFrame]);
+    setSelected(null);
+    fitPage();
+  }, [size, page.name, fitPage]);
+
+  useEffect(() => {
+    if (fullscreen && !fullscreenFrame) setFullscreen(null);
+  }, [fullscreen, fullscreenFrame]);
 
   // A frame the next revision dropped can't stay selected.
   useEffect(() => {
@@ -213,36 +201,24 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
   };
 
   const links = useFrameLinks(entry, doc);
-  const openPageRef = useRef(openPage);
-  openPageRef.current = openPage;
-  // A link in a frame to another frame's file shows that frame instead of loading it inside the first.
+  // Prototype links can cross pages without moving the board beneath the reader.
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       const data = e.data as { type?: unknown; url?: unknown } | null;
-      if (!data || data.type !== "agentuse:open-frame" || typeof data.url !== "string") return;
-      const fromBoard = [...document.querySelectorAll<HTMLIFrameElement>(".canvas-frame iframe, .canvas-fullscreen-frame iframe")].some(
-        (f) => f.contentWindow === e.source,
-      );
-      const target = links.byUrl.get(data.url);
-      if (!fromBoard || !target) return;
-      const samePage = target.page === pageNameRef.current;
-      if (fullscreenRef.current != null && samePage) {
-        setFullscreen(target.index);
-        setSelected(target.index);
-        return;
-      }
-      setFullscreen(null);
-      if (samePage) {
-        setSelected(target.index);
-        zoomToFrame(target.index);
-      } else {
-        pendingFrame.current = target.index;
-        openPageRef.current(target.page);
+      if (!data || (data.type !== "agentuse:open-frame" && data.type !== "agentuse:close-frame")) return;
+      const selector = fullscreenFrame ? ".canvas-fullscreen-frame iframe" : ".canvas-frame.selected iframe";
+      const source = document.querySelector<HTMLIFrameElement>(selector);
+      if (!source || source.contentWindow !== e.source) return;
+      if (data.type === "agentuse:close-frame") {
+        if (fullscreenFrame) setFullscreen(null);
+      } else if (typeof data.url === "string") {
+        const target = links.byUrl.get(data.url);
+        if (target) setFullscreen(target);
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [links, zoomToFrame]);
+  }, [links, fullscreenFrame]);
 
   useZoomPan(viewportRef, setView, { frames: ".canvas-frame iframe", active: () => !inFullscreen(), onSelect: setSelected });
   useNoPageZoom();
@@ -250,14 +226,13 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
-      if (fullscreenRef.current != null) return;
       if (e.key === "Escape" && selectedRef.current != null) {
         // Before the detail page's own Escape, which would leave the artifact.
         e.preventDefault();
         e.stopPropagation();
         setSelected(null);
       } else if (e.shiftKey && e.code === "Digit1") fitPage();
-      else if (e.shiftKey && e.code === "Digit2") zoomToFrame(selectedRef.current);
+      else if (e.shiftKey && e.code === "Digit2") openFrame(selectedRef.current);
       else if (e.key === "+" || e.key === "=") zoomBy(KEY_ZOOM);
       else if (e.key === "-" || e.key === "_") zoomBy(1 / KEY_ZOOM);
       else return;
@@ -265,7 +240,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [fitPage, zoomToFrame, zoomBy]);
+  }, [fitPage, openFrame, zoomBy]);
 
   const wasLive = live.current.page === page.name ? live.current.frames : new Set<number>();
   const liveNow = size ? liveFrames(frames, view, size, { live: wasLive, selected, max: MAX_LIVE_FRAMES }) : wasLive;
@@ -334,7 +309,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
               {frame.width * view.scale < MIN_LABEL_BUTTON_WIDTH ? null : <button
                 type="button"
                 className="canvas-label-btn"
-                onClick={() => setFullscreen(index)}
+                onClick={() => openFrame(index)}
                 aria-label={`Show ${frame.title} full screen`}
                 title="Full screen"
               >
@@ -400,10 +375,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
                   type="button"
                   className="canvas-panel-item"
                   aria-current={index === selected ? "true" : undefined}
-                  onClick={() => {
-                    setSelected(index);
-                    zoomToFrame(index);
-                  }}
+                  onClick={() => openFrame(index)}
                 >
                   <span>{frame.title}</span>
                 </button>
@@ -416,10 +388,7 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
       <div className="canvas-ui canvas-toolbar">
         {selectedFrame ? (
           <div className="canvas-toolbar-group">
-            <button type="button" className="icon-btn" onClick={() => zoomToFrame(selected)} aria-label="Zoom to frame" title="Zoom to frame (shift 2)">
-              <Focus size={18} strokeWidth={1.75} />
-            </button>
-            <button type="button" className="icon-btn" onClick={() => setFullscreen(selected)} aria-label="Full screen" title="Full screen">
+            <button type="button" className="icon-btn" onClick={() => openFrame(selected)} aria-label="Zoom to frame" title="Show frame full screen (shift 2)">
               <Maximize2 size={18} strokeWidth={1.75} />
             </button>
             <a
@@ -455,15 +424,16 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
           </button>
         </div>
       </div>
-      {fullscreen != null && frames[fullscreen] ? (
+      {fullscreen && fullscreenPage && fullscreenFrame ? (
         <FrameFullscreen
           entry={entry}
           links={links.urls}
-          frames={frames}
-          index={fullscreen}
-          onIndex={(index) => {
-            setFullscreen(index);
-            setSelected(index);
+          frame={fullscreenFrame}
+          index={fullscreen.index}
+          count={fullscreenPage.frames.length}
+          onStep={(step) => {
+            const index = fullscreen.index + step;
+            if (fullscreenPage.frames[index]) setFullscreen({ ...fullscreen, index });
           }}
           onClose={() => setFullscreen(null)}
         />
@@ -472,121 +442,132 @@ function CanvasBoard(props: { entry: FeedEntry; doc: CanvasDoc }) {
   );
 }
 
-/**
- * One frame filling the window at its own proportions, with the page's other
- * frames a step away. At fit size the frame is live; zoomed in past that, it
- * goes inert so scrolling and dragging pan it, as on the board. Rendered into
- * <body> so no transform or header of the board or the detail page sits over it.
- */
+const READER_FIT: View = { x: 0, y: 0, scale: 1 };
+const READER_ZOOM_KEYS = ["+", "=", "-", "_", "0"];
+
+/** A modal keeps the board mounted at its original transform and isolates focus and input. */
 function FrameFullscreen(props: {
   entry: FeedEntry;
   links: string[];
-  frames: CanvasFrame[];
+  frame: CanvasFrame;
   index: number;
-  onIndex: (index: number) => void;
+  count: number;
+  onStep: (step: number) => void;
   onClose: () => void;
 }) {
-  const { frames, index, onIndex, onClose } = props;
-  const frame = frames[index]!;
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const size = useSize(stageRef);
-  const fit = useMemo(
-    () => (size ? fitView({ x: 0, y: 0, width: frame.width, height: frame.height }, size, STAGE_PADDING, MAX_FULLSCREEN_SCALE) : null),
-    [size, frame.width, frame.height],
-  );
-  const [view, setView] = useState<View | null>(null);
-  const fitRef = useRef(fit);
-  fitRef.current = fit;
-  const resetToFit = useCallback(() => setView(fitRef.current), []);
-  // A new frame, or a resized window, starts at fit.
-  useLayoutEffect(() => setView(fit), [fit, index]);
+  const [view, setView] = useState(READER_FIT);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  useLayoutEffect(() => setView(READER_FIT), [props.frame.file, props.index, size]);
 
-  const closeRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => closeRef.current?.focus(), []);
-  const setViewSafe = useCallback((update: (v: View) => View) => setView((v) => (v ? update(v) : v)), []);
-  useZoomPan(stageRef, setViewSafe, { frames: ".canvas-fullscreen-frame iframe", active: () => true });
+  // The unscaled frame fills the stage. Keep its edges covering the stage when magnified.
+  const moveFrame = useCallback((update: (v: View) => View) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const { clientWidth: width, clientHeight: height } = stage;
+    setView((current) => {
+      const next = update(current);
+      if (next.scale <= 1) return READER_FIT;
+      return {
+        scale: next.scale,
+        x: Math.max(width * (1 - next.scale), Math.min(0, next.x)),
+        y: Math.max(height * (1 - next.scale), Math.min(0, next.y)),
+      };
+    });
+  }, []);
+  useZoomPan(stageRef, moveFrame, { frames: "iframe", active: () => true });
 
-  const zoomed = !!(view && fit && view.scale > fit.scale * 1.01);
-  const zoomBy = (factor: number) => {
-    if (size) setViewSafe((v) => zoomAt(v, factor, size.width / 2, size.height / 2));
-  };
+  const hasPrevious = props.index > 0;
+  const hasNext = props.index < props.count - 1;
+  const readerKeys = useMemo(() => [
+    ...READER_ZOOM_KEYS,
+    ...(hasPrevious ? ["ArrowLeft"] : []),
+    ...(hasNext ? ["ArrowRight"] : []),
+  ], [hasPrevious, hasNext]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "Escape") onClose();
-      else if (e.key === "ArrowLeft" && index > 0) onIndex(index - 1);
-      else if (e.key === "ArrowRight" && index < frames.length - 1) onIndex(index + 1);
-      else if (e.key === "+" || e.key === "=") zoomBy(KEY_ZOOM);
-      else if (e.key === "-" || e.key === "_") zoomBy(1 / KEY_ZOOM);
-      else if (e.key === "0") resetToFit();
-      else return;
-      // Ahead of the board's and the detail page's own keys.
-      e.preventDefault();
-      e.stopPropagation();
+    const run = (key: string) => {
+      if (key === "ArrowLeft") props.onStep(-1);
+      else if (key === "ArrowRight") props.onStep(1);
+      else if (key === "0") setView(READER_FIT);
+      else if (size) {
+        const factor = key === "+" || key === "=" ? KEY_ZOOM : 1 / KEY_ZOOM;
+        moveFrame((v) => zoomAt(v, factor, size.width / 2, size.height / 2));
+      }
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  });
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!readerKeys.includes(event.key) || (event.shiftKey && event.key.startsWith("Arrow"))) return;
+      event.preventDefault();
+      run(event.key);
+    };
+    const frameKey = (event: MessageEvent) => {
+      const source = stageRef.current?.querySelector("iframe")?.contentWindow;
+      if (!source || event.source !== source || event.data?.type !== "agentuse:frame-key") return;
+      if (readerKeys.includes(event.data.key)) run(event.data.key);
+    };
+    window.addEventListener("keydown", keyDown, true);
+    window.addEventListener("message", frameKey);
+    return () => {
+      window.removeEventListener("keydown", keyDown, true);
+      window.removeEventListener("message", frameKey);
+    };
+  }, [props.onStep, readerKeys, moveFrame, size]);
 
   return createPortal(
-    <div className="canvas-fullscreen" role="dialog" aria-modal="true" aria-label={`${frame.title}, full screen`}>
-      <header className="canvas-fullscreen-bar">
-        <span className="canvas-fullscreen-title">{frame.title}</span>
-        <span className="canvas-panel-count">
-          {index + 1}/{frames.length}
+    <dialog
+      ref={dialogRef}
+      className="canvas-fullscreen"
+      aria-label={`${props.frame.title}, full screen`}
+      onCancel={(event) => {
+        event.preventDefault();
+        props.onClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") event.stopPropagation();
+      }}
+    >
+      <button type="button" className="icon-btn exit-fullscreen canvas-frame-exit" onClick={props.onClose}
+        aria-label="Exit frame full screen" title="Return to canvas (Esc)" autoFocus>
+        <Minimize2 size={18} strokeWidth={1.75} />
+      </button>
+      <header className="canvas-fullscreen-bar canvas-toolbar-group">
+        <span className="canvas-reader-caption" aria-live="polite">
+          <strong title={props.frame.title}>{props.frame.title}</strong>
+          <span>{props.index + 1} of {props.count}</span>
         </span>
-        <button type="button" className="icon-btn" disabled={index === 0} onClick={() => onIndex(index - 1)} aria-label="Previous frame" title="Previous (←)">
-          <ChevronLeft size={18} strokeWidth={1.75} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          disabled={index === frames.length - 1}
-          onClick={() => onIndex(index + 1)}
-          aria-label="Next frame"
-          title="Next (→)"
-        >
-          <ChevronRight size={18} strokeWidth={1.75} />
-        </button>
-        <button
-          type="button"
-          className="canvas-zoom"
-          onClick={resetToFit}
-          aria-label={`Zoom ${Math.round((view?.scale ?? 1) * 100)}%, fit to screen`}
-          title="Fit to screen (0)"
-        >
-          {Math.round((view?.scale ?? 1) * 100)}%
-        </button>
-        <a
-          className="icon-btn"
-          href={bundleUrl(props.entry, frame.file)}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`Open ${frame.title} on its own`}
-          title="Open on its own"
-        >
-          <ExternalLink size={18} strokeWidth={1.75} />
-        </a>
-        <button type="button" className="icon-btn" ref={closeRef} onClick={onClose} aria-label="Exit full screen" title="Exit full screen (esc)">
-          <X size={18} strokeWidth={1.75} />
-        </button>
+        <div className="canvas-reader-actions">
+          <button type="button" className="icon-btn" disabled={!hasPrevious} onClick={() => props.onStep(-1)}
+            aria-label="Previous frame" title="Previous frame (←)">
+            <ChevronLeft size={18} />
+          </button>
+          <button type="button" className="icon-btn" disabled={!hasNext} onClick={() => props.onStep(1)}
+            aria-label="Next frame" title="Next frame (→)">
+            <ChevronRight size={18} />
+          </button>
+          <button type="button" className="canvas-zoom" onClick={() => setView(READER_FIT)}
+            aria-label={`Zoom ${Math.round(view.scale * 100)}%, fit to screen`} title="Fit to screen (0)">
+            {Math.round(view.scale * 100)}%
+          </button>
+          <a className="icon-btn" href={bundleUrl(props.entry, props.frame.file)} target="_blank" rel="noopener noreferrer"
+            aria-label={`Open ${props.frame.title} on its own`} title="Open on its own">
+            <ExternalLink size={18} />
+          </a>
+        </div>
       </header>
-      <div className={"canvas-fullscreen-stage" + (zoomed ? " zoomed" : "")} ref={stageRef}>
-        {view ? (
-          <div
-            className="canvas-fullscreen-frame"
-            style={{
-              width: frame.width,
-              height: frame.height,
-              transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
-            }}
-          >
-            <FrameContent key={frame.file} entry={props.entry} frame={frame} interactive links={props.links} />
-          </div>
-        ) : null}
+      <div ref={stageRef} className={"canvas-reader-stage" + (view.scale > 1 ? " zoomed" : "")}>
+        <div className="canvas-fullscreen-frame"
+          style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
+          <FrameContent entry={props.entry} frame={props.frame} interactive links={props.links} readerKeys={readerKeys} />
+        </div>
       </div>
-    </div>,
+    </dialog>,
     document.body,
   );
 }
@@ -618,9 +599,22 @@ function FrameContent(props: {
   interactive: boolean;
   /** Every frame's address on the board, so a link to one opens it on the board. */
   links?: string[];
+  readerKeys?: string[];
   onImageLoad?: (frame: CanvasFrame, img: HTMLImageElement) => void;
 }) {
   const src = bundleUrl(props.entry, props.frame.file);
+  const iframe = useRef<HTMLIFrameElement>(null);
+  const configureFrame = useCallback(() => {
+    if (!props.interactive) return;
+    iframe.current?.contentWindow?.postMessage({
+      type: "agentuse:forward-zoom",
+      frames: props.links ?? [],
+      readerKeys: props.readerKeys,
+      forwardEscape: !!props.readerKeys && !document.documentElement.hasAttribute("data-native-frame-exit"),
+    }, "*");
+  }, [props.interactive, props.links, props.readerKeys]);
+  useEffect(configureFrame, [configureFrame]);
+
   if (props.frame.kind === "image") {
     return (
       <img
@@ -640,11 +634,8 @@ function FrameContent(props: {
       title={props.frame.title}
       sandbox={props.interactive ? FRAME_SANDBOX : ""}
       tabIndex={props.interactive ? undefined : -1}
-      onLoad={(e) => {
-        // A pinch over the frame comes back as agentuse:zoom instead of zooming the viewer.
-        // A link to another frame's file comes back as agentuse:open-frame.
-        if (props.interactive) e.currentTarget.contentWindow?.postMessage({ type: "agentuse:forward-zoom", frames: props.links ?? [] }, "*");
-      }}
+      ref={iframe}
+      onLoad={configureFrame}
     />
   );
 }
@@ -733,6 +724,7 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: V
           glideFrame = 0;
           return;
         }
+        if (!active()) return;
         applyView((v) => ({ ...v, x: v.x + vx * dt, y: v.y + vy * dt }));
         glideFrame = requestAnimationFrame(step);
       };
@@ -824,22 +816,24 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: V
       panBy(-e.deltaX * unit, -e.deltaY * unit);
     };
     const pageWheel = (e: WheelEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
+      if (!active() || !(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
-      if (active()) zoomAround(Math.exp(-e.deltaY * unitOf(e) * 0.01), clampedLocal(e));
+      zoomAround(Math.exp(-e.deltaY * unitOf(e) * 0.01), clampedLocal(e));
     };
     let gestureScale = 1;
     const gestureStart = (e: Event) => {
+      if (!active()) return;
       e.preventDefault();
       gestureScale = 1;
     };
     const gestureChange = (e: Event) => {
+      if (!active()) return;
       e.preventDefault();
       lastGestureAt = Date.now();
       const g = e as Event & { scale: number; clientX: number; clientY: number };
       const factor = g.scale / gestureScale;
       gestureScale = g.scale;
-      if (active()) zoomAround(factor, clampedLocal(g));
+      zoomAround(factor, clampedLocal(g));
     };
     // The Mac app's trackpad pinch and two-finger scroll, which its web view may
     // not show the page. Ignored while the page gets the same input itself.
@@ -917,7 +911,7 @@ function useZoomPan(ref: RefObject<HTMLDivElement>, applyView: (update: (view: V
 /** Every frame's absolute address, and where it sits, for links between frames. */
 function useFrameLinks(entry: FeedEntry, doc: CanvasDoc) {
   return useMemo(() => {
-    const byUrl = new Map<string, { page: string; index: number }>();
+    const byUrl = new Map<string, FrameTarget>();
     for (const page of doc.pages) {
       page.frames.forEach((frame, index) => {
         if (frame.kind !== "html") return;

@@ -249,8 +249,23 @@ export const ARTIFACT_SCROLL_SHIM = `<script>
   // frame would zoom the whole viewer, toolbars and all. The board asks for it,
   // so ordinary HTML artifacts keep the browser's own zoom.
   let forwardZoom = false;
+  let forwardEscape = false;
+  let readerKeys = new Set();
   const postZoom = (factor, x, y) => {
     try { window.parent.postMessage({ type: "agentuse:zoom", factor, x, y }, "*"); } catch {}
+  };
+  // Touch browsers without Safari gesture events need both contacts from inside the iframe.
+  // Screen coordinates keep measuring the same distance as the reader scales this document.
+  let touchDistance = 0;
+  const readerTouch = (event) => {
+    if (event.touches.length !== 2) { touchDistance = 0; return; }
+    const [a, b] = event.touches;
+    const distance = Math.hypot(a.screenX - b.screenX, a.screenY - b.screenY);
+    if (event.cancelable) event.preventDefault();
+    if (event.type === "touchmove" && touchDistance > 0 && distance > 0) {
+      postZoom(distance / touchDistance, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+    }
+    touchDistance = distance;
   };
   // The board also lists its frames' addresses: a link to one of them shows
   // that frame on the board instead of loading it inside this one.
@@ -261,8 +276,36 @@ export const ARTIFACT_SCROLL_SHIM = `<script>
   };
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent || !event.data || event.data.type !== "agentuse:forward-zoom") return;
-    forwardZoom = true;
+    forwardZoom = event.data.forwardZoom !== false;
+    forwardEscape = event.data.forwardEscape === true;
+    readerKeys = new Set(Array.isArray(event.data.readerKeys) ? event.data.readerKeys : []);
+    if (readerKeys.size && !("GestureEvent" in window)) {
+      window.addEventListener("touchstart", readerTouch, { passive: false });
+      window.addEventListener("touchmove", readerTouch, { passive: false });
+    }
     if (Array.isArray(event.data.frames)) boardFrames = new Set(event.data.frames.filter((f) => typeof f === "string"));
+  });
+  // Own available frame-navigation arrows before the artifact's controls can consume them.
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (!readerKeys.has(event.key) || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.parent.postMessage({ type: "agentuse:frame-key", key: event.key }, "*");
+  }, true);
+  // Other reader shortcuts yield to the artifact's keyboard handlers and text entry.
+  window.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (forwardEscape && event.key === "Escape" && !event.shiftKey) {
+      event.preventDefault();
+      window.parent.postMessage({ type: "agentuse:close-frame" }, "*");
+      return;
+    }
+    if (!readerKeys.has(event.key) || event.key === "ArrowLeft" || event.key === "ArrowRight") return;
+    if (event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.matches("input, textarea, select"))) return;
+    event.preventDefault();
+    window.parent.postMessage({ type: "agentuse:frame-key", key: event.key }, "*");
   });
   window.addEventListener("click", (event) => {
     if (!boardFrames.size || event.defaultPrevented || event.button !== 0) return;

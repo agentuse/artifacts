@@ -105,7 +105,7 @@ For several screens or variants the user should see side by side (a flow, design
 - Leave out `x`/`y` and frames line up left to right in the order listed. Give `x`/`y` only for a grid or groups.
 - Page names must be unique; `…/p/<project>/<slug>#page=Mobile%20flow` opens that page.
 - **Text on the board** goes in a page's `notes`: `{ "text": "Checkout", "x": 0, "y": -300, "kind": "title" }` for a big bold title over a row of frames (leave ~220px between it and the frames), or `{ "text": "Why this screen…", "x": 1400, "y": 0, "width": 360, "color": "blue" }` for a sticky (`kind` defaults to sticky; colors yellow, gray, blue, green, pink, purple, orange). Notes need `x`/`y`, so place the frames too when you use them.
-- **Links between frames work as a prototype.** A plain `<a href="pay.html">` inside one frame, pointing at another frame's file, selects and zooms to that frame on the board (in full screen, it steps to it), even on another page. Links to anything else behave as usual.
+- **Links between frames work as a prototype.** A plain `<a href="pay.html">` inside one frame, pointing at another frame's file, opens that frame full screen, even on another page. Closing it returns to the original canvas view. Links to anything else behave as usual.
 - **To add frames or pages, edit `canvas.json` and submit the directory again.** It becomes a new revision and the open board picks it up without losing the user's place.
 - `submit` checks `canvas.json` and names the field that is wrong (a missing file, a typo'd key). A canvas can't be shared to the cloud yet.
 

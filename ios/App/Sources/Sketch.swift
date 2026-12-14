@@ -20,6 +20,50 @@ struct SketchBase: Identifiable {
     let image: UIImage
 }
 
+/// A reader sketch contains only the rendered document. The toolbar, menus and
+/// floating exit control live outside this surface, even when they overlap it.
+@MainActor
+final class ReaderSnapshot {
+    fileprivate weak var surface: UIView?
+
+    func image() async -> UIImage? {
+        // Return from the action first so UIKit can start dismissing any toolbar overflow.
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        guard let surface, surface.window != nil, !surface.bounds.isEmpty else { return nil }
+        let renderer = UIGraphicsImageRenderer(bounds: surface.bounds, format: .init(for: surface.traitCollection))
+        return renderer.image { _ in
+            surface.drawHierarchy(in: surface.bounds, afterScreenUpdates: true)
+        }
+    }
+}
+
+struct ReaderSurface<Content: View>: UIViewControllerRepresentable {
+    let snapshot: ReaderSnapshot
+    let content: Content
+
+    struct Document: View {
+        let content: Content
+        let environment: EnvironmentValues
+        var body: some View { content.environment(\.self, environment) }
+    }
+
+    func makeUIViewController(context: Context) -> UIHostingController<Document> {
+        let host = UIHostingController(rootView: Document(content: content, environment: context.environment))
+        // The surrounding reader already lays out this surface inside the desired safe area.
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        snapshot.surface = host.view
+        return host
+    }
+
+    func updateUIViewController(_ host: UIHostingController<Document>, context: Context) {
+        snapshot.surface = host.view
+        host.rootView = Document(content: content, environment: context.environment)
+    }
+}
+
 @MainActor
 enum ScreenCapture {
     /// What's on screen inside `rect` (window points). Draws the window's own
