@@ -45,6 +45,18 @@ enum HandbackBlock: Decodable, Hashable {
     struct Item: Decodable, Hashable { let title: String; let text: String?; let media: Int?; let recommended: Bool? }
     struct Fact: Decodable, Hashable { let label: String; let value: String }
     struct Moment: Decodable, Hashable { let text: String; let when: String? }
+    /// A paragraph of a diff, computed by src/textDiff.ts when the handback was posted.
+    struct DiffParagraph: Decodable, Hashable {
+        enum Kind: String, Decodable { case same, edit, del, ins }
+        struct Part: Decodable, Hashable {
+            enum Op: String, Decodable { case eq, del, ins }
+            let op: Op
+            let text: String
+        }
+        let kind: Kind
+        let text: String?
+        let parts: [Part]?
+    }
 
     case text(title: String?, body: String)
     case gallery(media: [Int], caption: String?)
@@ -55,10 +67,11 @@ enum HandbackBlock: Decodable, Hashable {
     case facts([Fact])
     case timeline(title: String?, items: [Moment])
     case callout(tone: Tone, title: String, text: String?)
+    case diff(title: String?, note: String?, removed: Int, added: Int, paragraphs: [DiffParagraph])
     /// A type added on the server after this build.
     case unknown
 
-    private enum Keys: String, CodingKey { case type, title, body, media, caption, before, after, items, tone, text }
+    private enum Keys: String, CodingKey { case type, title, body, media, caption, before, after, items, tone, text, note, removed, added, paragraphs }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -74,6 +87,14 @@ enum HandbackBlock: Decodable, Hashable {
         case "facts": self = .facts(try c.decode([Fact].self, forKey: .items))
         case "timeline": self = .timeline(title: title, items: try c.decode([Moment].self, forKey: .items))
         case "callout": self = .callout(tone: try c.decodeIfPresent(Tone.self, forKey: .tone) ?? .info, title: title ?? "", text: try c.decodeIfPresent(String.self, forKey: .text))
+        case "diff":
+            self = .diff(
+                title: title,
+                note: try c.decodeIfPresent(String.self, forKey: .note),
+                removed: try c.decode(Int.self, forKey: .removed),
+                added: try c.decode(Int.self, forKey: .added),
+                paragraphs: try c.decode([DiffParagraph].self, forKey: .paragraphs)
+            )
         default: self = .unknown
         }
     }
@@ -156,6 +177,8 @@ struct BlockView: View {
             .padding(16)
             .background(Studio.toneBg(tone), in: RoundedRectangle(cornerRadius: Studio.radius))
             .accessibilityElement(children: .combine)
+        case .diff(let title, let note, let removed, let added, let paragraphs):
+            DiffView(title: title, note: note, removed: removed, added: added, paragraphs: paragraphs)
         case .unknown:
             EmptyView()
         }
@@ -471,6 +494,162 @@ struct TimelineView: View {
                 .accessibilityElement(children: .combine)
             }
         }
+    }
+}
+
+/// Text changes: removed words struck through on red, added on green.
+/// Changed paragraphs show with one unchanged neighbour either side, dimmed;
+/// longer unchanged stretches and runs of removed paragraphs fold behind a
+/// button, so a long script with two edits, or a rewrite, reads in a glance.
+/// Same rules as DiffBlock in viewer/src/components/HandbackParts.tsx.
+struct DiffView: View {
+    let title: String?
+    let note: String?
+    let removed: Int
+    let added: Int
+    let paragraphs: [HandbackBlock.DiffParagraph]
+    @State private var open = Set<Int>()
+
+    private enum Row: Hashable {
+        case para(Int, context: Bool)
+        case fold(from: Int, count: Int)
+        case removed(from: Int, count: Int, words: Int)
+    }
+
+    private static let foldRemoved = 3
+
+    private var rows: [Row] {
+        func changed(_ k: Int) -> Bool { paragraphs.indices.contains(k) && paragraphs[k].kind != .same }
+        func near(_ i: Int) -> Bool { changed(i - 1) || changed(i + 1) }
+        var rows: [Row] = []
+        var i = 0
+        while i < paragraphs.count {
+            var dels = i
+            while dels < paragraphs.count, paragraphs[dels].kind == .del, !open.contains(dels) { dels += 1 }
+            if dels - i >= Self.foldRemoved {
+                let words = paragraphs[i..<dels].reduce(0) { $0 + Self.wordCount($1.text ?? "") }
+                rows.append(.removed(from: i, count: dels - i, words: words))
+                i = dels
+                continue
+            }
+            if paragraphs[i].kind != .same || near(i) || open.contains(i) {
+                rows.append(.para(i, context: paragraphs[i].kind == .same))
+                i += 1
+                continue
+            }
+            var end = i
+            while end < paragraphs.count, paragraphs[end].kind == .same, !near(end), !open.contains(end) { end += 1 }
+            rows.append(end - i == 1 ? .para(i, context: true) : .fold(from: i, count: end - i))
+            i = end
+        }
+        return rows
+    }
+
+    private static func wordCount(_ text: String) -> Int {
+        text.split(whereSeparator: \.isWhitespace).filter { $0.contains(where: { $0.isLetter || $0.isNumber }) }.count
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionTitle(title ?? "Changes")
+                Spacer(minLength: 8)
+                if removed + added > 0 {
+                    (Text("−\(removed)").foregroundStyle(Studio.bad).fontWeight(.semibold)
+                        + Text(" ") + Text("+\(added)").foregroundStyle(Studio.green).fontWeight(.semibold)
+                        + Text(" words").foregroundStyle(Studio.mute))
+                        .font(.ui(.footnote)).monospacedDigit()
+                        .accessibilityLabel("\(removed) words removed, \(added) words added")
+                }
+            }
+            if let note { Text(note).font(.ui(.subheadline)).foregroundStyle(Studio.slate).fixedSize(horizontal: false, vertical: true) }
+            VStack(alignment: .leading, spacing: 0) {
+                if removed + added == 0 {
+                    Text("No changes.").font(.ui(.subheadline)).foregroundStyle(Studio.mute).padding(.vertical, 12).padding(.horizontal, 16)
+                }
+                ForEach(Array((removed + added == 0 ? [] : rows).enumerated()), id: \.element) { n, row in
+                    if n > 0 { Rectangle().fill(Studio.line).frame(height: 1) }
+                    rowView(row)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipShape(RoundedRectangle(cornerRadius: Studio.radius))
+            .studioCard()
+        }
+    }
+
+    @ViewBuilder private func rowView(_ row: Row) -> some View {
+        switch row {
+        case .fold(let from, let count):
+            foldButton("⋯  \(count) unchanged paragraphs", range: from..<(from + count), color: Studio.slate, background: Studio.wash)
+        case .removed(let from, let count, let words):
+            foldButton("−  \(count) paragraphs removed (\(words) words)", range: from..<(from + count), color: Studio.bad, background: Studio.badBg)
+                .overlay(alignment: .leading) { Rectangle().fill(Studio.bad).frame(width: 3) }
+        case .para(let i, let context):
+            let p = paragraphs[i]
+            switch p.kind {
+            case .del, .ins:
+                let removedText = p.kind == .del
+                Text(p.text ?? "")
+                    .strikethrough(removedText, color: Studio.bad.opacity(0.5))
+                    .foregroundStyle(removedText ? Studio.bad : Studio.green)
+                    .diffParagraph()
+                    .background { Rectangle().fill(removedText ? Studio.badBg : Studio.greenBg) }
+                    .overlay(alignment: .leading) { Rectangle().fill(removedText ? Studio.bad : Studio.green).frame(width: 3) }
+                    .accessibilityLabel("\(removedText ? "Removed" : "Added"): \(p.text ?? "")")
+            case .edit:
+                Text(Self.attributed(p.parts ?? [])).diffParagraph()
+            case .same:
+                Text(p.text ?? "").foregroundStyle(context ? Studio.mute : Studio.ink).diffParagraph()
+            }
+        }
+    }
+
+    private func foldButton(_ label: String, range: Range<Int>, color: Color, background: Color) -> some View {
+        Button { open.formUnion(range) } label: {
+            Text(label).font(.ui(.subheadline)).foregroundStyle(color)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.horizontal, 16)
+                .background { Rectangle().fill(background) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private static func attributed(_ parts: [HandbackBlock.DiffParagraph.Part]) -> AttributedString {
+        var out = AttributedString()
+        var previous: HandbackBlock.DiffParagraph.Part.Op?
+        for part in parts {
+            if previous == .del, part.op == .ins, !(out.characters.last?.isWhitespace ?? true), !(part.text.first?.isWhitespace ?? true) {
+                out += AttributedString(" ")
+            }
+            previous = part.op
+            var piece = AttributedString(part.text)
+            switch part.op {
+            case .eq:
+                piece.foregroundColor = Studio.ink
+            case .del:
+                piece.foregroundColor = Studio.bad
+                piece.backgroundColor = Studio.badBg
+                piece.strikethroughStyle = .single
+            case .ins:
+                piece.foregroundColor = Studio.green
+                piece.backgroundColor = Studio.greenBg
+            }
+            out += piece
+        }
+        return out
+    }
+}
+
+private extension View {
+    func diffParagraph() -> some View {
+        self.font(.ui(.body))
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 11)
+            .padding(.horizontal, 16)
     }
 }
 
