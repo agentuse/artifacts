@@ -126,7 +126,8 @@ struct ArtifactView: View {
                     reservedFrames: current.type == "canvas" ? webKeyboard.canvasControlFrames : [],
                     exitsCanvasFrame: canvasFrameFullScreen,
                     action: exitFullScreen,
-                    onEscape: handleEscape
+                    onEscape: handleEscape,
+                    onFrameStep: { webKeyboard.stepCanvasFrame($0) }
                 )
                 .id(canvasFrameFullScreen)
             }

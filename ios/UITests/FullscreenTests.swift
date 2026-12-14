@@ -124,8 +124,39 @@ final class FullscreenTests: XCTestCase {
         counterFrame.tap()
         assertArtboardFullScreen(in: app, web: web, exit: exit)
         let bottomLeft = exit.frame
+        let zoom = web.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "fit to screen")).firstMatch
+        let nextFrame = web.buttons["Next frame"]
+        let previousFrame = web.buttons["Previous frame"]
+        XCTAssertTrue(zoom.waitForExistence(timeout: 5))
+        XCTAssertTrue(web.staticTexts["1 of 2"].exists)
+        XCTAssertTrue(nextFrame.isEnabled)
+        XCTAssertFalse(previousFrame.isEnabled)
+        XCTAssertFalse(zoom.frame.intersects(exit.frame))
         incrementCounter(in: web, from: 0)
-        attachScreenshot("Counter artboard fills the iPhone")
+        attachScreenshot("Counter artboard before pinch")
+
+        let originalZoom = zoom.label
+        let nextFramePosition = nextFrame.frame
+        web.pinch(withScale: 2, velocity: 1)
+        let magnified = NSPredicate(format: "label != %@", originalZoom)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: magnified, object: zoom)], timeout: 5), .completed)
+        XCTAssertEqual(nextFrame.frame.minX, nextFramePosition.minX, accuracy: 2)
+        XCTAssertEqual(nextFrame.frame.minY, nextFramePosition.minY, accuracy: 2)
+        XCTAssertEqual(nextFrame.frame.width, nextFramePosition.width, accuracy: 2)
+        XCTAssertEqual(exit.frame, bottomLeft)
+        attachScreenshot("Counter artboard after pinch")
+
+        zoom.tap()
+        XCTAssertEqual(zoom.label, originalZoom)
+        XCTAssertTrue(web.buttons["Count: 1"].isHittable)
+        nextFrame.tap()
+        XCTAssertTrue(web.staticTexts["Canvas overview"].waitForExistence(timeout: 5))
+        XCTAssertTrue(web.staticTexts["2 of 2"].exists)
+        XCTAssertTrue(previousFrame.isEnabled)
+        XCTAssertFalse(nextFrame.isEnabled)
+        previousFrame.tap()
+        XCTAssertTrue(web.buttons["Count: 0"].waitForExistence(timeout: 5))
+
         dragToOppositeCorner(exit, in: app, screenshot: "Counter artboard with relocated exit")
         let resetExit = app.coordinate(withNormalizedOffset: CGVector(
             dx: (bottomLeft.midX - app.frame.minX) / app.frame.width,
@@ -134,6 +165,8 @@ final class FullscreenTests: XCTestCase {
         drag(exit, to: resetExit)
         XCTAssertEqual(exit.frame.minX, bottomLeft.minX, accuracy: 4)
         XCTAssertEqual(exit.frame.minY, bottomLeft.minY, accuracy: 4)
+        web.pinch(withScale: 2, velocity: 1)
+        XCTAssertNotEqual(zoom.label, originalZoom)
         exit.tap()
 
         XCTAssertTrue(exit.waitForNonExistence(timeout: 5))
@@ -165,6 +198,29 @@ final class FullscreenTests: XCTestCase {
         XCTAssertEqual(counterFrame.frame.minX, counterFramePosition.minX, accuracy: 2)
         XCTAssertEqual(counterFrame.frame.minY, counterFramePosition.minY, accuracy: 2)
         attachScreenshot("Original canvas restored after the artboards")
+    }
+
+    func testHardwareArrowFromAnArtboardTextField() throws {
+        let app = try openArtifact("Fullscreen canvas fixture")
+        let web = app.webViews.firstMatch
+        let counterFrame = web.buttons["Show Counter frame full screen"]
+        XCTAssertTrue(counterFrame.waitForExistence(timeout: 10))
+        counterFrame.tap()
+
+        let titleField = web.textFields["Counter label"]
+        XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+        titleField.tap()
+        let valueBeforeTyping = titleField.value as? String
+        titleField.typeKey(XCUIKeyboardKey(rawValue: "x"), modifierFlags: [])
+        let deliveredHardwareKey = titleField.value as? String != valueBeforeTyping
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" {
+            try XCTSkipUnless(deliveredHardwareKey, "Duo simulator did not deliver a hardware character to the focused artboard field")
+        }
+        #endif
+        XCTAssertTrue(deliveredHardwareKey)
+        titleField.typeKey(.rightArrow, modifierFlags: [])
+        XCTAssertTrue(web.staticTexts["Canvas overview"].waitForExistence(timeout: 5))
     }
 
     private func assertArtboardFullScreen(in app: XCUIApplication, web: XCUIElement, exit: XCUIElement) {

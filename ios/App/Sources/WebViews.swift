@@ -135,7 +135,7 @@ struct ArtifactWebView: UIViewRepresentable {
         }
         let view = ReaderWebView(frame: .zero, configuration: config)
         keyboard?.attach(to: view)
-        view.adjustsCanvasForTitlebar = pageOwnsScrolling && Platform.isMac
+        view.reportsCanvasInsets = pageOwnsScrolling
         view.navigationDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = false
         if pageOwnsScrolling {
@@ -233,7 +233,7 @@ struct ArtifactWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             loadError.wrappedValue = nil
-            (webView as? ReaderWebView)?.updateCanvasTitlebar(force: true)
+            (webView as? ReaderWebView)?.updateCanvasInsets(force: true)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { show(error) }
@@ -340,25 +340,31 @@ final class ReaderWebView: WKWebView {
         if readerOwnsEscape { onReaderEscape?() }
     }
 
-    var adjustsCanvasForTitlebar = false
+    var reportsCanvasInsets = false
     var fillsMacTitlebar = false {
         didSet {
-            if oldValue != fillsMacTitlebar { updateCanvasTitlebar() }
+            if oldValue != fillsMacTitlebar { updateCanvasInsets() }
         }
     }
-    private var canvasTitlebarInset: Int?
+    private var canvasInsets: UIEdgeInsets?
 
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
-        updateCanvasTitlebar()
+        updateCanvasInsets()
     }
 
-    func updateCanvasTitlebar(force: Bool = false) {
-        guard adjustsCanvasForTitlebar else { return }
-        let inset = fillsMacTitlebar ? Int(ceil(window?.safeAreaInsets.top ?? 0)) : 0
-        guard force || inset != canvasTitlebarInset else { return }
-        canvasTitlebarInset = inset
-        evaluateJavaScript("globalThis.setCanvasReaderInset?.(\(inset))", in: nil, in: .defaultClient) { _ in }
+    func updateCanvasInsets(force: Bool = false) {
+        guard reportsCanvasInsets else { return }
+        let insets = (fullBleed || fillsMacTitlebar) ? (window?.safeAreaInsets ?? .zero) : .zero
+        guard force || insets != canvasInsets else { return }
+        canvasInsets = insets
+        let top = Int(ceil(insets.top))
+        let left = Int(ceil(insets.left))
+        let right = Int(ceil(insets.right))
+        let bottom = Int(ceil(insets.bottom))
+        let titlebar = fillsMacTitlebar ? top : 0
+        let script = "globalThis.setCanvasReaderInsets?.(\(top), \(left), \(right), \(bottom), \(titlebar))"
+        evaluateJavaScript(script, in: nil, in: .defaultClient) { _ in }
     }
 }
 
@@ -430,6 +436,12 @@ final class ReaderWebKeyboard {
         return hadOpenFrame || closed as? Bool == true
     }
 
+    func stepCanvasFrame(_ direction: Int) {
+        let label = direction < 0 ? "Previous frame" : "Next frame"
+        let script = "document.querySelector('.canvas-fullscreen-bar button[aria-label=\"\(label)\"]')?.click()"
+        webView?.evaluateJavaScript(script, in: nil, in: .defaultClient) { _ in }
+    }
+
     /// Observe first-responder changes in WebKit's isolated script world, including
     /// sandboxed frame documents. Native shortcuts stay out of an input's key events.
     fileprivate static let focusScript = """
@@ -499,7 +511,7 @@ private enum CanvasReaderBridge {
               panel.style.maxHeight = inset ? "calc(100% - " + (88 + inset) + "px)" : "";
             }
             const bar = frame?.querySelector(".canvas-fullscreen-bar");
-            if (bar) bar.style.paddingTop = inset ? inset + "px" : "";
+            if (bar && !usesNativeFrameExit) bar.style.paddingTop = inset ? inset + "px" : "";
             const controls = (frame ? [bar] : [panel, document.querySelector(".canvas-toolbar")]).filter(Boolean);
             if (controls.length !== observed.length || controls.some((control, index) => control !== observed[index])) {
               resize.disconnect();
@@ -520,7 +532,14 @@ private enum CanvasReaderBridge {
             requestAnimationFrame(() => { pending = false; update(); });
           };
           const resize = new ResizeObserver(schedule);
-          globalThis.setCanvasReaderInset = (value) => { inset = value; schedule(); };
+          globalThis.setCanvasReaderInsets = (top, left, right, bottom, titlebar) => {
+            inset = titlebar;
+            document.documentElement.style.setProperty("--canvas-reader-safe-top", top + "px");
+            document.documentElement.style.setProperty("--canvas-reader-safe-left", left + "px");
+            document.documentElement.style.setProperty("--canvas-reader-safe-right", right + "px");
+            document.documentElement.style.setProperty("--canvas-reader-safe-bottom", bottom + "px");
+            schedule();
+          };
           window.addEventListener("resize", schedule);
           new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
           update();

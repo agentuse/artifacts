@@ -5,6 +5,7 @@ struct ReaderFullScreenExit: View {
     let exitsCanvasFrame: Bool
     let action: () -> Void
     let onEscape: () -> Void
+    let onFrameStep: (Int) -> Void
 
     @AppStorage private var storedX: Double
     @AppStorage private var storedY: Double
@@ -12,11 +13,12 @@ struct ReaderFullScreenExit: View {
     @Namespace private var dragSpace
 
     init(reservedFrames: [CGRect] = [], exitsCanvasFrame: Bool = false, action: @escaping () -> Void,
-         onEscape: @escaping () -> Void) {
+         onEscape: @escaping () -> Void, onFrameStep: @escaping (Int) -> Void) {
         self.reservedFrames = reservedFrames
         self.exitsCanvasFrame = exitsCanvasFrame
         self.action = action
         self.onEscape = onEscape
+        self.onFrameStep = onFrameStep
         _storedX = AppStorage(wrappedValue: 0, exitsCanvasFrame ? "artifacts.canvasFrameExitX" : "artifacts.readerExitX.v2")
         _storedY = AppStorage(wrappedValue: 1, exitsCanvasFrame ? "artifacts.canvasFrameExitY" : "artifacts.readerExitY.v2")
     }
@@ -66,6 +68,11 @@ struct ReaderFullScreenExit: View {
         .accessibilityHint("Drag to move")
         .accessibilitySortPriority(1)
         .accessibilityAction(.escape, onEscape)
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+            guard exitsCanvasFrame, press.modifiers.isEmpty else { return .ignored }
+            onFrameStep(press.key == .leftArrow ? -1 : 1)
+            return .handled
+        }
     }
 }
 
