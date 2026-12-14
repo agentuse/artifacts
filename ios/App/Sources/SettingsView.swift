@@ -59,6 +59,15 @@ struct SettingsView: View {
                     }
                 }
                 Section {
+                    LabeledContent("Build", value: buildLabel)
+                        .font(.ui(.subheadline))
+                        .listRowBackground(Studio.surface)
+                } header: {
+                    SectionTitle("This app").padding(.leading, -4)
+                } footer: {
+                    Text("The branch and commit this copy was built from.").foregroundStyle(Studio.mute)
+                }
+                Section {
                     Button("Forget this Mac", role: .destructive) { confirmForget = true }
                         .foregroundStyle(Studio.bad)
                         .listRowBackground(Studio.surface)
@@ -81,6 +90,14 @@ struct SettingsView: View {
     }
 
     @State private var authorization: UNAuthorizationStatus = .notDetermined
+
+    private var buildLabel: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "?"
+        let branch = info["ArtifactsBuildBranch"] as? String ?? "unknown branch"
+        let commit = info["ArtifactsBuildCommit"] as? String ?? "unknown commit"
+        return "\(version) · \(branch) · \(commit)"
+    }
 
     private var notificationsDenied: Bool { authorization == .denied }
 

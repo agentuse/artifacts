@@ -23,6 +23,14 @@ targets:
     sources:
       - App/Sources
       - App/Resources
+    postBuildScripts:
+      # Settings shows the branch and commit a build came from.
+      - name: Stamp git branch and commit
+        path: scripts/stamp-build-info.sh
+        # After Xcode writes the Info.plist, which it orders by inputs, not phases.
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        basedOnDependencyAnalysis: false
     entitlements:
       path: App/Artifacts.entitlements
       properties:
@@ -71,6 +79,8 @@ targets:
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
+        # The stamp phase reads .git and edits the built Info.plist.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
   ArtifactsTests:
     type: bundle.unit-test
     platform: iOS
