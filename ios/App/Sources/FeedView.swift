@@ -20,6 +20,8 @@ struct FeedView: View {
     /// The project id the list is filtered to.
     @State private var project: String?
     @State private var tag: String?
+    @State private var requestID = 0
+    @State private var activeReloadFilters: [String?]?
     /// List rows or preview cards; kept across launches.
     @AppStorage("artifacts.feedLayout") private var layout: Layout = .list
 
@@ -108,7 +110,7 @@ struct FeedView: View {
             // Restarts on a new filter, so the list asks the server for it at once.
             .task(id: [scenePhase == .active ? "active" : "", project ?? "", tag ?? "", String(model.feedVersion)]) {
                 while scenePhase == .active && !Task.isCancelled {
-                    await load()
+                    if activeReloadFilters != [project, tag] { await load() }
                     try? await Task.sleep(for: .seconds(5))
                 }
             }
@@ -128,11 +130,9 @@ struct FeedView: View {
             } message: {
                 Text(pinError ?? "")
             }
-            .refreshable {
-                etag = nil
-                await load()
-            }
+            .refreshable { await load(force: true) }
         }
+        .reloadCommand { await load(force: true) }
     }
 
     private var isFiltered: Bool { project != nil || tag != nil }
@@ -223,10 +223,17 @@ struct FeedView: View {
         }
     }
 
-    private func load() async {
+    private func load(force: Bool = false) async {
         guard let client = model.client else { return }
+        let filters = [project, tag]
+        requestID += 1
+        let currentRequest = requestID
+        if force { activeReloadFilters = filters }
+        defer { if currentRequest == requestID { activeReloadFilters = nil } }
         do {
-            if let fresh = try await client.feed(project: project, tag: tag, etag: etag) {
+            let fresh = try await client.feed(project: project, tag: tag, etag: force ? nil : etag)
+            guard currentRequest == requestID, filters == [project, tag], !Task.isCancelled else { return }
+            if let fresh {
                 entries = fresh.page.entries
                 pinned = fresh.page.pinned ?? []
                 projectFacets = fresh.page.projects
@@ -235,6 +242,7 @@ struct FeedView: View {
             }
             error = nil
         } catch {
+            guard currentRequest == requestID, filters == [project, tag] else { return }
             // Leaving the app cancels the request; that isn't a failure to show.
             if !Task.isCancelled { self.error = error.localizedDescription }
         }

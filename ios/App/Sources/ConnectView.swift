@@ -85,19 +85,24 @@ struct ConnectView: View {
             }
         }
         .onAppear { focused = true }
+        .reloadCommand(enabled: !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !connecting) {
+            if !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { await tryConnection() }
+        }
     }
 
     private func connect() {
+        Task { await tryConnection() }
+    }
+
+    private func tryConnection() async {
         guard !connecting else { return }
         connecting = true
         error = nil
-        Task {
-            do {
-                try await model.connect(to: address)
-            } catch {
-                self.error = error.localizedDescription
-            }
-            connecting = false
+        do {
+            try await model.connect(to: address)
+        } catch {
+            self.error = error.localizedDescription
         }
+        connecting = false
     }
 }

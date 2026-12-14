@@ -206,6 +206,7 @@ struct FullScreenImages: View {
                 dismiss()
             }
         }
+        .blocksReloadCommand()
     }
 
     private func step(_ by: Int) {

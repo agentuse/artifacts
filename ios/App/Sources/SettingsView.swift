@@ -85,6 +85,10 @@ struct SettingsView: View {
             } message: {
                 Text("You can connect again with its address.")
             }
+            .reloadCommand {
+                await model.refresh(force: true)
+                authorization = await PushPermission.status()
+            }
             .task { authorization = await PushPermission.status() }
         }
     }

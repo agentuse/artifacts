@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { liveFrames } from "../viewer/src/canvas";
+import { liveFrames, restoredFrameIndex } from "../viewer/src/canvas";
 
 const row = (count: number, width = 400, height = 800, gap = 100) =>
   Array.from({ length: count }, (_, i) => ({ x: i * (width + gap), y: 0, width, height }));
@@ -44,5 +44,21 @@ describe("liveFrames", () => {
     const live = liveFrames(frames, { x: 0, y: 0, scale: 1 }, viewport, { live: new Set(), selected: 9, max: 2 });
     expect(live.has(9)).toBe(true);
     expect(live.size).toBe(3);
+  });
+});
+
+describe("restoring a full-screen canvas frame", () => {
+  const detail = { file: "detail.html" };
+  const overview = { file: "overview.html" };
+  const saved = { file: detail.file, index: 1 };
+
+  it("keeps the selected occurrence on reload and follows its file after a reorder", () => {
+    expect(restoredFrameIndex([detail, detail], saved)).toBe(1);
+    expect(restoredFrameIndex([detail, overview], saved)).toBe(0);
+  });
+
+  it("shows the board when the frame was removed or no frame was open", () => {
+    expect(restoredFrameIndex([overview], saved)).toBeNull();
+    expect(restoredFrameIndex([detail])).toBeNull();
   });
 });

@@ -13,6 +13,7 @@ struct HandbackDetailView: View {
     @Environment(\.openURL) private var openURL
     @State private var cardHeight: CGFloat = 120
     @State private var cardLoaded = false
+    @State private var cardError: String?
     @State private var viewing: ViewingMedia?
     @State private var drafts: [String: AskDraft] = [:]
     @State private var sending = false
@@ -54,13 +55,18 @@ struct HandbackDetailView: View {
                         BlockView(block: block, handback: handback, client: client, open: open)
                     }
                     if handback.hasHtml == true {
-                        CardWebView(url: client.cardURL(handback), height: $cardHeight, loaded: $cardLoaded)
+                        CardWebView(url: client.cardURL(handback), reloadID: model.inboxReloadVersion,
+                                    height: $cardHeight, loaded: $cardLoaded, loadError: $cardError)
                             .frame(height: cardHeight)
-                            .opacity(cardLoaded ? 1 : 0)
                             .overlay { if !cardLoaded { ProgressView() } }
                             .padding(12)
                             .overlay(RoundedRectangle(cornerRadius: Studio.radius).strokeBorder(Studio.line))
                             .accessibilityLabel("The agent's visual")
+                        if let cardError {
+                            Label(cardError, systemImage: "wifi.exclamationmark")
+                                .font(.ui(.subheadline))
+                                .foregroundStyle(Studio.slate)
+                        }
                     }
                 }
                 if let entry = handback.visualEntry {
@@ -169,6 +175,7 @@ struct HandbackDetailView: View {
         .onChange(of: handback.id) {
             drafts = [:]
             sendError = nil
+            cardError = nil
             sketch = nil
         }
         .fullScreenCover(item: $sketchBase) { base in

@@ -59,7 +59,6 @@ private struct ReaderToolbarCapsule: ViewModifier {
 /// here crashed on open ("No Observable object of type AppModel found").
 struct ArtifactView: View {
     let client: APIClient
-    let apiPath: String
     let back: () -> Void
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -68,6 +67,12 @@ struct ArtifactView: View {
     @State private var isFullScreen = false
     @State private var webKeyboard = ReaderWebKeyboard()
     @State private var handlingCanvasEscape = false
+    @State private var webEntry: FeedEntry?
+    private let apiPath: String
+    @State private var webReloadID = 0
+    @State private var entryETag: String?
+    @State private var entryRequest: UUID?
+    @State private var webLoading = false
     @State private var text: String?
     @State private var document: MarkdownDocument?
     @State private var error: String?
@@ -84,14 +89,14 @@ struct ArtifactView: View {
 
     init(entry: FeedEntry, client: APIClient, apiPath: String, back: @escaping () -> Void, onPinChange: @escaping () -> Void) {
         _current = State(initialValue: entry)
-        self.client = client
+        _webEntry = State(initialValue: entry.usesWebView ? entry : nil)
         self.apiPath = apiPath
+        self.client = client
         self.back = back
         self.onPinChange = onPinChange
     }
 
-    private var isText: Bool { ["markdown", "text", "agentuse"].contains(current.type) }
-    private var editingMacPage: Bool { Platform.isMac && !isText && webKeyboard.isEditing }
+    private var editingMacPage: Bool { Platform.isMac && !current.isText && webKeyboard.isEditing }
     private var subtitle: String { "\(current.projectName) · rev \(current.rev) · \(current.submittedAt.shortAge)" }
     private var canvasFrameFullScreen: Bool {
         current.type == "canvas" && current.purgedAt == nil && webKeyboard.canvasUsesNativeFrameExit
@@ -145,6 +150,7 @@ struct ArtifactView: View {
         // Catalyst can also treat Escape as dismissal of the reader's cover.
         .interactiveDismissDisabled(editingMacPage || canvasFrameFullScreen)
         .task { await pollEntry() }
+        .reloadCommand { await refreshEntry(force: true) }
         .fullScreenCover(item: $sketchBase) { base in
             SketchEditor(base: base.image, action: "Send") { sketch in
                 try await client.comment(on: current, body: sketch.note, sketch: sketch.base64)
@@ -412,7 +418,45 @@ struct ArtifactView: View {
         ReaderSurface(snapshot: snapshot, content: artifactBody)
     }
 
-    @ViewBuilder private var artifactBody: some View {
+    private var artifactBody: some View {
+        ZStack {
+            if let entry = webEntry {
+                ArtifactWebView(
+                    url: entry.type == "canvas" ? client.canvasURL(entry) : client.storeURL(entry),
+                    bridgesTrackpad: entry.type == "canvas" && Platform.isMac,
+                    pageOwnsScrolling: entry.type == "canvas",
+                    fullBleed: readerExpanded && !Platform.isMac,
+                    fillsMacTitlebar: readerExpanded && Platform.isMac,
+                    keyboard: webKeyboard,
+                    ownsEscape: webOwnsEscape,
+                    onEscape: entry.type == "canvas" ? handleEscape : nil,
+                    reloadID: webReloadID, loading: $webLoading, loadError: $error,
+                    onLoad: { if webEntry?.id == entry.id { current = entry } }
+                )
+            }
+            nativeContent
+        }
+        .overlay(alignment: .top) {
+            if webLoading && webEntry != nil {
+                ProgressView()
+                    .padding(12)
+                    .background(Studio.raised, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.top, 8)
+            } else if let error, !current.isText || document != nil || text != nil {
+                Text(error)
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(Studio.ink)
+                    .padding(12)
+                    .background(Studio.surface, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Studio.control))
+                    .padding(.top, 8)
+                    .padding(.horizontal, 16)
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        }
+    }
+
+    @ViewBuilder private var nativeContent: some View {
         if let purgedAt = current.purgedAt {
             VStack(spacing: 8) {
                 Text("Deleted to free space").font(.serif(.title2)).foregroundStyle(Studio.ink)
@@ -424,16 +468,16 @@ struct ArtifactView: View {
             .frame(maxWidth: 420)
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if isText {
+        } else if current.isText {
             ScrollView {
                 Group {
-                    if let error {
-                        Text(error).foregroundStyle(Studio.slate)
-                    } else if let document {
+                    if let document {
                         MarkdownView(document: document)
                     } else if let text {
                         Text(text)
                             .textSelection(.enabled)
+                    } else if let error {
+                        Text(error).foregroundStyle(Studio.slate)
                     } else {
                         ProgressView()
                     }
@@ -448,28 +492,6 @@ struct ArtifactView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Studio.ground)
-            .task(id: current.id) { await loadText() }
-        } else {
-            ArtifactWebView(
-                url: current.type == "canvas" ? client.canvasURL(current) : client.storeURL(current),
-                bridgesTrackpad: current.type == "canvas" && Platform.isMac,
-                pageOwnsScrolling: current.type == "canvas",
-                fullBleed: readerExpanded && !Platform.isMac,
-                fillsMacTitlebar: readerExpanded && Platform.isMac,
-                keyboard: webKeyboard,
-                ownsEscape: webOwnsEscape,
-                onEscape: current.type == "canvas" ? handleEscape : nil,
-                loadError: $error
-            )
-                .overlay {
-                    if let error {
-                        Text(error)
-                            .font(.ui(.body)).foregroundStyle(Studio.slate)
-                            .padding()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Studio.ground)
-                    }
-                }
         }
     }
 
@@ -486,34 +508,63 @@ struct ArtifactView: View {
         }
     }
 
-    /// Keeps what's on screen while the next revision loads, so it swaps without a flash.
-    private func loadText() async {
-        do {
-            let source = try await client.text(of: current)
-            error = nil
-            if current.type == "markdown" {
-                let base = client.storeURL(current).appending(path: current.entry)
-                document = await Task.detached { MarkdownDocument(source: source, base: base) }.value
-            } else {
-                text = source
-            }
-        } catch is CancellationError {
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-
-    /// The viewer answers 304 while nothing changed, so this costs one request per poll.
     private func pollEntry() async {
-        var etag: String?
         while !Task.isCancelled {
-            if let fresh = try? await client.entry(at: apiPath, etag: etag) {
-                etag = fresh.etag
-                if fresh.entry.id != current.id { current = fresh.entry }
-                // A poll that left before a pin was sent would put the old state back.
-                if !pinning { pinned = fresh.pinned }
-            }
+            await refreshEntry(force: false)
             try? await Task.sleep(for: Self.pollSeconds)
         }
     }
+
+    /// A manual reload supersedes a pending poll, including a poll of a linked older revision.
+    private func refreshEntry(force: Bool) async {
+        guard force || entryRequest == nil else { return }
+        let request = UUID()
+        entryRequest = request
+        defer { if entryRequest == request { entryRequest = nil } }
+
+        do {
+            guard let fresh = try await client.entry(at: apiPath, etag: force ? nil : entryETag),
+                  entryRequest == request, !Task.isCancelled else { return }
+            let entry = fresh.entry
+            if entry.isText, entry.purgedAt == nil,
+               force || current.id != entry.id || (text == nil && document == nil) {
+                let source = try await client.text(of: entry, reload: force)
+                let base = client.storeURL(entry).appending(path: entry.entry)
+                let parsed = entry.type == "markdown"
+                    ? await Task.detached { MarkdownDocument(source: source, base: base) }.value : nil
+                guard entryRequest == request, !Task.isCancelled else { return }
+                document = parsed
+                text = parsed == nil ? source : nil
+            }
+            if entry.usesWebView {
+                if force { webReloadID += 1 }
+                // Keep the displayed revision until its replacement finishes navigating.
+                webEntry = entry
+                if current.id == entry.id { current = entry }
+            } else {
+                webEntry = nil
+                current = entry
+                webLoading = false
+            }
+            if force || !entry.usesWebView { error = nil }
+            entryETag = fresh.etag
+            if !pinning { pinned = fresh.pinned }
+        } catch {
+            // Polls stay quiet once content is visible. Explicit reloads report errors in place.
+            guard entryRequest == request, !Task.isCancelled else { return }
+            if force || (current.isText && text == nil && document == nil) {
+                // This reader already has a server entry for the same route.
+                if case APIClient.Failure.entryNotFound = error {
+                    self.error = "This artifact or revision was deleted."
+                } else {
+                    self.error = error.localizedDescription
+                }
+            }
+        }
+    }
+}
+
+private extension FeedEntry {
+    var isText: Bool { ["markdown", "text", "agentuse"].contains(type) }
+    var usesWebView: Bool { !isText && purgedAt == nil }
 }

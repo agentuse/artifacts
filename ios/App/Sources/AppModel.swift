@@ -16,7 +16,11 @@ final class AppModel {
     private(set) var handbacks: [Handback] = []
     private(set) var loaded = false
     private(set) var error: String?
+    /// Successful manual refreshes ask an open handback's HTML card to reload too.
+    private(set) var inboxReloadVersion = 0
     private var etag: String?
+    private var handbackRequestID = 0
+    private var activeReloadID: Int?
 
     /// A handback a notification or link asked to open; the Inbox picks it up.
     var openRequest: String?
@@ -41,9 +45,13 @@ final class AppModel {
     private(set) var pushConfigured: Bool?
     var pushError: String?
 
-    init() {
+    init(client: APIClient? = nil) {
+        if let client {
+            self.client = client
+            return
+        }
         if let saved = UserDefaults.standard.string(forKey: Self.baseKey), let url = URL(string: saved) {
-            client = APIClient(base: url)
+            self.client = APIClient(base: url)
         }
     }
 
@@ -56,6 +64,8 @@ final class AppModel {
         }
         let candidate = APIClient(base: base)
         guard let first = try await candidate.handbacks(etag: nil) else { return }
+        handbackRequestID += 1
+        activeReloadID = nil
         UserDefaults.standard.set(base.absoluteString, forKey: Self.baseKey)
         client = candidate
         apply(first)
@@ -163,17 +173,15 @@ final class AppModel {
                     readers.append(Reader(entry: entry, apiPath: apiPath))
                 } catch {
                     guard !Task.isCancelled else { return }
-                    if case APIClient.Failure.server(404, _) = error {
-                        linkError = "That artifact is no longer on the Mac."
-                    } else {
-                        linkError = error.localizedDescription
-                    }
+                    linkError = error.localizedDescription
                 }
             }
         }
     }
 
     func forget() async {
+        handbackRequestID += 1
+        activeReloadID = nil
         closeReaders()
         if let client, let pushToken { try? await client.unregisterDevice(token: pushToken) }
         UserDefaults.standard.removeObject(forKey: "artifacts.pushToken")
@@ -188,12 +196,21 @@ final class AppModel {
 
     // MARK: The Inbox
 
-    func refresh() async {
+    /// User refreshes bypass the poll's ETag and also redraw the selected HTML card.
+    func refresh(force: Bool = false) async {
         guard let client else { return }
+        handbackRequestID += 1
+        let requestID = handbackRequestID
+        if force { activeReloadID = requestID }
+        defer { if activeReloadID == requestID { activeReloadID = nil } }
         do {
-            if let fresh = try await client.handbacks(etag: etag) { apply(fresh) }
+            let fresh = try await client.handbacks(etag: force ? nil : etag)
+            guard handbackRequestID == requestID else { return }
+            if let fresh { apply(fresh) }
             error = nil
+            if force { inboxReloadVersion += 1 }
         } catch {
+            guard handbackRequestID == requestID else { return }
             // Leaving the front (or a system prompt) cancels the poll; that isn't a failure to show.
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             self.error = error.localizedDescription
@@ -203,7 +220,7 @@ final class AppModel {
     /// Runs until the calling task is cancelled (the view goes away or the app leaves the front).
     func poll() async {
         while !Task.isCancelled {
-            await refresh()
+            if activeReloadID == nil { await refresh() }
             try? await Task.sleep(nanoseconds: Self.pollSeconds * 1_000_000_000)
         }
     }

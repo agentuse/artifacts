@@ -145,6 +145,7 @@ struct SketchEditor: View {
                 }
             }
         }
+        .blocksReloadCommand()
     }
 
     private var tools: some View {

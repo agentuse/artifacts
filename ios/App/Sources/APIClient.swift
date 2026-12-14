@@ -8,15 +8,24 @@ import UIKit
 /// out other websites, not other devices on the tailnet.
 struct APIClient {
     let base: URL
+    let session: URLSession
+
+    init(base: URL, session: URLSession = .shared) {
+        self.base = base
+        self.session = session
+    }
 
     enum Failure: LocalizedError {
         case unreachable(String)
+        case entryNotFound
         case server(Int, String)
 
         var errorDescription: String? {
             switch self {
             case .unreachable(let host):
                 "Can't reach \(host). Tailscale may be off on this device, or the Mac is asleep."
+            case .entryNotFound:
+                "Artifact or revision not found."
             case .server(let code, let message):
                 message.isEmpty ? "The Mac answered \(code)." : message
             }
@@ -81,7 +90,13 @@ struct APIClient {
         var request = URLRequest(url: url(apiPath))
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-        let (data, response) = try await send(request)
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await send(request)
+        } catch Failure.server(404, _) {
+            throw Failure.entryNotFound
+        }
         if response.statusCode == 304 { return nil }
         struct Detail: Decodable { let entry: FeedEntry; let pinned: Bool }
         let detail = try JSONDecoder.api.decode(Detail.self, from: data)
@@ -164,8 +179,10 @@ struct APIClient {
         return try await send(request).0
     }
 
-    func text(of entry: FeedEntry) async throws -> String {
-        let (data, _) = try await send(URLRequest(url: storeURL(entry)))
+    func text(of entry: FeedEntry, reload: Bool = false) async throws -> String {
+        var request = URLRequest(url: storeURL(entry))
+        if reload { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        let (data, _) = try await send(request)
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -204,7 +221,7 @@ struct APIClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch let error as URLError where error.code != .cancelled {
             throw Failure.unreachable(hostLabel)
         }

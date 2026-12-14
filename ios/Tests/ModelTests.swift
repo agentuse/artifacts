@@ -69,6 +69,56 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(byDay[0].items.map(\.id), ["hb_1", "hb_2", "hb_3"])
     }
 
+    @MainActor
+    func testReloadBypassesETagAndKeepsHandbacksOnFailure() async {
+        let changed = sample.replacingOccurrences(of: "StressBucket: widget freshness", with: "Updated handback")
+        HandbackReloadProtocol.configure([
+            .json(sample, etag: "v1"), .notModified,
+            .json(changed, etag: "v2"), .failure,
+        ])
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HandbackReloadProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer {
+            session.invalidateAndCancel()
+            HandbackReloadProtocol.configure([])
+        }
+        let client = APIClient(base: URL(string: "https://artifacts.example.test")!, session: session)
+        let model = AppModel(client: client)
+
+        await model.refresh()
+        XCTAssertEqual(model.handbacks.first?.title, "StressBucket: widget freshness")
+        await model.refresh()
+        XCTAssertEqual(model.handbacks.first?.title, "StressBucket: widget freshness")
+
+        await model.refresh(force: true)
+        XCTAssertEqual(model.handbacks.first?.title, "Updated handback")
+        XCTAssertNil(model.error)
+        XCTAssertEqual(model.inboxReloadVersion, 1)
+
+        await model.refresh(force: true)
+        XCTAssertEqual(model.handbacks.first?.title, "Updated handback")
+        XCTAssertNotNil(model.error)
+        XCTAssertEqual(model.inboxReloadVersion, 1)
+        XCTAssertEqual(HandbackReloadProtocol.requestETags, [nil, "v1", nil, nil])
+    }
+
+    func testMissingArtifactLinkReportsNotFound() async {
+        HandbackReloadProtocol.configure([.notFound])
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HandbackReloadProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = APIClient(base: URL(string: "https://artifacts.example.test")!, session: session)
+
+        do {
+            _ = try await client.entry(at: "/api/entry/art_typo")
+            XCTFail("Expected a missing artifact")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Artifact or revision not found.")
+        }
+    }
+
     func testAgentNamesAreSpelledOneWay() {
         XCTAssertEqual(AgentName.display("claude-code"), "Claude Code")
         XCTAssertEqual(AgentName.display("Claude Code"), "Claude Code")
@@ -84,4 +134,56 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(APIClient.baseURL(from: "127.0.0.1:7878")?.absoluteString, "http://127.0.0.1:7878")
         XCTAssertNil(APIClient.baseURL(from: ""))
     }
+}
+
+private final class HandbackReloadProtocol: URLProtocol {
+    enum Response {
+        case json(String, etag: String)
+        case notModified
+        case notFound
+        case failure
+    }
+
+    private static let lock = NSLock()
+    private static var responses: [Response] = []
+    private static var etags: [String?] = []
+
+    static func configure(_ responses: [Response]) {
+        lock.withLock {
+            self.responses = responses
+            etags = []
+        }
+    }
+
+    static var requestETags: [String?] { lock.withLock { etags } }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let response = Self.lock.withLock {
+            Self.etags.append(request.value(forHTTPHeaderField: "If-None-Match"))
+            return Self.responses.isEmpty ? Response.failure : Self.responses.removeFirst()
+        }
+        let status: Int
+        let body: String
+        let headers: [String: String]
+        switch response {
+        case .json(let json, let etag):
+            (status, body, headers) = (200, json, ["ETag": etag])
+        case .notModified:
+            (status, body, headers) = (304, "", [:])
+        case .notFound:
+            (status, body, headers) = (404, "not found", [:])
+        case .failure:
+            client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
+            return
+        }
+        let http = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)!
+        client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
