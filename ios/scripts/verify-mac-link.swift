@@ -1,21 +1,22 @@
-#!/usr/bin/env swift
 import AppKit
 import Foundation
 
-// Probe LaunchServices with the URL an agent actually printed. Requiring a
-// universal link makes a browser fallback fail instead of looking like success.
-guard CommandLine.arguments.count == 3,
-      let link = URL(string: CommandLine.arguments[1]), link.scheme == "https" else {
-    fputs("Usage: swift verify-mac-link.swift HTTPS_VIEWER_URL INSTALLED_APP_PATH\n", stderr)
+// Compile with xcrun swiftc before running. The Swift interpreter's framework
+// search paths can make a cold-launched Catalyst app load the macOS SwiftUI.
+// By default exercise the same dispatch as a normal external link.
+let arguments = Array(CommandLine.arguments.dropFirst())
+guard (arguments.count == 2 || (arguments.count == 3 && arguments[2] == "--universal-only")),
+      let link = URL(string: arguments[0]), link.scheme == "https" else {
+    fputs("Usage: verify-mac-link HTTPS_URL EXPECTED_APP_PATH [--universal-only]\n", stderr)
     exit(2)
 }
-let expected = URL(fileURLWithPath: CommandLine.arguments[2]).resolvingSymlinksInPath()
+let expected = URL(fileURLWithPath: arguments[1]).resolvingSymlinksInPath()
 let configuration = NSWorkspace.OpenConfiguration()
-configuration.requiresUniversalLinks = true
+configuration.requiresUniversalLinks = arguments.count == 3
 configuration.activates = false
 NSWorkspace.shared.open(link, configuration: configuration) { app, error in
     if let error {
-        fputs("Universal link failed: \(error as NSError)\n", stderr)
+        fputs("LaunchServices failed: \(error as NSError)\n", stderr)
         exit(1)
     }
     guard let actual = app?.bundleURL?.resolvingSymlinksInPath(), actual.path == expected.path else {
