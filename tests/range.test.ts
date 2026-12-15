@@ -71,8 +71,16 @@ describe("bundle media responses", () => {
       expect(await response.text()).toBe("01");
     }
     const html = await fetch(url);
-    expect(html.headers.get("content-security-policy")).toBe(META_CSP);
-    expect(await html.text()).toContain("media-src 'self' https: data: blob:");
+    const policy = html.headers.get("content-security-policy");
+    expect(policy).toBe(META_CSP.replace("media-src 'self' https: data: blob:;", `media-src 'self' https: data: blob: ${url};`));
+    expect(await html.text()).toContain(`content="${policy}"`);
+
+    // Never reflect a forwarded host into the policy or grant other ports.
+    const forwarded = await new Promise<http.IncomingMessage>((resolve, reject) => {
+      http.get(url, { headers: { host: "viewer.example" } }, resolve).on("error", reject);
+    });
+    forwarded.resume();
+    expect(forwarded.headers["content-security-policy"]).toBe(META_CSP);
   });
 
   // Opened directly, Chrome plays a video in its own media document, which

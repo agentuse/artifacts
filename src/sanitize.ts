@@ -13,17 +13,22 @@ import { parse, HTMLElement, Node, NodeType } from "node-html-parser";
 // with connect-src 'none'. External https for script/style/font/img is
 // allowed so designs that pull from CDNs (Tailwind Play, Google Fonts) and
 // inline their config render correctly.
-export const META_CSP =
-  "default-src 'none'; " +
-  "script-src 'unsafe-inline' 'unsafe-eval' https:; " +
-  "style-src 'self' 'unsafe-inline' https:; " +
-  "font-src 'self' https: data:; " +
-  "img-src 'self' https: data: blob:; " +
-  "media-src 'self' https: data: blob:; " +
-  "connect-src 'none'; " +
-  "frame-src 'none'; " +
-  "object-src 'none'; " +
-  "base-uri 'none'";
+export function artifactCsp(localMediaPath?: string): string {
+  return (
+    "default-src 'none'; " +
+    "script-src 'unsafe-inline' 'unsafe-eval' https:; " +
+    "style-src 'self' 'unsafe-inline' https:; " +
+    "font-src 'self' https: data:; " +
+    "img-src 'self' https: data: blob:; " +
+    `media-src 'self' https: data: blob:${localMediaPath ? " " + localMediaPath : ""}; ` +
+    "connect-src 'none'; " +
+    "frame-src 'none'; " +
+    "object-src 'none'; " +
+    "base-uri 'none'"
+  );
+}
+
+export const META_CSP = artifactCsp();
 
 // HTML artifacts run in a sandboxed iframe without allow-same-origin. That is
 // the security boundary, but it also means browser APIs tied to origin/storage
@@ -600,9 +605,9 @@ function shouldRemove(tag: string, el: HTMLElement): boolean {
  *     sends the same policy as a response header — the meta tag is defense
  *     in depth (it survives if the file is saved, opened directly, etc.).
  */
-export function buildSafeSrcdoc(input: string): string {
+export function buildSafeSrcdoc(input: string, policy = META_CSP): string {
   const scrubbed = scrubHtml(input);
-  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${META_CSP}">`;
+  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
   const headInjection = cspMeta + ARTIFACT_DEFAULT_STYLE + ARTIFACT_RUNTIME_SHIM + ARTIFACT_SCROLL_SHIM + ARTIFACT_COMMENT_SHIM;
 
   // If the document has a <head>, inject as the first child of head; otherwise

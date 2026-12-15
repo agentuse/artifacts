@@ -24,7 +24,7 @@ import { addDevice, apnsConfig, appSiteAssociation, deliverPendingPushes, iosApp
 import { deliverPendingComments, deliverPendingReplies, settleHandledHandbacks } from "./notify.js";
 import { rootDir, servePidPath } from "./paths.js";
 import { purgesStamp, readPurges } from "./purge.js";
-import { buildSafeSrcdoc, META_CSP } from "./sanitize.js";
+import { artifactCsp, buildSafeSrcdoc } from "./sanitize.js";
 import { PREVIEW_WIDTHS, previewPath, resolveBundleFile } from "./store.js";
 import { allowShareRequest, deleteArtifactAndShare, deleteHandbackAndReport, forgetProjectAndShares, isSharingConfigured, listSharedArtifacts, removeSharedArtifact, sharingState, shareArtifact, ShareError, syncSharedArtifacts } from "./share.js";
 
@@ -351,17 +351,21 @@ function isImageType(type: FeedEntry["type"]): boolean {
  * sanitizer fixes apply to already-stored artifacts); support files pass
  * through with a type-appropriate CSP.
  */
-function sendBundleFile(req: http.IncomingMessage, res: http.ServerResponse, absPath: string): void {
+function sendBundleFile(req: http.IncomingMessage, res: http.ServerResponse, absPath: string, entryId: string): void {
   if (!fs.existsSync(absPath) || fs.statSync(absPath).isDirectory()) {
     send(res, 404, "not found");
     return;
   }
   const ext = path.extname(absPath).toLowerCase();
   if (ext === ".html" || ext === ".htm") {
-    const safe = buildSafeSrcdoc(fs.readFileSync(absPath, "utf8"));
+    // Mac WebKit can reject 'self' in an opaque sandbox. HTTPS already
+    // works. For local HTTP, name only this bundle on the listening socket.
+    const authority = `${HOST}:${req.socket.localPort}`;
+    const policy = artifactCsp(req.headers.host === authority ? `http://${authority}/api/store/${entryId}/` : undefined);
+    const safe = buildSafeSrcdoc(fs.readFileSync(absPath, "utf8"), policy);
     send(res, 200, safe, {
       "content-type": MIME[".html"]!,
-      "content-security-policy": META_CSP,
+      "content-security-policy": policy,
       "x-frame-options": "SAMEORIGIN",
       // The bundle is immutable but this response isn't: the sanitizer and the
       // injected scripts change between versions and apply to old artifacts too.
@@ -794,7 +798,7 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
         send(res, 410, PURGED_MESSAGE);
         return;
       }
-      sendBundleFile(req, res, resolveBundleFile(entry, storeMatch[2] ?? ""));
+      sendBundleFile(req, res, resolveBundleFile(entry, storeMatch[2] ?? ""), storeMatch[1]!);
     } catch (e) {
       const code = e instanceof CliError && e.code === "INVALID_INPUT" ? 400 : 500;
       send(res, code, (e as Error).message);
