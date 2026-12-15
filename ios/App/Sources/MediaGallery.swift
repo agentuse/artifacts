@@ -120,7 +120,9 @@ struct InlineVideo: View {
     enum Layout {
         case reader, markdown, gallery, tile
 
-        var showsTransport: Bool { self == .reader || self == .markdown }
+        // Catalyst reveals AVKit's complete playback bar on hover. On touch
+        // screens a paused clip can look like a still until the first tap.
+        var showsTransport: Bool { !Platform.isMac && (self == .reader || self == .markdown) }
     }
 
     let url: URL
