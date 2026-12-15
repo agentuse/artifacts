@@ -99,6 +99,12 @@ final class FullscreenTests: XCTestCase {
         XCTAssertEqual(exit.frame.minX, readerExitPosition.x, accuracy: 2)
         XCTAssertEqual(exit.frame.minY, readerExitPosition.y, accuracy: 2)
         XCTAssertTrue(enterFrame.isHittable)
+        // Like video time, the live document's state must survive moving
+        // between the board and the expanded view of this same frame.
+        enterFrame.tap()
+        XCTAssertTrue(web.buttons["Count: 1"].waitForExistence(timeout: 5))
+        exit.tap()
+        XCTAssertTrue(zoom.waitForExistence(timeout: 5))
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(exit.exists)
         zoomIn(web)
