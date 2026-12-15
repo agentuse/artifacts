@@ -3,16 +3,16 @@ import XCTest
 @testable import Artifacts
 
 final class ReaderFullScreenTests: XCTestCase {
-    func testOnlyTouchReadersAddPersistentControlsBelowAVKit() {
+    func testOnlyTouchReadersOwnTheirInlineVideoControls() {
         #if targetEnvironment(macCatalyst)
-        XCTAssertFalse(InlineVideo.Layout.reader.showsTransport)
-        XCTAssertFalse(InlineVideo.Layout.markdown.showsTransport)
+        XCTAssertFalse(InlineVideo.Layout.reader.usesInlineControls)
+        XCTAssertFalse(InlineVideo.Layout.markdown.usesInlineControls)
         #else
-        XCTAssertTrue(InlineVideo.Layout.reader.showsTransport)
-        XCTAssertTrue(InlineVideo.Layout.markdown.showsTransport)
+        XCTAssertTrue(InlineVideo.Layout.reader.usesInlineControls)
+        XCTAssertTrue(InlineVideo.Layout.markdown.usesInlineControls)
         #endif
-        XCTAssertFalse(InlineVideo.Layout.gallery.showsTransport)
-        XCTAssertFalse(InlineVideo.Layout.tile.showsTransport)
+        XCTAssertFalse(InlineVideo.Layout.gallery.usesInlineControls)
+        XCTAssertFalse(InlineVideo.Layout.tile.usesInlineControls)
     }
 
     func testButtonCentersKeepTheWholeButtonInsideTheReader() {

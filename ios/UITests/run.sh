@@ -40,6 +40,9 @@ run_artifacts submit "$scratch/markdown" --title "Video Markdown fixture" --new
 run_artifacts submit "$clip" --title "Video file fixture" --new
 printf '%s\n' '{"status":"done","agent":"test","title":"Inbox video fixture","summary":"Test pattern"}' > "$scratch/card.json"
 run_artifacts handback "$scratch/card.json" --media "$clip"
+printf '%s\n' '{"status":"done","agent":"test","title":"Inbox video tiles fixture","summary":"Two test clips"}' > "$scratch/tiles.json"
+cp "$clip" "$scratch/second-pattern.mp4"
+run_artifacts handback "$scratch/tiles.json" --media "$clip" "$scratch/second-pattern.mp4"
 
 run_artifacts submit ios/UITests/Fixtures/counter.html --title "Fullscreen HTML fixture" --new
 run_artifacts submit "$scratch/canvas" --title "Fullscreen canvas fixture" --new

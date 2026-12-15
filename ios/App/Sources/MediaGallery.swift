@@ -1,4 +1,5 @@
 import AVKit
+import MediaPlayer
 import SwiftUI
 
 /// Index of the image open full screen, for fullScreenCover(item:).
@@ -89,7 +90,7 @@ private final class VideoPresentation: NSObject, @MainActor AVPlayerViewControll
     }
 }
 
-/// AVKit supplies the single expand control on both iOS and Catalyst.
+/// AVKit owns playback controls for Catalyst and the Inbox.
 private struct PlayerView: UIViewControllerRepresentable {
     let player: AVPlayer?
     let presentation: VideoPresentation
@@ -120,9 +121,7 @@ struct InlineVideo: View {
     enum Layout {
         case reader, markdown, gallery, tile
 
-        // Catalyst reveals AVKit's complete playback bar on hover. On touch
-        // screens a paused clip can look like a still until the first tap.
-        var showsTransport: Bool { !Platform.isMac && (self == .reader || self == .markdown) }
+        var usesInlineControls: Bool { !Platform.isMac && (self == .reader || self == .markdown) }
     }
 
     let url: URL
@@ -132,15 +131,29 @@ struct InlineVideo: View {
     var onLoadFailure: (() -> Void)?
     @State private var player: AVPlayer?
     @State private var presentation = VideoPresentation()
+    @State private var inlinePresentation = InlineVideoPresentation()
     @State private var ready = false
 
     var body: some View {
         VStack(spacing: 0) {
-            sized(PlayerView(player: player, presentation: presentation).frame(maxWidth: .infinity))
-                .accessibilityLabel(videoLabel)
-            if layout.showsTransport, let player, let item = player.currentItem {
-                PlaybackBar(player: player, item: item)
-                    .disabled(!ready)
+            if layout.usesInlineControls {
+                sized(InlineVideoSurface(player: player, presentation: inlinePresentation)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement()
+                    .accessibilityLabel(videoLabel)
+                    .accessibilityIdentifier("inline-video-surface"))
+                if inlinePresentation.isPictureInPictureActive {
+                    Label("Playing in Picture in Picture", systemImage: "pip")
+                        .font(.ui(.subheadline))
+                        .foregroundStyle(.white)
+                        .frame(height: 44)
+                } else if let player, let item = player.currentItem {
+                    PlaybackBar(player: player, item: item, presentation: inlinePresentation)
+                        .disabled(!ready)
+                }
+            } else {
+                sized(PlayerView(player: player, presentation: presentation).frame(maxWidth: .infinity))
+                    .accessibilityLabel(videoLabel)
             }
         }
         .background(Color.black)
@@ -160,10 +173,12 @@ struct InlineVideo: View {
             if player == nil { player = preparedPlayer ?? AVPlayer(url: url) }
         }
         .onDisappear {
-            if !presentation.isFullScreen { player?.pause() }
+            if !isFullScreen && !inlinePresentation.isPictureInPictureActive { player?.pause() }
         }
-        .preference(key: VideoFullScreenKey.self, value: presentation.isFullScreen)
+        .preference(key: VideoFullScreenKey.self, value: isFullScreen)
     }
+
+    private var isFullScreen: Bool { presentation.isFullScreen || inlinePresentation.isFullScreen }
 
     private var videoLabel: String { label.isEmpty ? "Video" : label }
 
@@ -178,26 +193,149 @@ struct InlineVideo: View {
     }
 }
 
-/// AVKit can hide its whole overlay even before the first play. Keep inline
-/// transport available while leaving its full-screen and AirPlay UI intact.
+/// Present AVKit only when going full screen. The inline layer and native
+/// player use the same AVPlayer, including when the viewer seeks or changes speed.
+@MainActor @Observable
+private final class InlineVideoPresentation: NSObject, @MainActor AVPlayerViewControllerDelegate, @MainActor AVPictureInPictureControllerDelegate {
+    weak var host: InlineVideoSurface.Controller?
+    private var fullScreen: AVPlayerViewController?
+    private var pictureInPicture: AVPictureInPictureController?
+    private var pictureInPictureObservation: NSKeyValueObservation?
+    private(set) var isFullScreen = false
+    private(set) var canStartPictureInPicture = false
+    private(set) var isPictureInPictureActive = false
+
+    func connectPictureInPicture(to layer: AVPlayerLayer) {
+        guard AVPictureInPictureController.isPictureInPictureSupported(),
+              let controller = AVPictureInPictureController(playerLayer: layer) else { return }
+        pictureInPicture = controller
+        controller.delegate = self
+        pictureInPictureObservation = controller.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] controller, _ in
+            let possible = controller.isPictureInPicturePossible
+            Task { @MainActor [weak self] in self?.canStartPictureInPicture = possible }
+        }
+    }
+
+    func startPictureInPicture() {
+        guard let pictureInPicture, pictureInPicture.isPictureInPicturePossible else { return }
+        pictureInPicture.startPictureInPicture()
+    }
+
+    func expand(player: AVPlayer) {
+        guard let host, host.viewIfLoaded?.window != nil, !isFullScreen, !isPictureInPictureActive else { return }
+        let controller = AVPlayerViewController()
+        controller.delegate = self
+        controller.player = player
+        controller.exitsFullScreenWhenPlaybackEnds = false
+        fullScreen = controller
+        isFullScreen = true
+        host.present(controller, animated: true)
+    }
+
+    func playerViewController(_ controller: AVPlayerViewController,
+                              willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
+        let player = controller.player
+        let rate = player?.rate ?? 0
+        coordinator.animate(alongsideTransition: nil) { [weak self, weak controller] context in
+            guard let self, !context.isCancelled else { return }
+            self.isFullScreen = false
+            if !self.isPictureInPictureActive {
+                controller?.player = nil
+                self.fullScreen = nil
+            }
+            if rate > 0, player?.timeControlStatus == .paused { player?.rate = rate }
+        }
+    }
+
+    func playerViewControllerWillStartPictureInPicture(_ controller: AVPlayerViewController) {
+        isPictureInPictureActive = true
+    }
+
+    func playerViewController(_ controller: AVPlayerViewController, failedToStartPictureInPictureWithError error: Error) {
+        isPictureInPictureActive = false
+    }
+
+    func playerViewControllerDidStopPictureInPicture(_ controller: AVPlayerViewController) {
+        isPictureInPictureActive = false
+        if !isFullScreen { fullScreen = nil }
+    }
+
+    func playerViewController(_ controller: AVPlayerViewController,
+                              restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completion: @escaping (Bool) -> Void) {
+        if controller.presentingViewController != nil {
+            completion(true)
+        } else if let host, host.viewIfLoaded?.window != nil {
+            isFullScreen = true
+            host.present(controller, animated: true) { completion(true) }
+        } else {
+            completion(false)
+        }
+    }
+
+    func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        isPictureInPictureActive = true
+    }
+
+    func pictureInPictureController(_ controller: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        isPictureInPictureActive = false
+    }
+
+    func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
+        isPictureInPictureActive = false
+    }
+
+    func pictureInPictureController(_ controller: AVPictureInPictureController,
+                                    restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completion: @escaping (Bool) -> Void) {
+        completion(host?.viewIfLoaded?.window != nil)
+    }
+}
+
+private struct InlineVideoSurface: UIViewControllerRepresentable {
+    let player: AVPlayer?
+    let presentation: InlineVideoPresentation
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        presentation.host = controller
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        let layer = controller.surface.playerLayer
+        if layer.player !== player {
+            layer.player = player
+            if player != nil { presentation.connectPictureInPicture(to: layer) }
+        }
+    }
+
+    final class Controller: UIViewController {
+        let surface = Surface()
+        override func loadView() { view = surface }
+    }
+
+    final class Surface: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+}
+
+/// The touch reader's transport stays visible before, during, and after playback.
 private struct PlaybackBar: View {
     let player: AVPlayer
     let item: AVPlayerItem
+    let presentation: InlineVideoPresentation
     @State private var playing = false
     @State private var muted = false
     @State private var position: Double = 0
     @State private var duration: Double = 0
+    @State private var speed: Float = 1
     @State private var scrubbing = false
+    @State private var showsPlaybackOptions = false
     @State private var timeObserver: Any?
 
     var body: some View {
         HStack(spacing: 4) {
-            Button(action: togglePlayback) {
-                Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(playing ? "Pause" : "Play")
+            control(playing ? "Pause" : "Play", icon: playing ? "pause.fill" : "play.fill", action: togglePlayback)
 
             Text(Duration.seconds(position).formatted(.time(pattern: .minuteSecond)))
                 .font(.ui(.caption).monospacedDigit())
@@ -208,12 +346,18 @@ private struct PlaybackBar: View {
                 .accessibilityLabel("Playback position")
                 .accessibilityValue("\(Int(position)) of \(Int(duration)) seconds")
 
-            Button { player.isMuted.toggle() } label: {
-                Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            control(muted ? "Unmute" : "Mute", icon: muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+                player.isMuted.toggle()
             }
-            .accessibilityLabel(muted ? "Unmute" : "Mute")
+            control("Playback options", icon: "ellipsis.circle") { showsPlaybackOptions = true }
+                .popover(isPresented: $showsPlaybackOptions) {
+                    playbackOptions
+                        .presentationCompactAdaptation(.popover)
+                }
+            control("Enter video full screen", icon: "arrow.up.left.and.arrow.down.right") {
+                presentation.expand(player: player)
+            }
+            .accessibilityIdentifier("video-enter-full-screen")
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
@@ -222,16 +366,60 @@ private struct PlaybackBar: View {
         .padding(.horizontal, 4)
         .onReceive(player.publisher(for: \.timeControlStatus)) { playing = $0 != .paused }
         .onReceive(player.publisher(for: \.isMuted)) { muted = $0 }
+        .onReceive(player.publisher(for: \.defaultRate)) { speed = $0 }
         .onReceive(item.publisher(for: \.duration)) { duration = $0.seconds.isFinite ? max(0, $0.seconds) : 0 }
+        .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.timeJumpedNotification, object: item)) { _ in
+            readPosition(player.currentTime())
+        }
         .onAppear {
+            readPosition(player.currentTime())
             timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { time in
-                if !scrubbing, time.seconds.isFinite { position = max(0, time.seconds) }
+                readPosition(time)
             }
         }
         .onDisappear {
             if let timeObserver { player.removeTimeObserver(timeObserver) }
             timeObserver = nil
         }
+    }
+
+    private var playbackOptions: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                control("Back 10 seconds", icon: "gobackward.10") { seek(to: max(0, position - 10)) }
+                control("Forward 10 seconds", icon: "goforward.10") { seek(to: min(duration, position + 10)) }
+                Spacer()
+                AirPlayButton().frame(width: 44, height: 44)
+                if presentation.canStartPictureInPicture {
+                    control("Picture in Picture", icon: "pip.enter") {
+                        showsPlaybackOptions = false
+                        presentation.startPictureInPicture()
+                    }
+                }
+            }
+            Picker("Playback speed", selection: Binding(get: { speed }, set: setSpeed)) {
+                ForEach(AVPlaybackSpeed.systemDefaultSpeeds, id: \.rate) { speed in
+                    Text(speed.localizedNumericName).tag(speed.rate)
+                }
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                Image(systemName: "speaker.wave.2").accessibilityHidden(true)
+                SystemVolumeSlider().frame(height: 44)
+            }
+        }
+        .padding(12)
+        .frame(width: 254)
+        .preferredColorScheme(.dark)
+    }
+
+    private func control(_ label: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
     }
 
     private func togglePlayback() {
@@ -247,6 +435,36 @@ private struct PlaybackBar: View {
         position = seconds
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
+
+    private func setSpeed(_ rate: Float) {
+        player.defaultRate = rate
+        if playing { player.rate = rate }
+    }
+
+    private func readPosition(_ time: CMTime) {
+        if !scrubbing, time.seconds.isFinite { position = max(0, time.seconds) }
+    }
+}
+
+private struct AirPlayButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.prioritizesVideoDevices = true
+        picker.tintColor = .white
+        return picker
+    }
+
+    func updateUIView(_ picker: AVRoutePickerView, context: Context) {}
+}
+
+private struct SystemVolumeSlider: UIViewRepresentable {
+    func makeUIView(context: Context) -> MPVolumeView {
+        let volume = MPVolumeView()
+        volume.showsRouteButton = false
+        return volume
+    }
+
+    func updateUIView(_ volume: MPVolumeView, context: Context) {}
 }
 
 /// Shares the image itself, not its link, so the sheet offers Save Image to
