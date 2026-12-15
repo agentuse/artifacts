@@ -270,6 +270,12 @@ final class FullscreenTests: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 3))
         XCTAssertEqual(app.buttons["Play/Pause"].firstMatch.label, playing ? "Pause" : "Play")
         attachScreenshot(name + " full screen")
+        // The overlay can time out while XCTest captures the screenshot.
+        // Reveal it afresh so the tap doesn't race the end of its animation.
+        if playing && close.waitForNonExistence(timeout: 5) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+            XCTAssertTrue(close.waitForExistence(timeout: 3))
+        }
         close.tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 4))
         XCTAssertTrue(player.waitForExistence(timeout: 4))
