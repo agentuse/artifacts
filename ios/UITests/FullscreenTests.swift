@@ -241,23 +241,39 @@ final class FullscreenTests: XCTestCase {
     }
 
     private func verifyVideo(in app: XCUIApplication, name: String) throws {
-        let expand = app.buttons["video-enter-full-screen"]
-        XCTAssertTrue(expand.waitForExistence(timeout: 6))
         let slider = app.sliders["Playback position"]
-        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        XCTAssertTrue(slider.waitForExistence(timeout: 6))
         let play = try XCTUnwrap(app.buttons.matching(identifier: "Play").allElementsBoundByIndex.last)
         play.tap()
         XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 4))
-        attachScreenshot(name + " inline")
-        expand.tap()
-        let done = app.buttons["video-exit-full-screen"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
-        attachScreenshot(name + " full screen")
-        XCTAssertGreaterThan(done.frame.midX, app.frame.maxX - 65)
-        done.tap()
-        XCTAssertTrue(expand.waitForExistence(timeout: 5))
-        attachScreenshot(name + " restored")
+        verifySystemPlayer(in: app, name: name, playing: true)
         XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    private func verifySystemPlayer(in app: XCUIApplication, name: String, playing: Bool) {
+        let player = app.otherElements["inline-video"].firstMatch
+        XCTAssertTrue(player.waitForExistence(timeout: 5))
+        let expand = app.buttons["Fullscreen Button"].firstMatch
+        if !expand.waitForExistence(timeout: 1) {
+            player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        }
+        XCTAssertTrue(expand.waitForExistence(timeout: 3))
+        attachScreenshot(name + " inline")
+        let entries = app.buttons.matching(NSPredicate(format:
+            "identifier == 'Fullscreen Button' OR identifier == 'video-enter-full-screen'"))
+        XCTAssertEqual(entries.count, 1, "Only AVKit should offer full screen when its controls are visible")
+        expand.tap()
+        let close = app.buttons["Close Button"].firstMatch
+        if !close.waitForExistence(timeout: 1) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        }
+        XCTAssertTrue(close.waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons["Play/Pause"].firstMatch.label, playing ? "Pause" : "Play")
+        attachScreenshot(name + " full screen")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(player.waitForExistence(timeout: 4))
+        attachScreenshot(name + " restored")
     }
 
     func testVideoHTML() throws {
@@ -304,15 +320,8 @@ final class FullscreenTests: XCTestCase {
         let title = app.staticTexts["Inbox video fixture"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         title.tap()
-        let expand = app.buttons["video-enter-full-screen"].firstMatch
-        XCTAssertTrue(expand.waitForExistence(timeout: 5))
-        attachScreenshot("Inbox inline")
-        expand.tap()
-        let done = app.buttons["video-exit-full-screen"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
-        attachScreenshot("Inbox full screen")
-        done.tap()
-        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        verifySystemPlayer(in: app, name: "Inbox", playing: false)
+        XCTAssertTrue(title.waitForExistence(timeout: 4))
     }
 
     private func assertArtboardFullScreen(in app: XCUIApplication, web: XCUIElement, exit: XCUIElement) {
