@@ -5,16 +5,6 @@
 <style>
   body { margin: 12vh auto; text-align: center; font: 16px system-ui }
   video { width: 100%; max-width: 640px; background: black }
-  button { padding: 12px; font: inherit }
 </style>
-<video controls playsinline src="pattern.mp4"></video>
-<p><button>Expand clip</button></p>
-<script>
-  const clip = document.querySelector("video");
-  document.querySelector("button").onclick = () => {
-    clip.play();
-    if (document.fullscreenEnabled) clip.requestFullscreen();
-    else clip.webkitEnterFullscreen();
-  };
-</script>
+<video aria-label="Test clip" controls playsinline src="pattern.mp4"></video>
 </html>

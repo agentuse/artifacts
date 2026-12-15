@@ -51,9 +51,18 @@ private struct MediaKeys: UIViewControllerRepresentable {
     }
 }
 
+/// A reader can contain several clips. Leave Escape to AVKit while any
+/// one of them is presenting, just as for a full-screen WebKit element.
+struct VideoFullScreenKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 /// AVKit temporarily covers the inline view during system full screen.
 /// SwiftUI also calls onDisappear then, but the clip should keep playing.
-@MainActor
+@MainActor @Observable
 private final class VideoPresentation: NSObject, @MainActor AVPlayerViewControllerDelegate {
     private(set) var isFullScreen = false
 
@@ -80,15 +89,15 @@ private final class VideoPresentation: NSObject, @MainActor AVPlayerViewControll
     }
 }
 
-/// Keep AVKit's standard playback and route controls in both presentations.
+/// AVKit supplies the single expand control on both iOS and Catalyst.
 private struct PlayerView: UIViewControllerRepresentable {
     let player: AVPlayer?
-    var presentation: VideoPresentation?
+    let presentation: VideoPresentation
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.delegate = presentation
-        if presentation != nil { controller.view.accessibilityIdentifier = "inline-video" }
+        controller.view.accessibilityIdentifier = "inline-video"
         controller.player = player
         controller.entersFullScreenWhenPlaybackBegins = false
         controller.exitsFullScreenWhenPlaybackEnds = false
@@ -122,24 +131,13 @@ struct InlineVideo: View {
     @State private var player: AVPlayer?
     @State private var presentation = VideoPresentation()
     @State private var ready = false
-    @State private var isFullScreen = false
 
     var body: some View {
         VStack(spacing: 0) {
-            // Give only the visible controller the player. The playback bar and
-            // both presentations keep the same item, position and audio state.
-            sized(PlayerView(player: isFullScreen ? nil : player, presentation: presentation)
-                .frame(maxWidth: .infinity))
+            sized(PlayerView(player: player, presentation: presentation).frame(maxWidth: .infinity))
                 .accessibilityLabel(videoLabel)
-                .overlay(alignment: .topTrailing) {
-                    if !layout.showsTransport, ready, let expand {
-                        VideoExpandButton(action: expand)
-                            .background(.black.opacity(0.65), in: Circle())
-                            .padding(6)
-                    }
-                }
             if layout.showsTransport, let player, let item = player.currentItem {
-                PlaybackBar(player: player, item: item, openFullScreen: expand)
+                PlaybackBar(player: player, item: item)
                     .disabled(!ready)
             }
         }
@@ -149,10 +147,7 @@ struct InlineVideo: View {
             if let item = player?.currentItem {
                 Color.clear.onReceive(item.publisher(for: \.status)) { status in
                     ready = status == .readyToPlay
-                    if status == .failed {
-                        isFullScreen = false
-                        onLoadFailure?()
-                    }
+                    if status == .failed { onLoadFailure?() }
                 }
             }
         }
@@ -163,23 +158,9 @@ struct InlineVideo: View {
             if player == nil { player = preparedPlayer ?? AVPlayer(url: url) }
         }
         .onDisappear {
-            if !isFullScreen && !presentation.isFullScreen { player?.pause() }
+            if !presentation.isFullScreen { player?.pause() }
         }
-        .fullScreenCover(isPresented: $isFullScreen) {
-            if let player {
-                FullScreenVideo(player: player, label: videoLabel)
-            }
-        }
-    }
-
-    // iOS supplies its own expand button beside AirPlay when the controls
-    // appear. Only Catalyst needs the app's separate full-screen presentation.
-    private var expand: (() -> Void)? {
-        #if targetEnvironment(macCatalyst)
-        return { isFullScreen = true }
-        #else
-        return nil
-        #endif
+        .preference(key: VideoFullScreenKey.self, value: presentation.isFullScreen)
     }
 
     private var videoLabel: String { label.isEmpty ? "Video" : label }
@@ -195,59 +176,11 @@ struct InlineVideo: View {
     }
 }
 
-private struct VideoExpandButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white)
-        .accessibilityLabel("Full Screen Video")
-        .accessibilityIdentifier("video-enter-full-screen")
-    }
-}
-
-private struct FullScreenVideo: View {
-    let player: AVPlayer
-    let label: String
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        PlayerView(player: player)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityLabel(label)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Button { dismiss() } label: {
-                    Text("Done")
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-                .foregroundStyle(.white)
-                .accessibilityIdentifier("video-exit-full-screen")
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .ignoresSafeArea(.container, edges: .horizontal)
-            .background { MediaKeys(onClose: { dismiss() }) }
-            .background { Color.black.ignoresSafeArea() }
-            .statusBarHidden()
-            .blocksReloadCommand()
-    }
-}
-
 /// AVKit can hide its whole overlay even before the first play. Keep inline
 /// transport available while leaving its full-screen and AirPlay UI intact.
 private struct PlaybackBar: View {
     let player: AVPlayer
     let item: AVPlayerItem
-    let openFullScreen: (() -> Void)?
     @State private var playing = false
     @State private var muted = false
     @State private var position: Double = 0
@@ -279,8 +212,6 @@ private struct PlaybackBar: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel(muted ? "Unmute" : "Mute")
-
-            if let openFullScreen { VideoExpandButton(action: openFullScreen) }
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)

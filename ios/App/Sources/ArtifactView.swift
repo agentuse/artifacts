@@ -67,6 +67,7 @@ struct ArtifactView: View {
     @State private var current: FeedEntry
     @State private var isFullScreen = false
     @State private var webKeyboard = ReaderWebKeyboard()
+    @State private var nativeVideoFullScreen = false
     @State private var handlingCanvasEscape = false
     @State private var webEntry: FeedEntry?
     @State private var webVideoID: String?
@@ -109,8 +110,10 @@ struct ArtifactView: View {
         !Platform.isMac && current.type == "canvas" && current.purgedAt == nil &&
             (isFullScreen || webKeyboard.canvasFrameOpen)
     }
+    private var playerFullScreen: Bool { nativeVideoFullScreen || webKeyboard.elementFullScreen }
+
     private var readerOwnsEscape: Bool {
-        if webKeyboard.elementFullScreen { return false }
+        if playerFullScreen { return false }
         if Platform.isMac { return !editingMacPage }
         return readerExpanded && (!webOwnsEscape || !webKeyboard.hasWebFocus)
     }
@@ -130,7 +133,7 @@ struct ArtifactView: View {
             }
         }
         .overlay {
-            if readerExpanded && !webKeyboard.elementFullScreen {
+            if readerExpanded && !playerFullScreen {
                 ReaderFullScreenExit(
                     reservedFrames: current.type == "canvas" ? webKeyboard.canvasControlFrames : [],
                     exitsCanvasFrame: canvasFrameFullScreen,
@@ -152,8 +155,9 @@ struct ArtifactView: View {
                     .accessibilityHidden(true)
             }
         }
+        .onPreferenceChange(VideoFullScreenKey.self) { nativeVideoFullScreen = $0 }
         // Catalyst can also treat Escape as dismissal of the reader's cover.
-        .interactiveDismissDisabled(editingMacPage || canvasFrameFullScreen || webKeyboard.elementFullScreen)
+        .interactiveDismissDisabled(editingMacPage || canvasFrameFullScreen || playerFullScreen)
         .task { await pollEntry() }
         .reloadCommand { await refreshEntry(force: true) }
         .fullScreenCover(item: $sketchBase) { base in
@@ -197,7 +201,7 @@ struct ArtifactView: View {
     }
 
     private func handleEscape() {
-        guard !webKeyboard.elementFullScreen else { return }
+        guard !playerFullScreen else { return }
         guard current.type == "canvas" else {
             leaveReaderLayer()
             return

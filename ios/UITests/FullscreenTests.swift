@@ -246,7 +246,9 @@ final class FullscreenTests: XCTestCase {
         let play = try XCTUnwrap(app.buttons.matching(identifier: "Play").allElementsBoundByIndex.last)
         play.tap()
         XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 4))
+        let before = try playbackSeconds(slider)
         verifySystemPlayer(in: app, name: name, playing: true)
+        XCTAssertGreaterThan(try playbackSeconds(slider), before)
         XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 5))
     }
 
@@ -297,8 +299,19 @@ final class FullscreenTests: XCTestCase {
     }
 
     private func verifyWebVideo(in app: XCUIApplication, name: String) throws {
-        let expand = app.webViews.buttons["Expand clip"].firstMatch
-        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        let buttons = app.webViews.buttons
+        let play = buttons["Play"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 6))
+        play.tap()
+        let clip = app.webViews.otherElements.matching(NSPredicate(format: "label BEGINSWITH 'Test clip'")).firstMatch
+        let expand = buttons["Enter Full Screen"].firstMatch
+        if !expand.waitForExistence(timeout: 1) {
+            clip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        }
+        XCTAssertTrue(expand.waitForExistence(timeout: 3))
+        XCTAssertEqual(buttons.matching(identifier: "Enter Full Screen").count, 1)
+        let before = try playbackSeconds(clip)
+        XCTAssertGreaterThan(before, 0)
         attachScreenshot(name + " inline")
         expand.tap()
         let exit = app.buttons["Close Button"].firstMatch
@@ -309,13 +322,21 @@ final class FullscreenTests: XCTestCase {
         XCTAssertTrue(exit.waitForExistence(timeout: 3))
         attachScreenshot(name + " full screen controls")
         exit.tap()
-        XCTAssertTrue(expand.waitForExistence(timeout: 5))
         XCTAssertTrue(exit.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(clip.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(try playbackSeconds(clip), before)
         attachScreenshot(name + " restored")
         let readerExit = app.buttons["artifact-reader-exit"]
         XCTAssertTrue(readerExit.waitForExistence(timeout: 5))
         readerExit.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 5))
+    }
+
+    // Both the native slider ("3 of 24 seconds") and the short WebKit
+    // fixture ("3 seconds") expose elapsed seconds as the first number.
+    private func playbackSeconds(_ element: XCUIElement) throws -> Int {
+        let value = try XCTUnwrap(element.value as? String)
+        return try XCTUnwrap(Int(value.prefix(while: { $0.isNumber })), value)
     }
 
     func testVideoInbox() throws {
