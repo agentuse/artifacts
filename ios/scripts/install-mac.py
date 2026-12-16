@@ -133,6 +133,9 @@ def install(product, tools):
             subprocess.run([REGISTER, "-u", path], check=True)
             removed.append(path)
         subprocess.run([REGISTER, "-f", DEST], check=True)
+        # A running copy gets macOS to claim the domain again; with none running
+        # it once stayed unclaimed past the whole wait. Opens in the background.
+        subprocess.run(["open", "-g", DEST], check=True)
         verify(tools / "verify-mac-link", links)
     except BaseException as failure:
         try:
