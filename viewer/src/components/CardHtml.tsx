@@ -58,7 +58,9 @@ export function CardHtml(props: { handbackId: string }) {
   if (failed) return <p className="hb-error">The card's visual didn't load.</p>;
   return (
     <div className={"hb-html-wrap" + (tall && !expanded ? " folded" : "")}>
-      <div ref={hostRef} className="hb-html" />
+      <div className="hb-html-clip">
+        <div ref={hostRef} className="hb-html" />
+      </div>
       {tall && (
         <button type="button" className="btn hb-html-more" onClick={() => setExpanded(!expanded)}>
           {expanded ? "Show less" : "Show all"}

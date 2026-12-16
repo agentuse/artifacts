@@ -2212,9 +2212,11 @@ dialog.sheet::backdrop { background: rgba(20, 18, 15, 0.42); }
 .ib-toast button { flex: none; min-height: 40px; padding: 0 18px; border: none; border-radius: 999px; background: var(--on-fill); color: var(--fill); font-weight: 600; cursor: pointer; }
 .ib-toast button:focus-visible { border-radius: 999px; }
 /* Card HTML renders in a shadow root under the question. contain: paint makes
-   this box the containing block even for position: fixed, and clips to it, so
-   nothing in an agent's HTML can draw over the answer buttons. */
+   the clip box the containing block even for position: fixed, and clips to it,
+   so nothing in an agent's HTML can draw over the answer buttons. It has to be
+   outside the shadow host: a card's `:host { … !important }` beats our styles. */
 .hb-html-wrap { display: flex; flex-direction: column; gap: 8px; }
+.hb-html-clip { contain: paint; isolation: isolate; }
 .hb-html {
   contain: paint;
   position: relative;
