@@ -519,8 +519,6 @@ export async function postHandback(rawInput: unknown, opts: PostHandbackOptions 
   const { html, blocks: rawBlocks, ...input } = parseHandbackInput(rawInput);
   const cwd = opts.cwd ?? process.cwd();
   const project = resolveProject(cwd);
-  // Filed under the handback's project, not wherever the agent wrote the file (often a scratch dir).
-  const visual = opts.visual ? await submitCardReport(opts.visual, input.title, cwd) : undefined;
   const mediaFiles = checkMedia(opts.media ?? []);
   const blocks = parseHandbackBlocks(rawBlocks, mediaFiles.length);
   for (const ask of input.asks) {
@@ -531,6 +529,9 @@ export async function postHandback(rawInput: unknown, opts: PostHandbackOptions 
       }
     }
   }
+  // Filed under the handback's project, not wherever the agent wrote the file (often a scratch dir).
+  // After every check above, so a rejected handback doesn't leave its report in the feed.
+  const visual = opts.visual ? await submitCardReport(opts.visual, input.title, cwd) : undefined;
   const origin = captureOrigin();
   const id = `hb_${randomBytes(8).toString("hex")}`;
   // Written before the log line, so a card never points at HTML or media that isn't there.
@@ -549,15 +550,16 @@ export async function postHandback(rawInput: unknown, opts: PostHandbackOptions 
     ...(media ? { media } : {}),
     ...(origin ? { origin } : {}),
   };
+  // First, because it can be refused as too large, and the old question must then stay open.
+  append({ type: "handback", ...stored });
   if (origin) {
     const at = stored.createdAt;
     // Only a card still waiting is replaced. An answered one is the record of
     // what the user decided, and hiding it lost that history.
     for (const old of readHandbacks()) {
-      if (old.state === "open" && old.origin?.sessionId === origin.sessionId) append({ type: "superseded", id: old.id, at });
+      if (old.id !== id && old.state === "open" && old.origin?.sessionId === origin.sessionId) append({ type: "superseded", id: old.id, at });
     }
   }
-  append({ type: "handback", ...stored });
   return { ...stored, replies: [], state: "open" };
 }
 

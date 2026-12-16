@@ -137,6 +137,32 @@ describe("handbacks", () => {
     expect(folded?.readAt).toBeTruthy();
   });
 
+  it("publishes no report when the handback is rejected", async () => {
+    const report = path.join(project, "report.md");
+    fs.writeFileSync(report, "# Report");
+    await expect(postHandback(decide, { cwd: project, visual: report, media: ["/missing.png"] })).rejects.toThrow(/can't read/);
+    expect(readFeedEntries()).toEqual([]);
+  });
+
+  it("keeps the open question when the handback replacing it is refused as too large", async () => {
+    const bin = path.join(project, "herdr");
+    fs.writeFileSync(bin, `#!/bin/sh\necho '{"result":{"agent":{"agent_session":{"value":"s1"}}}}'\n`, { mode: 0o755 });
+    Object.assign(process.env, { HERDR_ENV: "1", HERDR_PANE_ID: "w1:p1", HERDR_BIN_PATH: bin });
+    try {
+      const first = await postHandback(decide, { cwd: project });
+      const steps = Array(8).fill("語".repeat(120));
+      const asks = [1, 2, 3].map(() => ({ kind: "steps", question: "Try it", steps }));
+      await expect(postHandback({ ...decide, status: "test", asks }, { cwd: project })).rejects.toThrow(/too large/);
+      expect(readHandbacks().map((h) => [h.id, h.state])).toEqual([[first.id, "open"]]);
+      const second = await postHandback(decide, { cwd: project });
+      expect(readHandbacks().map((h) => [h.id, h.state])).toEqual([[second.id, "open"], [first.id, "superseded"]]);
+    } finally {
+      delete process.env.HERDR_ENV;
+      delete process.env.HERDR_PANE_ID;
+      delete process.env.HERDR_BIN_PATH;
+    }
+  });
+
   it("refuses replies to a handback the same agent has replaced", async () => {
     // Supersede only applies with an agent session; simulate one on the stored lines.
     const first = await postHandback(decide, { cwd: project });
