@@ -8,6 +8,9 @@ struct InboxView: View {
     @Environment(AppModel.self) private var model
     @State private var selection: String?
     @State private var showAllDone = false
+    /// Project view: the project whose handbacks are listed; nil lists the projects.
+    @State private var openProject: String?
+    @AppStorage("artifacts.inbox.collapsed") private var collapsedSections = ""
     /// Where the Mac list's content starts. macOS versions inset rows and
     /// headers differently, so headers follow the group picker's real edge.
     @State private var contentLeading: CGFloat?
@@ -20,7 +23,14 @@ struct InboxView: View {
             list
                 // The count is on the tab's badge and the section header; a
                 // toolbar pill got a second glass bubble around it.
-                .navigationTitle("Inbox")
+                .navigationTitle(projectSection?.title ?? "Inbox")
+                .toolbar {
+                    if projectSection != nil, !Platform.isMac {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Projects", systemImage: "chevron.left", action: closeProject)
+                        }
+                    }
+                }
                 // Wide enough that a row's title and project line don't wrap.
                 .navigationSplitViewColumnWidth(min: 320, ideal: Platform.isMac ? 420 : 380, max: 560)
                 .macHidesNavigationBar()
@@ -64,7 +74,7 @@ struct InboxView: View {
         // Duo), never leave the handback side blank: open the first one
         // waiting, as the web Inbox does on desktop. On a phone the list stays.
         .onChange(of: openFirstKey, initial: true) { _, _ in
-            guard sizeClass == .regular, selection == nil, model.openRequest == nil, let first = order.first else { return }
+            guard sizeClass == .regular, selection == nil, model.openRequest == nil, let first = order.first ?? sections.first?.items.first else { return }
             selection = first.id
         }
         // A viewer link or tapped notification opens its handback.
@@ -73,15 +83,16 @@ struct InboxView: View {
             selection = id
             model.openRequest = nil
         }
+        .onChange(of: grouping) { openProject = nil }
         .reloadCommand { await model.refresh(force: true) }
     }
 
     /// The open row: a wash with an ink bar, the same on iPad and the Mac.
     /// Replaces the tint fill, which in dark mode is a light ink under white text.
-    private func rowBackground(_ id: String) -> some View {
-        (selection == id ? Studio.wash : Studio.surface)
+    private func rowBackground(isOpen: Bool) -> some View {
+        (isOpen ? Studio.wash : Studio.surface)
             .overlay(alignment: .leading) {
-                if selection == id && sizeClass == .regular { Studio.ink.frame(width: 3) }
+                if isOpen && sizeClass == .regular { Studio.ink.frame(width: 3) }
             }
     }
 
@@ -101,8 +112,45 @@ struct InboxView: View {
         section.folds && !showAllDone ? Array(section.items.prefix(Self.doneShown)) : section.items
     }
 
-    /// What up and down step through: the list as shown.
-    private var order: [Handback] { sections.flatMap(shown) }
+    /// The open project's section, or nil on the project list and in the other views.
+    private var projectSection: InboxSection? {
+        guard grouping == .project, let openProject else { return nil }
+        return sections.first { $0.id == openProject }
+    }
+
+    private var listsProjects: Bool { grouping == .project && projectSection == nil }
+
+    private var listedSections: [InboxSection] { projectSection.map { [$0] } ?? sections }
+
+    /// The project replaces the list in place, so the system's swipe back doesn't cover it.
+    private var edgeSwipeBack: some Gesture {
+        DragGesture(minimumDistance: 24).onEnded { drag in
+            guard drag.startLocation.x < 32, drag.translation.width > 80, abs(drag.translation.height) < 60 else { return }
+            closeProject()
+        }
+    }
+
+    private func closeProject() { withAnimation(.snappy(duration: 0.2)) { openProject = nil } }
+
+    private var collapsedIDs: Set<String> { Set(collapsedSections.split(separator: ",").map(String.init)) }
+
+    private func isCollapsed(_ section: InboxSection) -> Bool {
+        grouping != .project && collapsedIDs.contains(section.id)
+    }
+
+    private func toggle(_ section: InboxSection) {
+        withAnimation(.snappy(duration: 0.2)) {
+            collapsedSections = collapsedIDs.symmetricDifference([section.id]).sorted().joined(separator: ",")
+        }
+    }
+
+    /// What up and down step through: the list as shown, plus a collapsed
+    /// section while the open handback is in it.
+    private var order: [Handback] {
+        listedSections
+            .filter { section in !isCollapsed(section) || section.items.contains { $0.id == selection } }
+            .flatMap(shown)
+    }
 
     private var groupingPicker: some View {
         Picker("Group by", selection: $grouping) {
@@ -114,9 +162,8 @@ struct InboxView: View {
     /// On the Mac the header pins over the rows, so it carries the list's own
     /// colour and lines up with the picker and the rows.
     @ViewBuilder private func sectionHeader(_ section: InboxSection) -> some View {
-        let title = SectionTitle(section.title, count: section.items.count)
         if Platform.isMac {
-            title
+            headerControl(section)
                 .visualEffect { [contentLeading] content, proxy in
                     content.offset(x: contentLeading.map { $0 - proxy.frame(in: .global).minX } ?? 0)
                 }
@@ -126,12 +173,68 @@ struct InboxView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Studio.surface)
                 .listRowInsets(EdgeInsets())
-        } else {
-            title.padding(.leading, -4)
+        } else if grouping != .project {
+            headerControl(section).padding(.leading, -4)
         }
     }
 
-    @ViewBuilder private var list: some View {
+    /// A project's header leads back to the projects; the others fold their rows.
+    @ViewBuilder private func headerControl(_ section: InboxSection) -> some View {
+        if grouping == .project {
+            VStack(alignment: .leading, spacing: 8) {
+                Button(action: closeProject) {
+                    Label("Projects", systemImage: "chevron.left")
+                        .labelStyle(BackLabelStyle())
+                        .frame(minHeight: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                SectionTitle(section.title, count: section.items.count)
+            }
+            .textCase(nil)
+        } else {
+            let collapsed = isCollapsed(section)
+            Button { toggle(section) } label: {
+                HStack(spacing: 8) {
+                    SectionTitle(section.title, count: section.items.count)
+                    Image(systemName: "chevron.down")
+                        .font(.ui(.caption).weight(.semibold))
+                        .foregroundStyle(Studio.mute)
+                        .rotationEffect(.degrees(collapsed ? -90 : 0))
+                }
+                .frame(maxWidth: .infinity, minHeight: Platform.isMac ? 28 : 36, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+        }
+    }
+
+    private var projectRows: some View {
+        ForEach(sections) { project in
+            Button {
+                withAnimation(.snappy(duration: 0.2)) { openProject = project.id }
+            } label: {
+                ProjectRow(project: project)
+            }
+            .macListInsets()
+            .listRowBackground(rowBackground(isOpen: sizeClass == .regular && project.items.contains { $0.id == selection }))
+            .focusEffectDisabled()
+            .listRowSeparatorTint(Studio.line)
+        }
+    }
+
+    private var list: some View {
+        ScrollViewReader { scroll in
+            rows.onChange(of: projectSection?.id) { left, opened in
+                // Back among many projects: at the one just left, not the top.
+                guard opened == nil, let left else { return }
+                Task { scroll.scrollTo(left, anchor: .center) }
+            }
+        }
+    }
+
+    private var rows: some View {
         List(selection: $selection) {
             if model.loaded && model.visible.isEmpty {
                 ContentUnavailableView("No handbacks yet", systemImage: "tray", description: Text("Agents post one when they finish or need you."))
@@ -141,20 +244,21 @@ struct InboxView: View {
                 groupingPicker
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { contentLeading = $0 }
                 .padding(.top, Platform.isMac ? 12 : 0)
-                .padding(.bottom, Platform.isMac ? 4 : 0)
+                .padding(.bottom, Platform.isMac ? (listsProjects ? 12 : 4) : 0)
                 .padding(.horizontal, Platform.isMac ? 16 : 0)
                 .listRowSeparator(Platform.isMac ? .hidden : .automatic)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
-            ForEach(sections) { section in
+            if listsProjects { Section { projectRows } }
+            ForEach(listsProjects ? [] : listedSections) { section in
                 Section {
-                    ForEach(shown(section)) { handback in
-                        InboxRow(handback: handback, time: grouping == .updated ? handback.updatedAt : handback.createdAt,
+                    ForEach(isCollapsed(section) ? [] : shown(section)) { handback in
+                        InboxRow(handback: handback, time: grouping == .status ? handback.createdAt : handback.updatedAt,
                                   showsProject: grouping != .project)
                             .macListInsets()
                             .tag(handback.id)
-                            .listRowBackground(rowBackground(handback.id))
+                            .listRowBackground(rowBackground(isOpen: selection == handback.id))
                             .focusEffectDisabled()
                             .listRowSeparatorTint(Studio.line)
                             .swipeActions(edge: .trailing) {
@@ -168,7 +272,7 @@ struct InboxView: View {
                                 }
                             }
                     }
-                    if section.folds && section.items.count > Self.doneShown {
+                    if section.folds && !isCollapsed(section) && section.items.count > Self.doneShown {
                         Button(showAllDone ? "Show fewer" : "Show \(section.items.count - Self.doneShown) more") {
                             showAllDone.toggle()
                         }
@@ -182,6 +286,9 @@ struct InboxView: View {
                 }
             }
         }
+        .simultaneousGesture(edgeSwipeBack, isEnabled: projectSection != nil && !Platform.isMac)
+        // Each project, and the project list, starts at its own top.
+        .id(projectSection?.id)
         .inboxListStyle()
         .scrollContentBackground(.hidden)
         .background(Platform.isMac ? Studio.surface : Studio.ground)
@@ -192,14 +299,80 @@ struct InboxView: View {
     }
 }
 
+private struct BackLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.font(.ui(.footnote).weight(.semibold))
+            configuration.title.font(.ui(.subheadline).weight(.medium))
+        }
+        .foregroundStyle(Studio.slate)
+    }
+}
+
+/// One project in the Project view: how much is in it, what waits on the
+/// user and its latest handback, on the same grid as `InboxRow`.
+struct ProjectRow: View {
+    let project: InboxSection
+
+    private var waiting: Int { project.items.count(where: \.needsYou) }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: InboxRow.dotGap) {
+            StatusDot(kind: waiting > 0 ? .waiting : .done)
+                .frame(width: InboxRow.dotWidth)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    (Text(project.title)
+                        .font(.ui(.body).weight(waiting > 0 ? .semibold : .medium))
+                        .foregroundStyle(Studio.ink)
+                        + Text("  \(project.items.count)")
+                        .font(.ui(.footnote).monospacedDigit())
+                        .foregroundStyle(Studio.mute))
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let latest = project.items.first {
+                        Text(latest.updatedAt.shortAge)
+                            .font(.ui(.subheadline).monospacedDigit())
+                            .foregroundStyle(Studio.mute)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.ui(.caption).weight(.semibold))
+                        .foregroundStyle(Studio.mute)
+                        .accessibilityHidden(true)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if waiting > 0 {
+                        Text(waiting == 1 ? "1 needs you" : "\(waiting) need you")
+                            .font(.ui(.subheadline, design: .serif).weight(.medium))
+                            .italic()
+                            .foregroundStyle(Studio.wait)
+                            .fixedSize()
+                    }
+                    if let latest = project.items.first {
+                        Text(latest.title)
+                            .font(.ui(.subheadline))
+                            .foregroundStyle(Studio.slate)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, Platform.isMac ? 10 : 4)
+        .contentShape(Rectangle())
+        .alignmentGuide(.listRowSeparatorLeading) { _ in InboxRow.dotWidth + InboxRow.dotGap }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct InboxRow: View {
     let handback: Handback
-    /// Posted, or last changed in the Updated view.
+    /// Posted in the Status view, last changed in the ones sorted by that.
     let time: Date
     /// Off under a project's own header, which already names it.
     var showsProject = true
-    private static let dotWidth: CGFloat = 16
-    private static let dotGap: CGFloat = 10
+    static let dotWidth: CGFloat = 16
+    static let dotGap: CGFloat = 10
 
     /// One grid for every row, waiting or finished: the dot, then the title
     /// with its age, then whatever the row has to say under the title.

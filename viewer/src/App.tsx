@@ -15,6 +15,8 @@ interface Route {
   inbox?: boolean;
   /** `/inbox/:id`: the card an agent linked to, scrolled to and marked. */
   handbackId?: string;
+  /** The project open in the Inbox's Project view, by name. */
+  inboxProject?: string;
 }
 
 function parseRoute(href: string): Route {
@@ -37,6 +39,7 @@ function parseRoute(href: string): Route {
     handbackId: !detail && parts[0] === "inbox" && parts[1]
       ? safeDecode(parts[1])
       : detail && url.searchParams.get("from") === "inbox" ? url.searchParams.get("hb") ?? undefined : undefined,
+    inboxProject: url.searchParams.get("group") ?? undefined,
     filter: {
       projectId: linkedProject ?? url.searchParams.get("project") ?? undefined,
       tag: url.searchParams.get("tag") ?? undefined,
@@ -54,11 +57,15 @@ function safeDecode(value: string): string | undefined {
 }
 
 function routePath(route: Route): string {
-  if (route.inbox && !route.detail) return route.handbackId ? `/inbox/${encodeURIComponent(route.handbackId)}` : "/inbox";
+  if (route.inbox && !route.detail) {
+    const group = route.inboxProject ? `?${new URLSearchParams({ group: route.inboxProject })}` : "";
+    return (route.handbackId ? `/inbox/${encodeURIComponent(route.handbackId)}` : "/inbox") + group;
+  }
   const base = route.detail ? targetPath(route.detail) : "/";
   const params = new URLSearchParams();
   if (route.inbox) params.set("from", "inbox");
   if (route.inbox && route.handbackId) params.set("hb", route.handbackId);
+  if (route.inbox && route.inboxProject) params.set("group", route.inboxProject);
   if (route.filter.projectId) params.set("project", route.filter.projectId);
   if (route.filter.tag) params.set("tag", route.filter.tag);
   if (route.filter.q) params.set("q", route.filter.q);
@@ -202,7 +209,7 @@ export function App() {
       <div className="app">
         <Detail
           target={route.detail}
-          onBack={() => navigate(route.inbox ? { filter: route.filter, inbox: true, handbackId: route.handbackId } : { filter: route.filter })}
+          onBack={() => navigate(route.inbox ? { filter: route.filter, inbox: true, handbackId: route.handbackId, inboxProject: route.inboxProject } : { filter: route.filter })}
           onOpenTarget={(detail) => navigate({ detail, filter: route.filter }, true)}
           onFilter={(filter) => navigate({ filter })}
           onPinnedChange={() => refreshFeedRef.current()}
@@ -223,12 +230,15 @@ export function App() {
           focusId={route.handbackId}
           error={handbackError}
           onBack={() => navigate({ filter: route.filter })}
-          onSelect={(id, replace) => navigate({ filter: route.filter, inbox: true, handbackId: id }, replace)}
+          onSelect={(id, replace) => navigate({ filter: route.filter, inbox: true, handbackId: id, inboxProject: route.inboxProject }, replace)}
+          project={route.inboxProject}
+          onOpenProject={(name) => navigate({ filter: route.filter, inbox: true, handbackId: route.handbackId, inboxProject: name })}
           onOpenReport={(h) => h.visual && navigate({
             detail: { kind: "latest", projectId: h.visual.projectId ?? h.projectId, slug: h.visual.slug },
             filter: route.filter,
             inbox: true,
             handbackId: h.id,
+            inboxProject: route.inboxProject,
           })}
           onReplied={() => refreshHandbacksRef.current()}
         />

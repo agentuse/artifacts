@@ -42,6 +42,22 @@ function useListView(): [ListView, (view: ListView) => void] {
   return [view, choose];
 }
 
+const COLLAPSED_KEY = "artifacts.inbox.collapsed";
+
+/** Sections folded to their heading, remembered across visits. */
+function useCollapsed(): [ReadonlySet<string>, (id: string) => void] {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
+    () => new Set((window.localStorage.getItem(COLLAPSED_KEY) ?? "").split(",").filter(Boolean)),
+  );
+  const toggle = (id: string) => {
+    const next = new Set(collapsed);
+    if (!next.delete(id)) next.add(id);
+    window.localStorage.setItem(COLLAPSED_KEY, [...next].join(","));
+    setCollapsed(next);
+  };
+  return [collapsed, toggle];
+}
+
 /** The last time anything happened to it: posted, answered, or set aside. */
 function updatedAt(h: Handback): string {
   return [h.createdAt, h.dismissedAt, ...h.replies.map((r) => r.createdAt)]
@@ -188,6 +204,9 @@ export function Inbox(props: {
   handbacks: Handback[] | null;
   /** `/inbox/:id`: the handback that is open. */
   focusId?: string;
+  /** Project view: the project whose handbacks are listed; without it, the list of projects. */
+  project?: string;
+  onOpenProject: (name: string | undefined) => void;
   error: string | null;
   onBack: () => void;
   /** Open a handback, or go back to the list with `undefined`. `replace` keeps j/k out of history. */
@@ -204,11 +223,17 @@ export function Inbox(props: {
   const sections = sectionsFor(view, visible);
   const [showAllDone, setShowAllDone] = useState(false);
   const shown = (s: Section) => (s.folds && !showAllDone ? s.items.slice(0, DONE_SHOWN) : s.items);
-  const order = sections.flatMap(shown);
+  const [collapsed, toggleCollapsed] = useCollapsed();
+  const isCollapsed = (s: Section) => view !== "project" && collapsed.has(s.id);
+  const openProject = view === "project" ? sections.find((s) => s.title === props.project) : undefined;
+  const listsProjects = view === "project" && !openProject;
+  const listed = openProject ? [openProject] : sections;
 
   const linked = props.focusId ? all.find((h) => h.id === props.focusId) : undefined;
   // On a wide screen something is always open: the first thing that needs you.
-  const open = linked ?? (wide && !props.focusId ? order[0] : undefined);
+  const open = linked ?? (wide && !props.focusId ? listed[0]?.items[0] : undefined);
+  // What j/k step through: the list as shown, plus a collapsed section while the open handback is in it.
+  const order = listed.filter((s) => !isCollapsed(s) || s.items.some((h) => h.id === open?.id)).flatMap(shown);
   const index = open ? order.findIndex((h) => h.id === open.id) : -1;
   const move = (step: number) => {
     const next = order[index + step] ?? (index === -1 ? order[0] : undefined);
@@ -216,6 +241,21 @@ export function Inbox(props: {
   };
   const detailRef = useRef<HTMLElement>(null);
   useInboxKeys(wide && !!open, move, detailRef);
+
+  // A project starts at its top; leaving it returns to its row among the projects.
+  const listRef = useRef<HTMLElement>(null);
+  const shownProject = useRef(openProject?.id);
+  useEffect(() => {
+    const left = shownProject.current;
+    shownProject.current = openProject?.id;
+    if (left === openProject?.id) return;
+    if (openProject) {
+      listRef.current?.scrollTo({ top: 0 });
+      if (!wide) window.scrollTo({ top: 0 });
+    } else if (left) {
+      document.getElementById(`ib-${left}`)?.scrollIntoView({ block: "center" });
+    }
+  }, [openProject?.id, wide]);
 
   // A new handback opened: start it at the top, and keep its row in view.
   useEffect(() => {
@@ -235,7 +275,7 @@ export function Inbox(props: {
       key={h.id}
       handback={h}
       selected={h.id === open?.id}
-      time={view === "updated" ? updatedAt(h) : h.createdAt}
+      time={view === "status" ? h.createdAt : updatedAt(h)}
       onSelect={() => props.onSelect(h.id, wide)}
     />
   );
@@ -296,7 +336,7 @@ export function Inbox(props: {
       </header>
 
       <div className="ib-body">
-        <nav className="ib-list" aria-label="Handbacks">
+        <nav className="ib-list" ref={listRef} aria-label="Handbacks">
           <h1 className="ib-h1">Inbox</h1>
           {props.error && <p className="ib-message error">{props.error}</p>}
           {!props.error && loaded && visible.length === 0 && (
@@ -314,18 +354,45 @@ export function Inbox(props: {
                   role="radio"
                   aria-checked={view === v.id}
                   className={view === v.id ? "on" : undefined}
-                  onClick={() => setView(v.id)}
+                  onClick={() => {
+                    setView(v.id);
+                    if (props.project) props.onOpenProject(undefined);
+                  }}
                 >
                   {v.label}
                 </button>
               ))}
             </div>
           )}
-          {sections.map((s) => (
+          {listsProjects && sections.length > 0 && (
+            <div className="ib-group ib-projects">
+              {sections.map((s) => (
+                <ProjectRow
+                  key={s.id}
+                  project={s}
+                  selected={wide && s.items.some((h) => h.id === open?.id)}
+                  onOpen={() => props.onOpenProject(s.title)}
+                />
+              ))}
+            </div>
+          )}
+          {openProject && (
+            <button type="button" className="ib-back ib-back-projects" onClick={() => props.onOpenProject(undefined)}>
+              <ChevronLeft size={18} aria-hidden="true" /> Projects
+            </button>
+          )}
+          {!listsProjects && listed.map((s) => (
             <section key={s.id} aria-labelledby={`ib-sec-${s.id}`}>
-              <h2 id={`ib-sec-${s.id}`} className="ib-sec"><span className="ib-sec-t">{s.title}</span> <span className="ib-sec-n">{s.items.length}</span></h2>
-              <div className="ib-group">
-                {shown(s).map(row)}
+              <h2 id={`ib-sec-${s.id}`} className={"ib-sec" + (openProject ? " ib-sec-project" : "")}>
+                {openProject ? <SectionName section={s} /> : (
+                  <button type="button" className="ib-sec-toggle" aria-expanded={!isCollapsed(s)} onClick={() => toggleCollapsed(s.id)}>
+                    <SectionName section={s} />
+                    <ChevronDown size={15} aria-hidden="true" />
+                  </button>
+                )}
+              </h2>
+              <div className="ib-group" hidden={isCollapsed(s)}>
+                {!isCollapsed(s) && shown(s).map(row)}
                 {s.folds && s.items.length > DONE_SHOWN && (
                   <button type="button" className="ib-more" onClick={() => setShowAllDone(!showAllDone)}>
                     {showAllDone ? "Show fewer" : `Show ${s.items.length - DONE_SHOWN} more`}
@@ -380,6 +447,33 @@ export function Inbox(props: {
   );
 }
 
+function SectionName({ section }: { section: Section }) {
+  return <><span className="ib-sec-t">{section.title}</span> <span className="ib-sec-n">{section.items.length}</span></>;
+}
+
+/** One project in the Project view: how much is in it, what waits on the user and its latest handback. */
+function ProjectRow(props: { project: Section; selected: boolean; onOpen: () => void }) {
+  const { title, items } = props.project;
+  const waiting = items.filter(needsYou).length;
+  const latest = items[0];
+  return (
+    <button type="button" id={`ib-${props.project.id}`} className={"ib-row ib-project" + (props.selected ? " selected" : "")} onClick={props.onOpen}>
+      <span className={"ib-dot " + (waiting ? "wait" : "done")} aria-hidden="true" />
+      <span className="ib-row-body">
+        <span className="ib-line1">
+          <span className="ib-title">{title} <span className="ib-sec-n">{items.length}</span></span>
+          {latest && <RelativeTime iso={updatedAt(latest)} className="ib-age" short />}
+        </span>
+        <span className="ib-ask">
+          {waiting > 0 && <span className="ib-kind">{waiting === 1 ? "1 needs you" : `${waiting} need you`}</span>}
+          <span className="ib-ask-text">{latest?.title}</span>
+        </span>
+      </span>
+      <ChevronRight size={16} className="ib-project-go" aria-hidden="true" />
+    </button>
+  );
+}
+
 function InboxRow(props: { handback: Handback; selected: boolean; time: string; onSelect: () => void }) {
   const h = props.handback;
   const waiting = needsYou(h);
@@ -396,10 +490,18 @@ function InboxRow(props: { handback: Handback; selected: boolean; time: string; 
     return (
       <a id={`hb-row-${h.id}`} href={href} className={className + " ib-row-done"} onClick={onClick} aria-current={props.selected || undefined}>
         <span className={"ib-dot " + (h.status === "failed" ? "bad" : "done")} aria-hidden="true" />
-        {h.status === "failed" && <span className="ib-chip ib-chip-bad">Failed</span>}
-        {h.state === "dismissed" && <span className="ib-chip ib-chip-quiet">{setAside(h).chip}</span>}
-        <span className="ib-title">{h.title}</span>
-        <RelativeTime iso={props.time} className="ib-age" short />
+        <span className="ib-row-body">
+          <span className="ib-line1">
+            <span className="ib-title">{h.title}</span>
+            <RelativeTime iso={props.time} className="ib-age" short />
+          </span>
+          {(h.status === "failed" || h.state === "dismissed") && (
+            <span className="ib-meta">
+              {h.status === "failed" && <span className="ib-kind ib-kind-bad">Failed</span>}
+              {h.state === "dismissed" && setAside(h).chip}
+            </span>
+          )}
+        </span>
       </a>
     );
   }
