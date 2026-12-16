@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Cloud, Folder, Hash, Search, X } from "lucide-react";
 import { AppTabs, Brand } from "./AppBar";
-import { ArtifactPreview, isImageEntry, typeLabel } from "./Render";
+import { ArtifactPreview, isImageEntry, isTextEntry, typeLabel } from "./Render";
 import { FilterSheet, type FilterKind } from "./FilterSheet";
 import { RelativeTime } from "./RelativeTime";
 import { useAutoHide } from "../useAutoHide";
@@ -325,9 +325,10 @@ function SearchBox(props: { value: string; onChange: (value: string) => void }) 
 function Card(props: { entry: FeedEntry; showProject: boolean; onOpen: () => void }) {
   const { entry } = props;
   const { ref, seen } = useSeen<HTMLElement>();
-  // Images, video and HTML get a thumbnail above the title; text gets an
+  // Anything that renders gets a thumbnail above the title; plain text gets an
   // excerpt below it, because a title under three lines of prose reads backwards.
-  const hasThumbnail = entry.type === "html" || entry.type === "canvas" || entry.type === "video" || isImageEntry(entry);
+  const hasThumbnail =
+    entry.type === "html" || entry.type === "canvas" || entry.type === "video" || isImageEntry(entry) || isTextEntry(entry);
   const extraTags = entry.tags.length - CARD_TAGS;
 
   return (

@@ -404,7 +404,7 @@ function useArtifactText(url: string): { text: string | null; error: string | nu
 
 /**
  * Card thumbnail. Only mounted once the card scrolls into view, because an
- * HTML preview is a real iframe and a markdown preview is a fetch — doing
+ * HTML preview is a real iframe and a markdown preview a fetch and a render — doing
  * either for every card at once is what makes a long feed crawl on a phone.
  */
 export const ArtifactPreview = memo(function ArtifactPreview(props: {
@@ -441,7 +441,7 @@ export const ArtifactPreview = memo(function ArtifactPreview(props: {
       </div>
     );
   }
-  if (isTextEntry(entry)) return <MarkdownExcerpt entry={entry} />;
+  if (isTextEntry(entry)) return <MarkdownPreview entry={entry} />;
   if (isPlainTextEntry(entry) && entry.size <= MAX_INLINE_TEXT_BYTES) return <PlainTextExcerpt entry={entry} />;
   return null;
 });
@@ -457,39 +457,51 @@ function aspectStyle(entry: FeedEntry): { aspectRatio?: string } {
   return { aspectRatio: `${entry.naturalWidth} / ${entry.naturalHeight}` };
 }
 
-function MarkdownExcerpt(props: { entry: FeedEntry }) {
-  const { text } = useArtifactText(bundleUrl(props.entry));
-  const excerpt = useMemo(() => (text == null ? null : excerptOf(text)), [text]);
-  if (!excerpt) return null;
-  return <p className="card-excerpt">{excerpt}</p>;
-}
+/** A card shows the top of the page, so only the top is parsed. */
+const PREVIEW_MARKDOWN_CHARS = 3000;
 
 /**
- * Strip frontmatter, headings, and markup so the card shows readable prose.
- * Headings are dropped rather than flattened: the card already shows the
- * title, and keeping them made every excerpt open by repeating it.
+ * The top of the rendered document, scaled down like the HTML thumbnail. The
+ * whole card is one button, so links are plain text and media never loads a player.
  */
-function excerptOf(raw: string): string {
-  const body = parseMarkdownFrontmatter(raw)
-    .body.replace(/```[\s\S]*?```/g, " ")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>]+>/g, " ");
-  const withoutHeadings = body
-    .split("\n")
-    .filter((line) => !/^\s{0,3}#{1,6}\s+/.test(line))
-    .join("\n");
-  // A doc that is almost all headings would leave nothing, so fall back to
-  // the flattened text rather than showing an empty card.
-  const source = clean(withoutHeadings) || clean(body.replace(/^\s{0,3}#{1,6}\s+/gm, ""));
-  return source.length > PREVIEW_CHARS ? source.slice(0, PREVIEW_CHARS - 1) + "…" : source;
+function MarkdownPreview(props: { entry: FeedEntry }) {
+  const { entry } = props;
+  const { text } = useArtifactText(bundleUrl(entry));
+  const rendered = useMemo(() => {
+    if (text == null) return null;
+    return (
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkBreaks]}
+        rehypePlugins={[rehypeHighlight]}
+        components={{
+          a: ({ children }) => <span className="link">{children}</span>,
+          img: ({ src, alt }) => (mediaKind(src) ? null : <img alt={alt} src={assetUrl(entry, src)} />),
+          table: ({ children }) => (
+            <div className="table-frame">
+              <table>{children}</table>
+            </div>
+          ),
+        }}
+      >
+        {previewMarkdown(text)}
+      </ReactMarkdown>
+    );
+  }, [text, entry]);
+
+  return (
+    <div className="card-preview-doc body" aria-hidden="true">
+      <div className="markdown">{rendered}</div>
+    </div>
+  );
 }
 
-function clean(text: string): string {
-  return text
-    .replace(/[*_`>|]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+/** Drops frontmatter and the opening heading: the card already shows a title. */
+function previewMarkdown(raw: string): string {
+  const body = parseMarkdownFrontmatter(raw).body.trimStart();
+  const source = body.replace(/^#[ \t][^\n]*\n?/, "").trimStart() || body;
+  if (source.length <= PREVIEW_MARKDOWN_CHARS) return source;
+  const lineEnd = source.lastIndexOf("\n", PREVIEW_MARKDOWN_CHARS);
+  return source.slice(0, lineEnd > 0 ? lineEnd : PREVIEW_MARKDOWN_CHARS);
 }
 
 function Frontmatter(props: { fields: FrontmatterField[] }) {

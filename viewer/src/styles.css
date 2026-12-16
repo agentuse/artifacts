@@ -1632,6 +1632,39 @@ button, input, textarea { font: inherit; color: inherit; }
   font-size: 0.82em;
 }
 
+/* Markdown gets the same treatment as HTML: the rendered page, scaled down,
+   on the viewer's own paper, fading out where the card cuts it off.
+   Kept after the .body .markdown rules it overrides. */
+.card-preview-doc {
+  width: 100%;
+  height: 190px;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 72%, transparent);
+  pointer-events: none;
+}
+.card-preview.markdown,
+.card-preview.agentuse { background: var(--surface); }
+.card-preview-doc .markdown {
+  width: calc(100% / 0.6);
+  max-width: none;
+  padding: 28px 28px 0;
+  transform: scale(0.6);
+  transform-origin: top left;
+}
+/* Text wraps around the type badge instead of running under it. */
+.card-preview .card-preview-doc .markdown::before {
+  content: "";
+  float: right;
+  width: 72px;
+  height: 30px;
+}
+.card-preview.agentuse .card-preview-doc .markdown::before { width: 140px; }
+.card-preview-doc .markdown h1 { font-size: 1.6em; }
+.card-preview-doc .markdown :is(h1, h2, h3, h4, h5, h6) { margin-top: 1em; }
+.card-preview-doc .markdown > :first-child { margin-top: 0; }
+.card-preview-doc .markdown > :is(.table-frame, pre) { clear: both; }
+.card-preview-doc .markdown .link { text-decoration: underline; text-underline-offset: 2px; }
+
 
 
 /* Every sheet is a modal <dialog>: centred on a wide screen, docked to the
@@ -2200,6 +2233,9 @@ dialog.sheet::backdrop { background: rgba(20, 18, 15, 0.42); }
 .hb-visual-body .card-preview-frame { height: 420px; }
 .hb-visual-body .card-preview-frame iframe { width: 100%; height: 100%; transform: none; }
 .hb-visual-body .card-preview-image { max-height: 420px; object-fit: contain; }
+.hb-visual-body:has(.card-preview-doc) { background: var(--surface); }
+.hb-visual-body .card-preview-doc { height: 420px; }
+.hb-visual-body .card-preview-doc .markdown { width: 100%; transform: none; }
 .hb-visual-body .card-excerpt { padding: 14px 16px; -webkit-line-clamp: 8; }
 .hb-visual-foot {
   display: flex;
