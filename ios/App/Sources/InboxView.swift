@@ -8,6 +8,9 @@ struct InboxView: View {
     @Environment(AppModel.self) private var model
     @State private var selection: String?
     @State private var showAllDone = false
+    /// Where the Mac list's content starts. macOS versions inset rows and
+    /// headers differently, so headers follow the group picker's real edge.
+    @State private var contentLeading: CGFloat?
     @AppStorage("artifacts.inbox.view") private var grouping: InboxGrouping = .status
     @Environment(\.horizontalSizeClass) private var sizeClass
     private static let doneShown = 5
@@ -108,6 +111,26 @@ struct InboxView: View {
         .pickerStyle(.segmented)
     }
 
+    /// On the Mac the header pins over the rows, so it carries the list's own
+    /// colour and lines up with the picker and the rows.
+    @ViewBuilder private func sectionHeader(_ section: InboxSection) -> some View {
+        let title = SectionTitle(section.title, count: section.items.count)
+        if Platform.isMac {
+            title
+                .visualEffect { [contentLeading] content, proxy in
+                    content.offset(x: contentLeading.map { $0 - proxy.frame(in: .global).minX } ?? 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Studio.surface)
+                .listRowInsets(EdgeInsets())
+        } else {
+            title.padding(.leading, -4)
+        }
+    }
+
     @ViewBuilder private var list: some View {
         List(selection: $selection) {
             if model.loaded && model.visible.isEmpty {
@@ -116,15 +139,20 @@ struct InboxView: View {
             }
             if !model.visible.isEmpty {
                 groupingPicker
-                .padding(.vertical, Platform.isMac ? 8 : 0)
-                .padding(.horizontal, Platform.isMac ? 12 : 0)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { contentLeading = $0 }
+                .padding(.top, Platform.isMac ? 12 : 0)
+                .padding(.bottom, Platform.isMac ? 4 : 0)
+                .padding(.horizontal, Platform.isMac ? 16 : 0)
+                .listRowSeparator(Platform.isMac ? .hidden : .automatic)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
             ForEach(sections) { section in
                 Section {
                     ForEach(shown(section)) { handback in
-                        InboxRow(handback: handback, time: grouping == .updated ? handback.updatedAt : handback.createdAt)
+                        InboxRow(handback: handback, time: grouping == .updated ? handback.updatedAt : handback.createdAt,
+                                  showsProject: grouping != .project)
+                            .macListInsets()
                             .tag(handback.id)
                             .listRowBackground(rowBackground(handback.id))
                             .focusEffectDisabled()
@@ -146,16 +174,17 @@ struct InboxView: View {
                         }
                         .font(.ui(.subheadline).weight(.semibold))
                         .foregroundStyle(Studio.ink)
+                        .macListInsets()
                         .listRowBackground(Studio.surface)
                     }
                 } header: {
-                    SectionTitle(section.title, count: section.items.count)
-                        .padding(.leading, Platform.isMac ? 4 : -4)
+                    sectionHeader(section)
                 }
             }
         }
         .inboxListStyle()
-        .studioList()
+        .scrollContentBackground(.hidden)
+        .background(Platform.isMac ? Studio.surface : Studio.ground)
         .overlay {
             if !model.loaded && model.error == nil { ProgressView() }
         }
@@ -167,64 +196,81 @@ struct InboxRow: View {
     let handback: Handback
     /// Posted, or last changed in the Updated view.
     let time: Date
+    /// Off under a project's own header, which already names it.
+    var showsProject = true
+    private static let dotWidth: CGFloat = 16
+    private static let dotGap: CGFloat = 10
 
+    /// One grid for every row, waiting or finished: the dot, then the title
+    /// with its age, then whatever the row has to say under the title.
     var body: some View {
-        if handback.needsYou || handback.state == .answered {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                mark
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        // The title identifies the row: it wraps, it is never cut.
-                        Text(handback.title)
-                            .font(.ui(.headline).weight(handback.needsYou ? .semibold : .medium))
-                            .foregroundStyle(Studio.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        age
-                    }
-                    if handback.needsYou {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            StatusWord(status: handback.status)
-                            Text(question)
-                                .font(.ui(.subheadline))
-                                .foregroundStyle(Studio.slate)
-                                .lineLimit(1)
-                        }
-                        Text(handback.origin)
-                            .font(.ui(.footnote))
-                            .foregroundStyle(Studio.mute)
-                    } else if let reply = handback.replies.last {
-                        answer(reply)
-                            .font(.ui(.subheadline))
-                            .foregroundStyle(Studio.slate)
-                            .lineLimit(1)
-                    }
+        HStack(alignment: .firstTextBaseline, spacing: Self.dotGap) {
+            StatusDot(kind: dot)
+                .frame(width: Self.dotWidth)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    // The title identifies the row: it wraps, it is never cut.
+                    Text(handback.title)
+                        .font(.ui(.body).weight(titleWeight))
+                        .foregroundStyle(isFinished ? Studio.slate : Studio.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    age
                 }
+                details
             }
-            .padding(.vertical, Platform.isMac ? 8 : 4)
-        } else {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                StatusDot(kind: handback.status == .failed ? .failed : .done)
+        }
+        .padding(.vertical, Platform.isMac ? 10 : 4)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in Self.dotWidth + Self.dotGap }
+    }
+
+    private var isFinished: Bool { !handback.needsYou && handback.state != .answered }
+
+    private var titleWeight: Font.Weight {
+        if handback.needsYou { return .semibold }
+        return isFinished ? .regular : .medium
+    }
+
+    private var dot: StatusDot.Kind {
+        if handback.state == .answered { return .answered }
+        if handback.status == .failed { return .failed }
+        return handback.needsYou ? .waiting : .done
+    }
+
+    @ViewBuilder private var details: some View {
+        if handback.needsYou {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                StatusWord(status: handback.status)
+                Text(question)
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(Studio.slate)
+                    .lineLimit(1)
+            }
+            if let origin = showsProject ? handback.origin : AgentName.display(handback.agent), !origin.isEmpty {
+                Text(origin)
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Studio.mute)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        } else if handback.state == .answered {
+            if let reply = handback.replies.last {
+                answer(reply)
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(Studio.slate)
+                    .lineLimit(1)
+            }
+        } else if handback.status == .failed || handback.state == .dismissed {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if handback.status == .failed { StatusWord(status: .failed) }
                 if handback.state == .dismissed {
                     Text(handback.setAside.chip)
-                        .font(.ui(.footnote).weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .foregroundStyle(Studio.slate)
-                        .background(Studio.wash, in: Capsule())
+                        .font(.ui(.footnote))
+                        .foregroundStyle(Studio.mute)
                 }
-                Text(handback.title)
-                    .foregroundStyle(Studio.slate)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                age
             }
         }
-    }
-
-    /// Decoration: the section header already says needs you or answered.
-    private var mark: some View {
-        StatusDot(kind: handback.needsYou ? (handback.status == .failed ? .failed : .waiting) : .answered)
-            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
     }
 
     private var age: some View {
@@ -251,6 +297,11 @@ struct InboxRow: View {
 }
 
 extension View {
+    /// Rows on the Mac share one side margin with the group picker and headers.
+    @ViewBuilder func macListInsets() -> some View {
+        if Platform.isMac { listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) } else { self }
+    }
+
     /// The Mac draws the list plain on white, like Mail's message list; the
     /// grey grouped list read as a phone screen stretched across a window.
     @ViewBuilder func inboxListStyle() -> some View {

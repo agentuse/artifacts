@@ -89,7 +89,7 @@ struct HandbackDetailView: View {
                     .buttonStyle(.plain)
                 }
                 if !handback.did.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 10) {
                         SectionTitle("What it did")
                         ForEach(handback.did, id: \.self) { line in
                             Label {
@@ -146,7 +146,7 @@ struct HandbackDetailView: View {
                 }
             }
             .padding(.horizontal, Platform.isMac ? 32 : 16)
-            .padding(.top, Platform.isMac ? 16 : 4)
+            .padding(.top, Platform.isMac ? 24 : 4)
             .padding(.bottom, 32)
             .frame(maxWidth: Platform.isMac ? 784 : 720, alignment: .leading)
             .frame(maxWidth: .infinity)

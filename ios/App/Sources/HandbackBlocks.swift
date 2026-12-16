@@ -436,6 +436,34 @@ struct ItemsView: View {
     let open: (Int) -> Void
 
     var body: some View {
+        if items.contains(where: hasPicture) { strip } else { textList }
+    }
+
+    private func hasPicture(_ item: HandbackBlock.Item) -> Bool {
+        item.media.map { handback.media?[safe: $0] != nil && !handback.isPurged($0) } ?? false
+    }
+
+    /// Words alone are read, not swiped: every item in full, one under the other.
+    private var textList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                if i > 0 { Studio.line.frame(height: 1) }
+                VStack(alignment: .leading, spacing: 4) {
+                    if item.recommended == true { RecommendedTag() }
+                    Text(item.title).font(.ui(.body).weight(.semibold)).foregroundStyle(Studio.ink)
+                    if let text = item.text { LinkedText(text, base: client.base).font(.ui(.subheadline)).foregroundStyle(Studio.slate) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .studioCard()
+    }
+
+    private var strip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 12) {
                 ForEach(items, id: \.self) { item in
