@@ -22,6 +22,13 @@ final class AppLinkTests: XCTestCase {
         XCTAssertEqual(link("/a/art_1234?from=inbox"), .artifact(apiPath: "/api/entry/art_1234"))
     }
 
+    func testOnlyTheInstallerMarkerIsAnInstallCheck() throws {
+        let check = try XCTUnwrap(URL(string: "https://viewer.example/a/rev1?install-check"))
+        let ordinary = try XCTUnwrap(URL(string: "https://viewer.example/a/rev1?from=inbox"))
+        XCTAssertTrue(AppLink.isInstallCheck(check))
+        XCTAssertFalse(AppLink.isInstallCheck(ordinary))
+    }
+
     func testOtherPagesStayInSafari() {
         XCTAssertNil(link("/"))
         XCTAssertNil(link("/inbox"))

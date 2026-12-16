@@ -66,7 +66,10 @@ struct RootView: View {
                 }
             }
             // Viewer links the app is associated with (universal links).
-            .onOpenURL { url in Task { await model.open(url) } }
+            .onOpenURL { url in
+                if AppLink.isInstallCheck(url) { return }
+                Task { await model.open(url) }
+            }
             .onChange(of: model.openRequest, initial: true) { _, id in
                 if id != nil { tab = .inbox }
             }

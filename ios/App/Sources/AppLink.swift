@@ -37,6 +37,12 @@ enum AppLink: Equatable {
 
     static let scheme = "artifacts"
 
+    /// The Mac installer opens links repeatedly to see that macOS hands them to
+    /// this app. Receiving one is the whole test, so the app must not navigate.
+    static func isInstallCheck(_ url: URL) -> Bool {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "install-check" } ?? false
+    }
+
     private static let segmentAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
 
     static func pathSegment(_ segment: String) -> String {

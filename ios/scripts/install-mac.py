@@ -44,11 +44,13 @@ def viewer_links(app):
     if not entries or not cards:
         raise ValueError("The install check needs an artifact and an Inbox card on the viewer")
     entry = entries[0]
-    return [
+    # The app ignores links with this marker, so the repeated checks don't flip
+    # through pages in front of whoever is using it.
+    return [f"{link}?install-check" for link in (
         f"{base}/a/{quote(entry['id'], safe='')}",
         f"{base}/p/{quote(entry['projectId'], safe='')}/{quote(entry['slug'], safe='')}",
         f"{base}/inbox/{quote(cards[0]['id'], safe='')}",
-    ]
+    )]
 
 
 def competing_apps():
