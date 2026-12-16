@@ -77,7 +77,8 @@ struct ArtifactPreview: View {
 
     enum Preview {
         case image(UIImage)
-        case excerpt(String, mono: Bool)
+        case document(MarkdownDocument)
+        case excerpt(String)
         case none
     }
 
@@ -117,9 +118,11 @@ struct ArtifactPreview: View {
                                     .opacity(0.6)
                             }
                     }
-                case .some(.excerpt(let text, let mono)):
+                case .some(.document(let document)):
+                    MarkdownCardPreview(document: document, size: proxy.size)
+                case .some(.excerpt(let text)):
                     Text(text)
-                        .font(mono ? .ui(.caption, design: .monospaced) : .ui(.caption))
+                        .font(.ui(.caption, design: .monospaced))
                         .foregroundStyle(Studio.slate)
                         .padding(12)
                         .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
@@ -147,6 +150,7 @@ struct ArtifactPreview: View {
 @MainActor
 final class PreviewStore {
     static let shared = PreviewStore()
+    private static let excerptLimit = 320
 
     private var done: [String: ArtifactPreview.Preview] = [:]
     private var pending: [String: Task<ArtifactPreview.Preview, Never>] = [:]
@@ -174,10 +178,14 @@ final class PreviewStore {
             return .image(image)
         case "video":
             return await videoFrame(client.storeURL(entry)).map { .image($0) } ?? .none
-        case "markdown", "agentuse", "text":
-            guard let text = await head(of: client.storeURL(entry)) else { return .none }
-            let excerpt = entry.type == "text" ? String(text.prefix(Excerpt.limit)) : Excerpt.of(markdown: text)
-            return excerpt.isEmpty ? .none : .excerpt(excerpt, mono: entry.type == "text")
+        case "markdown", "agentuse":
+            let url = client.storeURL(entry)
+            guard let text = await head(of: url) else { return .none }
+            let document = await Task.detached { MarkdownDocument(cardSource: text, base: url) }.value
+            return document.blocks.isEmpty ? .none : .document(document)
+        case "text":
+            guard let text = await head(of: client.storeURL(entry)), !text.isEmpty else { return .none }
+            return .excerpt(String(text.prefix(Self.excerptLimit)))
         default:
             return .none
         }
@@ -272,33 +280,25 @@ final class PageSnapshotter: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish(false) }
 }
 
-/// Readable prose from markdown for a card, as the web feed's excerptOf does:
-/// frontmatter, code, images, tags and headings dropped (the card already
-/// shows the title), links kept as their text.
-enum Excerpt {
-    static let limit = 320
+/// The top of a markdown document as it looks when opened, drawn small, like
+/// the web feed's card. It fades out where the card cuts it off.
+private struct MarkdownCardPreview: View {
+    let document: MarkdownDocument
+    let size: CGSize
 
-    static func of(markdown raw: String) -> String {
-        var body = raw
-        if body.hasPrefix("---"), let end = body.range(of: "\n---", range: body.index(body.startIndex, offsetBy: 3)..<body.endIndex) {
-            body = String(body[end.upperBound...])
-        }
-        body = body
-            .replacingOccurrences(of: "```[\\s\\S]*?```", with: " ", options: .regularExpression)
-            .replacingOccurrences(of: "!\\[[^\\]]*\\]\\([^)]*\\)", with: " ", options: .regularExpression)
-            .replacingOccurrences(of: "\\[([^\\]]*)\\]\\([^)]*\\)", with: "$1", options: .regularExpression)
-            .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-        let isHeading = { (line: Substring) in line.range(of: "^\\s{0,3}#{1,6}\\s+", options: .regularExpression) != nil }
-        let lines = body.split(separator: "\n", omittingEmptySubsequences: false)
-        var text = clean(lines.filter { !isHeading($0) }.joined(separator: "\n"))
-        // A doc that is almost all headings would leave nothing: keep their words then.
-        if text.isEmpty { text = clean(body.replacingOccurrences(of: "(?m)^\\s{0,3}#{1,6}\\s+", with: "", options: .regularExpression)) }
-        return text.count > limit ? String(text.prefix(limit - 1)) + "…" : text
-    }
+    private static let scale: CGFloat = Platform.isMac ? 0.62 : 0.46
+    private static let inset: CGFloat = 12
 
-    private static func clean(_ text: String) -> String {
-        text.replacingOccurrences(of: "[*_`>|]", with: "", options: .regularExpression)
-            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    var body: some View {
+        MarkdownView(document: document)
+            .frame(width: max(0, size.width - Self.inset * 2) / Self.scale, alignment: .topLeading)
+            .fixedSize(horizontal: false, vertical: true)
+            .scaleEffect(Self.scale, anchor: .topLeading)
+            .padding(Self.inset)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+            .background(Studio.surface)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

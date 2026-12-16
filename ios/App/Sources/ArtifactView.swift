@@ -491,6 +491,7 @@ struct ArtifactView: View {
                 Group {
                     if let document {
                         MarkdownView(document: document)
+                            .textSelection(.enabled)
                     } else if let text {
                         Text(text)
                             .textSelection(.enabled)

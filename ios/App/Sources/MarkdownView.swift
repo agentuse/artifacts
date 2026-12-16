@@ -36,6 +36,26 @@ struct MarkdownDocument {
         blocks = Self.blocks(parsed)
     }
 
+    /// Enough to fill a card, which shows only the top of the page.
+    private static let cardBlocks = 12
+
+    /// The top of a document for its feed card: no frontmatter and no opening
+    /// heading, because the card already shows a title. Videos are left out so a
+    /// feed loads no players, and so are images from other hosts, so scrolling
+    /// past a card never calls a site the document names.
+    init(cardSource: String, base: URL) {
+        let shown = Self(source: cardSource, base: base).blocks.filter {
+            guard case .media(let url, _) = $0.kind else { return true }
+            return url.host == base.host && !MarkdownMedia.isVideo(url)
+        }
+        var top = shown[...]
+        if case .heading(1, _) = top.first?.kind, top.count > 1 { top.removeFirst() }
+        fields = []
+        blocks = top.prefix(Self.cardBlocks).enumerated().map { index, block in
+            Block(id: index, kind: block.kind, depth: block.depth, quote: block.quote, tight: block.tight)
+        }
+    }
+
     // MARK: Parsing
 
     private static func blocks(_ parsed: AttributedString) -> [Block] {
@@ -197,7 +217,6 @@ struct MarkdownView: View {
                     .padding(.top, topSpacing(block))
             }
         }
-        .textSelection(.enabled)
     }
 
     private func topSpacing(_ block: MarkdownDocument.Block) -> CGFloat {
@@ -448,11 +467,11 @@ private struct MarkdownMedia: View {
     let url: URL
     let alt: String
 
-    private var isVideo: Bool { ["mp4", "m4v", "mov", "webm"].contains(url.pathExtension.lowercased()) }
+    static func isVideo(_ url: URL) -> Bool { ["mp4", "m4v", "mov", "webm"].contains(url.pathExtension.lowercased()) }
 
     var body: some View {
         Group {
-            if isVideo {
+            if Self.isVideo(url) {
                 InlineVideo(url: url, layout: .markdown, label: alt).id(url)
             } else {
                 AsyncImage(url: url) { phase in

@@ -200,4 +200,40 @@ private final class HandbackReloadProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
+
+    func testMarkdownCardDropsTitleAndFrontmatterButKeepsTheTable() {
+        let source = """
+        ---
+        owner: Leon
+        ---
+        # Report
+
+        Intro line.
+
+        ![clip](clip.mp4)
+        ![beacon](https://elsewhere.example/p.png)
+        ![shot](shot.png)
+
+        | Job | State |
+        | --- | --- |
+        | X | Done |
+        """
+        let card = MarkdownDocument(cardSource: source, base: URL(string: "https://viewer.example/api/store/a/report.md")!)
+        XCTAssertTrue(card.fields.isEmpty)
+        XCTAssertEqual(card.blocks.map(\.id), Array(card.blocks.indices))
+        guard case .paragraph(let intro, _) = card.blocks.first?.kind else { return XCTFail("starts with the intro") }
+        XCTAssertEqual(String(intro.characters), "Intro line.")
+        let media = card.blocks.compactMap { block -> String? in
+            if case .media(let url, _) = block.kind { url.lastPathComponent } else { nil }
+        }
+        XCTAssertEqual(media, ["shot.png"])
+        guard case .table(let header, let rows) = card.blocks.last?.kind else { return XCTFail("ends with the table") }
+        XCTAssertEqual(header.count, 2)
+        XCTAssertEqual(rows.count, 1)
+    }
+
+    func testMarkdownCardKeepsAHeadingThatIsTheWholeDocument() {
+        let card = MarkdownDocument(cardSource: "# Only this", base: URL(string: "https://viewer.example/a.md")!)
+        XCTAssertEqual(card.blocks.count, 1)
+    }
 }
