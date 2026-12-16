@@ -102,17 +102,61 @@ private struct PlayerView: UIViewControllerRepresentable {
         controller.player = player
         controller.entersFullScreenWhenPlaybackBegins = false
         controller.exitsFullScreenWhenPlaybackEnds = false
+        context.coordinator.hideControlsWhenPlaybackStarts(in: controller)
         return controller
     }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         if controller.player !== player {
             controller.player = player
+            context.coordinator.hideControlsWhenPlaybackStarts(in: controller)
         }
     }
 
-    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
+    func makeCoordinator() -> Coordinator { Coordinator(presentation: presentation) }
+
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: Coordinator) {
+        coordinator.stopObserving()
         controller.player = nil
+    }
+
+    /// AVKit keeps its controls up for over three seconds after Play. In a small
+    /// inline box they cover the picture for half of a short clip, and a tap meant
+    /// to clear them lands on Pause. A tap still brings them back.
+    @MainActor final class Coordinator {
+        private let presentation: VideoPresentation
+        private var observation: NSKeyValueObservation?
+        private var wasPaused = true
+
+        init(presentation: VideoPresentation) { self.presentation = presentation }
+
+        func hideControlsWhenPlaybackStarts(in controller: AVPlayerViewController) {
+            stopObserving()
+            guard !Platform.isMac, let player = controller.player else { return }
+            wasPaused = player.timeControlStatus == .paused
+            observation = player.observe(\.timeControlStatus) { [weak self, weak controller] _, _ in
+                Task { @MainActor in
+                    guard let self, let controller else { return }
+                    self.statusChanged(in: controller)
+                }
+            }
+        }
+
+        func stopObserving() { observation = nil }
+
+        private func statusChanged(in controller: AVPlayerViewController) {
+            switch controller.player?.timeControlStatus {
+            case .paused:
+                wasPaused = true
+            case .playing where wasPaused:
+                wasPaused = false
+                guard !presentation.isFullScreen, !UIAccessibility.isVoiceOverRunning else { return }
+                controller.showsPlaybackControls = false
+                controller.showsPlaybackControls = true
+            default:
+                break
+            }
+        }
     }
 }
 

@@ -421,7 +421,17 @@ final class FullscreenTests: XCTestCase {
         if !playPause.waitForExistence(timeout: 1) { tapPicture.tap() }
         XCTAssertTrue(playPause.waitForExistence(timeout: 3))
         playPause.tap()
-        if !expand.waitForExistence(timeout: 1) { tapPicture.tap() }
+        XCTAssertTrue(expand.waitForNonExistence(timeout: 1), "Controls still cover the picture after Play")
+        attachScreenshot(name + " inline just started")
+        // Beside the buttons: in a small tile, Play's touch area reaches well past its circle.
+        let besideButtons = player.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.5))
+        besideButtons.tap()
+        XCTAssertTrue(expand.waitForExistence(timeout: 2))
+        XCTAssertEqual(playPause.label, "Pause")
+        besideButtons.tap()
+        XCTAssertTrue(expand.waitForNonExistence(timeout: 1), "A tap beside the buttons did not hide the controls")
+        tapPicture.tap()
+        XCTAssertTrue(expand.waitForExistence(timeout: 2))
         attachScreenshot(name + " inline playing")
         XCTAssertTrue(expand.waitForNonExistence(timeout: 7))
         attachScreenshot(name + " inline playing hidden")
