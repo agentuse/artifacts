@@ -214,7 +214,7 @@ export function pushPayload(h: Handback, waiting: number): Record<string, unknow
 
 export interface PushResult { status: number; reason?: string }
 
-export async function sendPush(config: ApnsConfig, device: Device, payload: Record<string, unknown>, id?: string): Promise<PushResult> {
+export async function sendPush(config: ApnsConfig, device: Device, payload: Record<string, unknown>, id?: string, timeoutMs = 15_000): Promise<PushResult> {
   const session = http2.connect(config.hosts[device.environment]);
   try {
     return await new Promise<PushResult>((resolve, reject) => {
@@ -228,13 +228,18 @@ export async function sendPush(config: ApnsConfig, device: Device, payload: Reco
         "apns-priority": "10",
         ...(id ? { "apns-collapse-id": id } : {}),
       });
-      req.setTimeout(15_000, () => req.close(http2.constants.NGHTTP2_CANCEL));
+      req.setTimeout(timeoutMs, () => req.close(http2.constants.NGHTTP2_CANCEL));
       let status = 0;
       let body = "";
       req.on("response", (headers) => { status = Number(headers[":status"]); });
       req.setEncoding("utf8");
       req.on("data", (chunk: string) => { body += chunk; });
       req.on("end", () => {
+        // A cancelled request also ends, without a response. Rejecting is what gets it retried.
+        if (!status) {
+          reject(new Error("no answer from Apple's push service"));
+          return;
+        }
         let reason: string | undefined;
         try { reason = body ? (JSON.parse(body) as { reason?: string }).reason : undefined; } catch { reason = body; }
         resolve({ status, ...(reason ? { reason } : {}) });

@@ -5,7 +5,7 @@ import http2 from "node:http2";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { postHandback } from "../src/handbacks.js";
-import { addDevice, apnsConfig, deliverPendingPushes, parseDeviceInput, pushPayload, readDevices, removeDevice } from "../src/push.js";
+import { addDevice, apnsConfig, deliverPendingPushes, parseDeviceInput, pushPayload, readDevices, removeDevice, sendPush } from "../src/push.js";
 import { rmStorageRoot, tempProjectDir, tempStorageRoot } from "./helpers.js";
 
 const TOKEN = "a".repeat(64);
@@ -151,6 +151,19 @@ describe("push notifications", () => {
     expect(fs.readFileSync(path.join(root, "devices.jsonl"), "utf8").trim().split("\n")).toHaveLength(1);
     addDevice({ token: TOKEN, environment: "development", name: "iPhone", platform: "mac" });
     expect(readDevices()).toMatchObject([{ platform: "mac" }]);
+  });
+
+  it("reports a request Apple never answers as failed, so it is retried", async () => {
+    const server = http2.createServer();
+    server.on("stream", () => {});
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    process.env.ARTIFACTS_APNS_HOST = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const device = { token: TOKEN, environment: "development" as const, addedAt: "" };
+      await expect(sendPush(apnsConfig()!, device, {}, undefined, 50)).rejects.toThrow(/no answer/);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 
   it("drops a device Apple says is gone", async () => {
