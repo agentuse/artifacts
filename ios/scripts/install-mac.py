@@ -80,16 +80,24 @@ def exchange(a, b):
 
 
 def verify(probe, links):
-    # Registration is asynchronous. Keep the browser out of the readiness check.
-    deadline = time.monotonic() + 90
-    for url in links:
-        while True:
+    # Registration is asynchronous. Links can pass for a few seconds on the old
+    # state, then macOS drops the domain and takes about two minutes to claim it
+    # again, so they must hold before the dispatch test below.
+    # Keep the browser out of the readiness check.
+    deadline = time.monotonic() + 240
+    passing_since = None
+    while passing_since is None or time.monotonic() - passing_since < 20:
+        for url in links:
             result = subprocess.run([probe, url, DEST, "--universal-only"], capture_output=True, text=True)
             if result.returncode == 0:
-                break
+                continue
             if "-10814" not in result.stderr or time.monotonic() >= deadline:
                 raise RuntimeError(f"{url} failed universal-link verification: {result.stderr.strip()}")
-            time.sleep(3)
+            passing_since = None
+            break
+        else:
+            passing_since = passing_since or time.monotonic()
+        time.sleep(3)
     # Ordinary dispatch is the actual acceptance test. An old build or browser fails.
     for url in links:
         subprocess.run([probe, url, DEST], check=True)
