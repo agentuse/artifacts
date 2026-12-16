@@ -42,8 +42,9 @@ const WIDE_BOARD = 800;
 /** Past this a pointer press is a drag, not a click on a frame. */
 const CLICK_SLOP = 4;
 const FRAME_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
-const PREVIEW_HEIGHT = 200;
 const PREVIEW_LIVE_FRAMES = 6;
+/** The app takes one picture at a time, so its preview can afford more than a feed of live cards. */
+export const SNAPSHOT_LIVE_FRAMES = 12;
 type FrameTarget = { page: string; index: number };
 
 type SavedCanvasView = { page: string; view: View; frame?: SavedFrame };
@@ -1036,16 +1037,23 @@ const positiveMod = (value: number, step: number) => ((value % step) + step) % s
 const inFullscreen = () => !!document.querySelector(".canvas-fullscreen");
 
 /** Feed card: the first page in miniature. Only the first few frames load, with scripts off. */
-export function CanvasPreview(props: { entry: FeedEntry }) {
+export function CanvasPreview(props: { entry: FeedEntry; maxLiveFrames?: number; onReady?: () => void }) {
+  const { maxLiveFrames = PREVIEW_LIVE_FRAMES, onReady } = props;
   const { doc } = useCanvasDoc(props.entry);
   const ref = useRef<HTMLDivElement>(null);
   const size = useSize(ref);
   const page = doc?.pages[0];
   const { frames } = useFrameHeights(page?.frames ?? NO_FRAMES);
   const bounds = page ? pageBounds(frames, page.notes) : null;
-  const view = bounds && size ? fitView(bounds, { width: size.width, height: PREVIEW_HEIGHT }, 16) : null;
+  const view = bounds && size ? fitView(bounds, size, 16) : null;
+  const [settledFrames, setSettledFrames] = useState(0);
+  const onFrameSettled = () => setSettledFrames((count) => count + 1);
+  const ready = view !== null && settledFrames >= Math.min(frames.length, maxLiveFrames);
+  useEffect(() => {
+    if (ready) onReady?.();
+  }, [ready, onReady]);
   return (
-    <div className="card-preview-canvas" ref={ref}>
+    <div className="card-preview-canvas" ref={ref} onLoadCapture={onFrameSettled} onErrorCapture={onFrameSettled}>
       {view ? (
         <div className="canvas-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
           <BoardNotes notes={page?.notes ?? []} />
@@ -1055,7 +1063,7 @@ export function CanvasPreview(props: { entry: FeedEntry }) {
               className="canvas-frame"
               style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
             >
-              {index < PREVIEW_LIVE_FRAMES ? <FrameContent entry={props.entry} frame={frame} interactive={false} /> : null}
+              {index < maxLiveFrames ? <FrameContent entry={props.entry} frame={frame} interactive={false} /> : null}
             </div>
           ))}
         </div>

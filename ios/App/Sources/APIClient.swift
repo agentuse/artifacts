@@ -199,6 +199,7 @@ struct APIClient {
     func storeURL(_ entry: FeedEntry) -> URL { url("/api/store/\(entry.id)/") }
     /// A canvas is drawn by the viewer's own page; its entry file is only the layout.
     func canvasURL(_ entry: FeedEntry) -> URL { url("/c/\(entry.id)") }
+    func canvasPreviewURL(_ entry: FeedEntry) -> URL { url("/c/\(entry.id)?preview") }
 
     /// The viewer's own page for this artifact: what Share hands out.
     func permalink(_ entry: FeedEntry) -> URL {

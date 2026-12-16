@@ -1,10 +1,18 @@
 import { useEffect, useState } from "react";
 import { fetchEntry } from "../api";
 import type { FeedEntry } from "../types";
-import { CanvasBody } from "./Canvas";
+import { CanvasBody, CanvasPreview, SNAPSHOT_LIVE_FRAMES } from "./Canvas";
 
-/** /c/:entryId — one canvas filling the window, for Open standalone and the iPhone app. */
-export function CanvasPage(props: { entryId: string }) {
+/** The app waits for this attribute before it takes a card's picture. */
+function markPreviewReady() {
+  document.documentElement.setAttribute("data-preview-ready", "");
+}
+
+/**
+ * /c/:entryId — one canvas filling the window, for Open standalone and the iPhone app.
+ * With ?preview it is the feed card's thumbnail instead, which the app takes a picture of.
+ */
+export function CanvasPage(props: { entryId: string; preview: boolean }) {
   const [entry, setEntry] = useState<FeedEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -21,7 +29,11 @@ export function CanvasPage(props: { entryId: string }) {
   if (!entry) return <div className="body-message">loading…</div>;
   return (
     <div className="canvas-page">
-      <CanvasBody entry={entry} restoreKey={`agentuse:canvas-view:${encodeURIComponent(entry.projectId)}:${encodeURIComponent(entry.slug)}`} />
+      {props.preview ? (
+        <CanvasPreview entry={entry} maxLiveFrames={SNAPSHOT_LIVE_FRAMES} onReady={markPreviewReady} />
+      ) : (
+        <CanvasBody entry={entry} restoreKey={`agentuse:canvas-view:${encodeURIComponent(entry.projectId)}:${encodeURIComponent(entry.slug)}`} />
+      )}
     </div>
   );
 }

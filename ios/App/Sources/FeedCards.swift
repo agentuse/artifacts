@@ -82,7 +82,7 @@ struct ArtifactPreview: View {
         case none
     }
 
-    private var isPage: Bool { entry.type == "html" || entry.type == "pdf" }
+    private var isPage: Bool { ["html", "pdf", "canvas"].contains(entry.type) }
 
     var body: some View {
         GeometryReader { proxy in
@@ -143,10 +143,10 @@ struct ArtifactPreview: View {
     }
 }
 
-/// Makes and keeps card previews. HTML and PDF are drawn by one offscreen web
-/// view with scripts off, like the web feed's bare-sandbox card iframes: a
-/// preview should never run anything, and one view at a time keeps a long
-/// feed from starting a web process per card.
+/// Makes and keeps card previews. HTML, PDF and canvases are drawn by one
+/// offscreen web view, with scripts off for everything an agent wrote, like the
+/// web feed's bare-sandbox card iframes. One view at a time keeps a long feed
+/// from starting a web process per card.
 @MainActor
 final class PreviewStore {
     static let shared = PreviewStore()
@@ -175,6 +175,9 @@ final class PreviewStore {
             return .image(image)
         case "html", "pdf":
             guard let image = await snapshotter.snapshot(client.storeURL(entry)) else { return .none }
+            return .image(image)
+        case "canvas":
+            guard let image = await snapshotter.snapshotCanvas(client.canvasPreviewURL(entry)) else { return .none }
             return .image(image)
         case "video":
             return await videoFrame(client.storeURL(entry)).map { .image($0) } ?? .none
@@ -218,11 +221,23 @@ final class PageSnapshotter: NSObject, WKNavigationDelegate {
     private var queue: [CheckedContinuation<Void, Never>] = []
     private var busy = false
     private var loaded: CheckedContinuation<Bool, Never>?
+    private var runsScripts = false
 
     func snapshot(_ url: URL) async -> UIImage? {
+        await snapshot(url, isCanvas: false)
+    }
+
+    /// The board is laid out by the viewer's own page, so that page needs its
+    /// scripts. Its frames sit in bare-sandbox iframes, where none can run.
+    func snapshotCanvas(_ url: URL) async -> UIImage? {
+        await snapshot(url, isCanvas: true)
+    }
+
+    private func snapshot(_ url: URL, isCanvas: Bool) async -> UIImage? {
         await acquire()
         defer { release() }
         guard let view = attachedView() else { return nil }
+        runsScripts = isCanvas
         let finished = await withCheckedContinuation { continuation in
             loaded = continuation
             view.load(URLRequest(url: url))
@@ -233,11 +248,25 @@ final class PageSnapshotter: NSObject, WKNavigationDelegate {
             }
         }
         guard finished else { return nil }
+        if isCanvas {
+            guard await canvasIsReady(in: view) else { return nil }
+        }
         // Let web fonts and images paint before the picture.
         try? await Task.sleep(for: .milliseconds(400))
         let config = WKSnapshotConfiguration()
         config.rect = CGRect(origin: .zero, size: Self.size)
         return try? await view.takeSnapshot(configuration: config)
+    }
+
+    /// The page finishes loading before it has fetched the canvas and its frames.
+    private func canvasIsReady(in view: WKWebView) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while ContinuousClock.now < deadline {
+            let ready = try? await view.evaluateJavaScript("document.documentElement.hasAttribute('data-preview-ready')")
+            if ready as? Bool == true { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
     }
 
     private func acquire() async {
@@ -263,6 +292,10 @@ final class PageSnapshotter: NSObject, WKNavigationDelegate {
         let view = WKWebView(frame: CGRect(origin: .zero, size: Self.size), configuration: config)
         view.navigationDelegate = self
         view.isUserInteractionEnabled = false
+        // The view sits under the status bar or title bar, which would pad and
+        // blur the top of every picture.
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        if #available(iOS 26.0, macCatalyst 26.0, *) { view.scrollView.topEdgeEffect.isHidden = true }
         view.isAccessibilityElement = false
         view.accessibilityElementsHidden = true
         window.insertSubview(view, at: 0)
@@ -275,6 +308,11 @@ final class PageSnapshotter: NSObject, WKNavigationDelegate {
         loaded = nil
     }
 
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+        preferences.allowsContentJavaScript = runsScripts
+        decisionHandler(.allow, preferences)
+    }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(true) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(false) }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish(false) }

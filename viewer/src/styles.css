@@ -2515,6 +2515,7 @@ dialog.sheet::backdrop { background: rgba(20, 18, 15, 0.42); }
   font: 600 11px var(--sans);
 }
 .hb-visual-body .card-preview-canvas { height: 320px; }
+.canvas-page .card-preview-canvas { height: 100%; }
 
 .canvas-label { display: flex; align-items: center; gap: 4px; }
 .canvas-label-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
