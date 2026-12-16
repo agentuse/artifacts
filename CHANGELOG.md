@@ -8,19 +8,41 @@
 - **`submit` asks "update or new?" before adding an artifact** to a project that already has some. It publishes nothing, lists likely matches with their links, and exits 3 (`NEEDS_CHOICE`) until it is run with `--update <link>` or `--new`. Scripts that publish a new artifact each run need `--new`.
 - A report attached to a handback reuses the artifact when that content is already published, and deleting the handback keeps it.
 - Search matches every word in any order, instead of the exact phrase.
+- A directory bundle can be up to 2GB (was 25MB) and keeps its audio, video and `.vtt` files. Sharing to the cloud is still limited to 25MB.
+- `artifacts prune` keeps the newest 3 revisions by default (was 5).
+- `artifacts project forget` revokes the project's cloud shares before deleting anything.
+- The viewer has a new look, and markdown cards preview the rendered page.
+- Requires Node.js 20.9 or newer.
+
+### Fixed
+
+- A revision that arrives while you read an HTML artifact keeps your scroll position, and no longer adds browser history entries.
+- PDFs render in Chrome, and a video or audio file opened directly plays.
+- Wide markdown tables wrap their cells and show when they scroll.
+
+### Security
+
+- Updated the image library (sharp 0.35) for known vulnerabilities in the image decoders it bundles.
 
 ### Added
 
+- **Handbacks and an Inbox.** An agent posts what it did and what it needs with `artifacts handback` (JSON from a file or stdin), and you answer in the viewer at `/inbox`. A handback can ask for a choice, a test checklist, access or free text, and carry screenshots, recordings, a full report and visual blocks such as stats, a before/after slider and text diffs. The agent reads the answer with `artifacts replies`. You can dismiss a handback, or delete it for good.
+- **`artifacts mcp`** offers the same as MCP tools, `handback` and `handback_replies`.
+- **Agents running in Rex are told about comments and answers**, like agents in Herdr. A handback already answered in the terminal leaves "Needs you" on its own.
+- **Pin an artifact above the feed** from its actions menu.
+- **Delete one artifact** with `artifacts delete <slug>` or from its actions menu. Its cloud share is revoked first.
+- **`artifacts purge --larger-than 20MB --older-than 14d`** frees disk by deleting stored files while the feed and Inbox say what was deleted. `--dry-run` lists them first.
+- **Source for an iPhone, iPad and Mac app** in `ios/`: Inbox, artifacts, drawing on them with Apple Pencil, and push notifications sent from your own Mac. You build and sign it yourself; it is not part of the npm package.
 - **`artifacts submit --update <link>`** adds a revision to that artifact from any folder, session or project. It takes a permalink, a revision link or an entry id, and keeps the title and tags unless you pass new ones.
 - **`artifacts feed --search <words>`**; `feed` now shows each artifact's slug and link (`url` in `--json`).
 - **Canvas titles and stickies.** A page's `notes` put text on the board: a bold title over a row of frames, or a coloured sticky. `submit` checks them like frames.
-- **Canvas frames link to each other.** A link in one frame to another frame's file selects and zooms to that frame on the board (or steps to it in full screen), so a set of screens plays as a prototype.
+- **Canvas frames link to each other.** A link in one frame to another frame's file opens that frame full screen, so a set of screens plays as a prototype.
 - **Claude Design canvases convert to canvas artifacts** with `skills/agentuse-artifacts/scripts/design-to-canvas.mjs`, screens, pages, titles, stickies, links and animated states included.
 - **Canvas artifacts: HTML pages and images on a pan-and-zoom board, in pages.** Submit a directory with a `canvas.json` listing pages of frames (file, optional title, position and size); frames without a position line up in a row. The viewer pans and zooms like Figma (drag, trackpad, pinch, `+`/`-`, shift-1 to fit, shift-2 to the selected frame), lists pages and frames in a side panel, keeps the page in the link (`#page=`), and makes a frame interactive when it's selected. A resubmit adds a revision and the open board updates in place. Any frame opens full screen, with ←/→ through the page. Pinch and ctrl-scroll zoom only the board, never the toolbars around it. `/c/:entryId` shows a canvas on its own, which the iPhone app uses. `submit` rejects a `canvas.json` that names a missing file or a wrong field. Canvases can't be shared to the cloud yet.
 
 - **Markdown pages can embed audio and video.** Image syntax pointing at a media file (`![Final cut](./final.mp4)`) renders a player, sized to fit the page. Raw `<video>` HTML in markdown still renders as text, since the viewer does not run raw HTML in markdown.
 - **Any single file can be submitted.** Video (mp4, m4v, mov, webm) and audio (mp3, m4a, aac, wav, ogg, flac) play inline, with a video frame as the feed thumbnail. Text, code, and data files (txt, log, csv, json, yaml, srt, vtt, ts, py, ...) show verbatim with a short excerpt on the card. Anything else becomes a `file` entry with a download card instead of being refused.
-- Single files may be up to 2GB (directory bundles keep the 25MB cap). Bundle files are streamed with HTTP byte ranges, so Safari can play and seek large videos, and hashing reads in chunks instead of loading whole files.
+- Single files may be up to 2GB. Bundle files are streamed with HTTP byte ranges, so Safari can play and seek large videos, and hashing reads in chunks instead of loading whole files.
 - **Comment on an artifact from the viewer and the agent that made it finds out.** Comments stay with the artifact across revisions. Agents read them with `artifacts comments [slug]`, close them with `artifacts resolve <id...>`, and see open ones every time they `submit`. An agent running in a Herdr pane also gets a short message pointing it at the new comment, with no setup; the comment text itself is never typed into the terminal.
 - **Highlight text in a markdown or plain text artifact to comment on that passage.** The agent gets the quote with the words around it.
 - **Comment on HTML artifacts by selecting text or choosing an element.** Press the comment button in the header, then click or tap anything in the page; the bar it opens also links to all comments. The agent gets the text with a CSS selector. The artifact's sandbox is unchanged; its injected script reports the selection to the viewer, which shows the quoted text before it is sent.
@@ -28,7 +50,7 @@
 
 ### Unchanged on purpose
 
-- Directory bundles pick their entry file and count toward the cap exactly as before: media and data files are not entry candidates and are still skipped inside a directory, so existing design folders submit the same way.
+- Directory bundles pick their entry file as before: media and data files are never entry candidates, so existing design folders open the same page.
 
 ## 0.6.0 - 2026-10-05
 

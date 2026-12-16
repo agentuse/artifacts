@@ -39,7 +39,7 @@ Optionally install the CLI globally so the viewer starts instantly:
 npm install -g @agentuse/artifacts
 ```
 
-Requires Node.js 20+.
+Requires Node.js 20.9+.
 
 ## Use With Different Agents
 
@@ -99,8 +99,11 @@ npx @agentuse/artifacts serve
 The upload key stays on the local server. The viewer never receives it. Sharing
 the artifact shows **Share** before publishing, **Shared** when its revision is
 published, and **Update** when a newer local revision exists. Clicking Shared
-copies the link; clicking Update publishes to that same URL. Updates are never
-automatic. Older local revisions copy the current shared link without rolling it back. Links and their management IDs are cached in the local storage
+copies the link; clicking Update publishes to that same URL. **A shared artifact
+also updates itself:** while the viewer runs, each new revision is published to its
+existing link within seconds. To keep a shared snapshot as it is, submit later
+versions with `--new` and a different `--slug`. A link is never created
+automatically. Older local revisions copy the current shared link without rolling it back. Links and their management IDs are cached in the local storage
 root's `share-cache/` directory. Revoked or expired links are replaced on the next
 share. The cloud backend is maintained separately in the private
 `agentuse-artifacts-cloud` repository.
@@ -113,6 +116,37 @@ Sharing allows bundles up to 25 MiB and 200 files, smaller than the 2 GiB a
 local bundle may be. The initial cloud renderer also limits HTML/Markdown files to 2 MiB and displays static content: scripts and
 external CDN resources are blocked, so JavaScript dashboards may differ from the
 local viewer.
+
+### Hand back to the user
+
+An agent that finishes, or needs a decision, can post a **handback**: a short card in
+the viewer's **Inbox** (`/inbox`) with what it did and what it needs. You answer there,
+and the agent reads the answer.
+
+```bash
+echo '{"status":"decide","title":"Drop the old key?","summary":"Migration done, tests pass.",
+  "asks":[{"kind":"choice","question":"Drop it now?","options":[
+    {"label":"Drop it","recommended":true},{"label":"Keep one release"}]}]}' \
+  | npx @agentuse/artifacts handback --media shot.png
+
+npx @agentuse/artifacts replies
+```
+
+`status` is `decide`, `test`, `access`, `failed`, `fyi` or `done`. `--media` attaches up to
+8 screenshots or recordings, and `--attach` adds a full report. The same two commands are
+MCP tools (`handback`, `handback_replies`) for agents that prefer them:
+
+```bash
+claude mcp add artifacts -- npx -y @agentuse/artifacts mcp
+```
+
+An agent running in a Herdr pane or a Rex terminal gets a short message when you answer.
+Elsewhere it sees the answer the next time it runs `replies`.
+
+### Put several screens on one canvas
+
+Submit a directory with a `canvas.json` that lists HTML pages and images, and the viewer
+shows them on a pan-and-zoom board. The Skill documents the format.
 
 ## What 0.5.0 Changes from 0.3.0
 
@@ -167,7 +201,7 @@ Every re-submit writes a new revision, so the store grows. `artifacts prune` kee
 
 The old `manifest.json` is not migrated or read by 0.5.0. Keep it in your backup if you need to return to 0.3.x. Downgrading does not make the 0.5.0 feed available to the old viewer. Linked git worktrees now have separate project identities.
 
-Cloud sharing is optional and requires a separately configured backend. Anyone with a share URL can view that artifact; a link is not a user login. Changes remain local until **Update** is clicked. Remove cloud copies through **Shared artifacts**, independently of local pruning or project removal.
+Cloud sharing is optional and requires a separately configured backend. Anyone with a share URL can view that artifact; a link is not a user login. In 0.5.0 changes remained local until **Update** was clicked; since 0.6.0 new revisions of a shared artifact are published to its link automatically. Remove cloud copies through **Shared artifacts**, independently of local pruning or project removal.
 
 ## CLI
 
@@ -179,6 +213,9 @@ Every command supports `--json`.
 | `artifacts feed [--search WORDS] [--project ID] [--tag T] [--limit N] [--all-revisions]` | List submitted artifacts, newest first. |
 | `artifacts comments [slug] [--project ID] [--all]` | List open comments the user left in the viewer. `--all` includes resolved ones. |
 | `artifacts resolve <id...>` | Mark comments as dealt with. |
+| `artifacts handback [file] [--media FILE...] [--attach PATH] [--html FILE]` | Post a handback to the Inbox from JSON (a file or stdin). |
+| `artifacts replies [id]` | Read the user's answers to your handbacks and mark them read. |
+| `artifacts mcp` | Run the handback tools as a stdio MCP server. |
 | `artifacts import [dir]` | Submit everything already in the project-local `<dir>/.agentuse/artifacts/`. |
 | `artifacts delete <slug> [--project <id>]` | Delete one artifact: every revision, its comments and pin, and any cloud share. |
 | `artifacts prune [--keep N]` | Delete superseded revisions from the store (default: keep 3). |
@@ -226,7 +263,7 @@ npm run dev:viewer
 
 #### Manage shared artifacts
 
-Use the cloud icon beside the project-management button in the feed to open
+Use the cloud icon in the feed header to open
 **Shared artifacts**. The list shows the current published revision and publication
 time, with actions to open, copy, or remove each share. Removing a share immediately
 disables its URL and resets the local Share button; it does not delete the local
