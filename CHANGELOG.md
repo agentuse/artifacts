@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 - 2026-12-17
 
 Agents can now ask you things, not only show you things. This release adds an Inbox for their questions, canvases for designs, and comments that reach the agent. One change can break scripts: see **Upgrading** below.
 
