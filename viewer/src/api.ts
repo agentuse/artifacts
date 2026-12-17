@@ -148,7 +148,7 @@ export async function fetchHandbackHtml(id: string): Promise<string> {
   return res.text();
 }
 
-export async function fetchHandbacks(etag?: string | null): Promise<{ handbacks: Handback[] | null; etag: string | null }> {
+export async function fetchHandbacks(etag?: string | null): Promise<{ handbacks: Handback[] | null; macApp?: boolean; etag: string | null }> {
   // All of them: a link can point at a replaced card, and the Inbox hides the rest.
   const res = await fetch("/api/handbacks?all=1", { cache: "no-store", headers: etag ? { "if-none-match": etag } : undefined });
   if (res.status === 304) return { handbacks: null, etag: res.headers.get("etag") ?? etag ?? null };
@@ -156,7 +156,8 @@ export async function fetchHandbacks(etag?: string | null): Promise<{ handbacks:
   if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) {
     throw new Error("The artifact server is out of date. Rebuild and restart it to see handbacks.");
   }
-  return { handbacks: ((await res.json()) as { handbacks: Handback[] }).handbacks, etag: res.headers.get("etag") };
+  const { handbacks, macApp } = (await res.json()) as { handbacks: Handback[]; macApp?: boolean };
+  return { handbacks, macApp, etag: res.headers.get("etag") };
 }
 
 export interface ReplyAnswer {

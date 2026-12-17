@@ -118,6 +118,23 @@ describe("handback routes", () => {
     expect(await removed.json()).toEqual({ removed: true });
   });
 
+  it("says a Mac app is there only while one is registered", async () => {
+    const before = await fetch(`${base}/api/handbacks`);
+    expect(await before.json()).toMatchObject({ macApp: false });
+    const post = (route: string, platform?: string) => fetch(`${base}/api/devices${route}`, {
+      method: "POST", headers: allowed,
+      body: JSON.stringify({ token: (platform ? "c" : "d").repeat(64), environment: "development", platform }),
+    });
+    await post("");
+    expect(await (await fetch(`${base}/api/handbacks`)).json()).toMatchObject({ macApp: false });
+    await post("", "mac");
+    const after = await fetch(`${base}/api/handbacks`, { headers: { "if-none-match": before.headers.get("etag")! } });
+    expect(after.status).toBe(200);
+    expect(await after.json()).toMatchObject({ macApp: true });
+    await post("/remove", "mac");
+    expect(await (await fetch(`${base}/api/handbacks`)).json()).toMatchObject({ macApp: false });
+  });
+
   it("serves the card as a sandboxed page with the built-in styles, for the app", async () => {
     const posted = await postHandback({
       status: "fyi", title: "Done", summary: "Shipped", did: [], asks: [], links: [],

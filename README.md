@@ -41,6 +41,8 @@ npm install -g @agentuse/artifacts
 
 Requires Node.js 20.9+.
 
+The viewer runs in any browser, on your computer or your phone, and needs no app. `ios/` holds the source of an optional iPhone, iPad and Mac app; there is no prebuilt download, so you build and sign it yourself with Xcode.
+
 ## Use With Different Agents
 
 `@agentuse/artifacts` is agent-agnostic. There are two ways to use it:

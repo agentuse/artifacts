@@ -20,7 +20,7 @@ import { readHandbackBlocks, type HandbackBlock } from "./handbackBlocks.js";
 import { readHandbackHtml, findHandback, addHandbackReply, addHandbackReplies, handbacksStamp, readHandbacks, setHandbackDismissed, handbackMediaFile, mediaMime, type Handback } from "./handbacks.js";
 import { sanitizeCardHtml } from "./cardHtml.js";
 import { cardPage } from "./cardStyles.js";
-import { addDevice, apnsConfig, appSiteAssociation, deliverPendingPushes, iosAppId, parseDeviceInput, removeDevice } from "./push.js";
+import { addDevice, apnsConfig, appSiteAssociation, deliverPendingPushes, iosAppId, parseDeviceInput, readDevices, removeDevice } from "./push.js";
 import { deliverPendingComments, deliverPendingReplies, settleHandledHandbacks } from "./notify.js";
 import { rootDir, servePidPath } from "./paths.js";
 import { purgesStamp, readPurges } from "./purge.js";
@@ -481,7 +481,8 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
   // wakes an agent, so it takes the same gate as comments.
   if (pathname === "/api/handbacks" && req.method === "GET") {
     const all = url.searchParams.get("all") === "1";
-    const etag = etagOf(handbacksStamp(), feedStamp(), purgesStamp(), all ? "all" : "live");
+    const macApp = readDevices().some((d) => d.platform === "mac");
+    const etag = etagOf(handbacksStamp(), feedStamp(), purgesStamp(), all ? "all" : "live", macApp ? "mac-app" : "");
     if (req.headers["if-none-match"] === etag) {
       res.writeHead(304, { etag, "cache-control": "no-cache" });
       res.end();
@@ -491,7 +492,7 @@ export async function handle(req: http.IncomingMessage, res: http.ServerResponse
     const handbacks = readHandbacks()
       .filter((h) => all || h.state !== "superseded")
       .map((h) => publicHandback(h, entries));
-    sendJson(res, { handbacks }, { etag, "cache-control": "no-cache" });
+    sendJson(res, { handbacks, macApp }, { etag, "cache-control": "no-cache" });
     return;
   }
   const handbackHtml = /^\/api\/handbacks\/(hb_[a-f0-9]+)\/html$/.exec(pathname);

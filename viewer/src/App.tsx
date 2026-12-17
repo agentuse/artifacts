@@ -85,6 +85,7 @@ export function App() {
     fetch("/api/sharing", { cache: "no-store" }).then(r => r.json()).then(value => setSharingEnabled(value.enabled === true)).catch(() => {});
   }, []);
   const [handbacks, setHandbacks] = useState<Handback[] | null>(null);
+  const [macApp, setMacApp] = useState(false);
   const [handbackError, setHandbackError] = useState<string | null>(null);
   const handbackEtagRef = useRef<string | null>(null);
   const refreshHandbacksRef = useRef<() => void>(() => {});
@@ -120,7 +121,10 @@ export function App() {
         const result = await fetchHandbacks(handbackEtagRef.current);
         if (!alive) return;
         handbackEtagRef.current = result.etag;
-        if (result.handbacks) setHandbacks(result.handbacks);
+        if (result.handbacks) {
+          setHandbacks(result.handbacks);
+          setMacApp(result.macApp ?? false);
+        }
         setHandbackError(null);
       } catch (e) {
         if (alive) setHandbackError((e as Error).message);
@@ -227,6 +231,7 @@ export function App() {
       <div className="app">
         <Inbox
           handbacks={handbacks}
+          macApp={macApp}
           focusId={route.handbackId}
           error={handbackError}
           onBack={() => navigate({ filter: route.filter })}

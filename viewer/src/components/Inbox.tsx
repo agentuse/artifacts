@@ -151,7 +151,7 @@ function mediaCount(h: Handback): string {
     .join(", ");
 }
 
-/** A desktop Mac, where the Mac app may be installed. Browsers like Chrome never hand an https link to it, so the handback offers its own artifacts:// link. */
+/** A desktop Mac, where the Mac app may be installed. Offered only once a Mac app has registered with this viewer, since the link does nothing without one. Browsers like Chrome never hand an https link to it, so the handback offers its own artifacts:// link. */
 const IS_MAC = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints === 0;
 
 function origin(h: Handback): string {
@@ -202,6 +202,7 @@ function useInboxKeys(enabled: boolean, onMove: (step: number) => void, detail: 
 
 export function Inbox(props: {
   handbacks: Handback[] | null;
+  macApp: boolean;
   /** `/inbox/:id`: the handback that is open. */
   focusId?: string;
   /** Project view: the project whose handbacks are listed; without it, the list of projects. */
@@ -412,6 +413,7 @@ export function Inbox(props: {
           )}
           {open && (
             <HandbackDetail
+              macApp={props.macApp}
               key={open.id}
               handback={open}
               position={index === -1 ? undefined : { index, total: order.length }}
@@ -562,6 +564,7 @@ function Pager(props: { position?: { index: number; total: number }; onPrev?: ()
 
 function HandbackDetail(props: {
   handback: Handback;
+  macApp: boolean;
   position?: { index: number; total: number };
   onPrev?: () => void;
   onNext?: () => void;
@@ -605,7 +608,7 @@ function HandbackDetail(props: {
             {agent && <b>{agent}</b>}
             <span>{h.projectName} · <RelativeTime iso={h.createdAt} /></span>
             <span className={"ib-chip" + statusClass}>{STATUS_LABEL[h.status]}</span>
-            {IS_MAC && <a className="ib-open-app" href={`artifacts://inbox/${encodeURIComponent(h.id)}`}>Open in app</a>}
+            {IS_MAC && props.macApp && <a className="ib-open-app" href={`artifacts://inbox/${encodeURIComponent(h.id)}`}>Open in app</a>}
           </div>
           <h2 id={`hb-title-${h.id}`} className="ib-hb-title">{h.title}</h2>
         </header>

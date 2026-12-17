@@ -32,7 +32,7 @@
 - **Pin an artifact above the feed** from its actions menu.
 - **Delete one artifact** with `artifacts delete <slug>` or from its actions menu. Its cloud share is revoked first.
 - **`artifacts purge --larger-than 20MB --older-than 14d`** frees disk by deleting stored files while the feed and Inbox say what was deleted. `--dry-run` lists them first.
-- **Source for an iPhone, iPad and Mac app** in `ios/`: Inbox, artifacts, drawing on them with Apple Pencil, and push notifications sent from your own Mac. You build and sign it yourself; it is not part of the npm package.
+- **Source for an iPhone, iPad and Mac app** in `ios/`: Inbox, artifacts, drawing on them with Apple Pencil, and push notifications sent from your own Mac. It is optional: the viewer does everything in a browser except push notifications and drawing. There is no prebuilt download; you build and sign it yourself, and it is not part of the npm package. The Inbox offers "Open in app" only when a Mac app has registered with the viewer.
 - **`artifacts submit --update <link>`** adds a revision to that artifact from any folder, session or project. It takes a permalink, a revision link or an entry id, and keeps the title and tags unless you pass new ones.
 - **`artifacts feed --search <words>`**; `feed` now shows each artifact's slug and link (`url` in `--json`).
 - **Canvas titles and stickies.** A page's `notes` put text on the board: a bold title over a row of frames, or a coloured sticky. `submit` checks them like frames.
