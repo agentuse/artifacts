@@ -1,8 +1,8 @@
 <h1 align="center">@agentuse/artifacts</h1>
 
 <p align="center">
-  <strong>A local-first artifact feed for AI agents.</strong><br/>
-  Agents submit reports, dashboards, screenshots, and plans. You browse them newest-first, on your laptop or your phone.
+  <strong>One place to read what your AI agents made, and to answer what they ask.</strong><br/>
+  Agents submit reports, dashboards, designs and screenshots. You open them on your laptop or your phone.
 </p>
 
 <p align="center">
@@ -12,25 +12,25 @@
 </p>
 
 <p align="center">
-  <img src="screenshot.png" alt="@agentuse/artifacts viewer screenshot" width="900">
+  <img src="docs/images/feed.png" alt="The artifact feed: cards for a dashboard, a design canvas, reports and a data file, with projects and tags in a sidebar" width="900">
 </p>
 
-AI agents produce useful files, but those files end up buried in a transcript or scattered across a project. `@agentuse/artifacts` gives agents one command to publish a deliverable, and gives you one page to read everything they made.
+AI agents produce useful files, but those files end up buried in a transcript or scattered across a project. `@agentuse/artifacts` gives agents one command to publish a deliverable and gives you one local page to read it on.
 
-Version 0.5.0 replaces file discovery with an explicit submit step. An agent runs `artifacts submit <path>`; the CLI copies the file, or the whole directory, assets included, into a local store and appends one line to a feed log. The viewer is a reverse-chronological feed of those submissions, filterable by project and tag, and laid out for a phone first.
+- **A feed of everything they made**, newest first, filtered by project and tag, with search and pins.
+- **An Inbox for their questions.** An agent says what it did and what it needs, and you answer with a tap.
+- **Canvases** that put several live screens side by side on one board.
+- **Comments** on an artifact, a passage or an element, which the agent reads and resolves.
+- **Snapshots and revisions.** Each submit is a copy, so it still opens after the source file is edited or deleted, and its link always shows the newest version.
+- **Local first.** Files stay on your computer unless you press Share.
 
 ## Install
 
 Install the Skill for your coding agent:
 
 ```bash
-npx skills add agentuse/artifacts
-```
-
-Install it globally if you want every project to use the same artifact behavior:
-
-```bash
-npx skills add agentuse/artifacts -g
+npx skills add agentuse/artifacts      # this project
+npx skills add agentuse/artifacts -g   # every project
 ```
 
 Optionally install the CLI globally so the viewer starts instantly:
@@ -39,22 +39,7 @@ Optionally install the CLI globally so the viewer starts instantly:
 npm install -g @agentuse/artifacts
 ```
 
-Requires Node.js 20.9+.
-
-The viewer runs in any browser, on your computer or your phone, and needs no app. `ios/` holds the source of an optional iPhone, iPad and Mac app; there is no prebuilt download, so you build and sign it yourself with Xcode.
-
-## Use With Different Agents
-
-`@agentuse/artifacts` is agent-agnostic. There are two ways to use it:
-
-| Agent type | Recommended setup |
-| --- | --- |
-| Claude Code, Cursor, Codex, Windsurf, Cline, and other interactive coding agents | Install the Skill with `npx skills add agentuse/artifacts`, then ask the agent to save reports or dashboards as artifacts. |
-| AgentUse and other async/scheduled agents | Install the same Skill globally with `npx skills add agentuse/artifacts -g`, then let the agent submit its output when a run finishes. |
-| Custom runners, CI jobs, and shell scripts | Call `npx @agentuse/artifacts submit <path> --tag <tag>` at the end of the job. No setup step is needed. A script that publishes a new artifact each run passes `--new`, since nobody is there to answer "update or new?". |
-| Remote VMs or chat-based agents | Run the viewer on the machine where artifacts are written. It binds to `127.0.0.1:7878`; use SSH port forwarding, Tailscale Serve, or another private tunnel to view it from your laptop. |
-
-If the `skills` CLI does not know your agent yet, copy `skills/agentuse-artifacts/SKILL.md` into that agent's skill or instruction directory. The underlying contract is just files on disk plus the local viewer.
+Requires Node.js 20.9+. Upgrading from 0.3.x? Read [the migration guide](docs/migrating-from-0.3.md).
 
 ## Use
 
@@ -66,13 +51,11 @@ render this plan as a viewable HTML artifact
 /agentuse-artifacts drop this to artifacts
 ```
 
-The agent writes the file, then submits it:
+The agent writes the file, then submits it and gives you the link:
 
 ```bash
 npx @agentuse/artifacts submit tmp/customer-report --tag client-acme
 ```
-
-A directory is submitted as one bundle: `index.html` plus its CSS, images, fonts, audio, video, and `.vtt` captions, so relative paths keep working. Media files are support assets, never entry candidates, and count toward the 2 GiB and 200-file bundle limits. Oversized bundles fail before copying. A single file works too. `submit` prints the artifact's URL.
 
 Open the feed:
 
@@ -80,50 +63,20 @@ Open the feed:
 npx @agentuse/artifacts open
 ```
 
-The viewer renders Markdown, AgentUse `.agentuse`, HTML, PNG/JPG/WebP, and PDF. HTML artifacts are sanitized and loaded in a sandboxed iframe. A single submitted file can be anything: video and audio play inline (with byte-range streaming, up to 2GB), text and code files show verbatim, and any other kind gets a download card. Set `ARTIFACTS_VIEWER_URL` (for example to the viewer's `*.ts.net` address) to make printed links open on your other devices.
+### What you can submit
 
-### Share an artifact
+- **A single file of any kind**, up to 2GB. Markdown, AgentUse `.agentuse`, HTML, PNG/JPG/WebP and PDF are rendered; video and audio play inline; text and code show as they are; anything else gets a download card.
+- **A directory**, sent as one bundle of up to 2GB and 200 files: `index.html` or a Markdown page plus its CSS, images, fonts, audio, video and `.vtt` captions, so relative paths keep working.
 
-Open an artifact and click **Share**. The local server uploads the stored revision
-and its bundled files, then the viewer copies a unique cloud URL to your clipboard.
-Anyone with the link can view it without signing in. If clipboard access is blocked,
-the viewer shows the URL and a **Copy link** button.
+Submitting the same file again adds a revision. When a project already has artifacts and the new one matches none of them, `submit` stops, lists the likely matches and asks for `--update <link>` or `--new`, so a rebuilt report doesn't become a second card.
 
-Sharing requires a configured Artifacts Cloud service. Set these environment
-variables on the local server, then restart it:
+### Answer your agents in the Inbox
 
-```bash
-export ARTIFACTS_CLOUD_URL=https://api.example.com
-export ARTIFACTS_CLOUD_API_KEY='<your-upload-key>'
-npx @agentuse/artifacts serve
-```
+An agent that finishes, or needs a decision, posts a **handback**: a short card with what it did and what it needs. You answer at `/inbox`, and the agent reads the answer.
 
-The upload key stays on the local server. The viewer never receives it. Sharing
-the artifact shows **Share** before publishing, **Shared** when its revision is
-published, and **Update** when a newer local revision exists. Clicking Shared
-copies the link; clicking Update publishes to that same URL. **A shared artifact
-also updates itself:** while the viewer runs, each new revision is published to its
-existing link within seconds. To keep a shared snapshot as it is, submit later
-versions with `--new` and a different `--slug`. A link is never created
-automatically. Older local revisions copy the current shared link without rolling it back. Links and their management IDs are cached in the local storage
-root's `share-cache/` directory. Revoked or expired links are replaced on the next
-share. The cloud backend is maintained separately in the private
-`agentuse-artifacts-cloud` repository.
-
-Submit a directory to include supplementary files. CSV, TSV, text, Office
-documents (`.xlsx`, `.docx`, `.pptx`), ZIP files, PDFs, and supported visual assets
-are retained with the bundle. Reference them using relative links such as
-`./supplements/data.csv`. Files outside the submitted directory are not uploaded.
-Sharing allows bundles up to 25 MiB and 200 files, smaller than the 2 GiB a
-local bundle may be. The initial cloud renderer also limits HTML/Markdown files to 2 MiB and displays static content: scripts and
-external CDN resources are blocked, so JavaScript dashboards may differ from the
-local viewer.
-
-### Hand back to the user
-
-An agent that finishes, or needs a decision, can post a **handback**: a short card in
-the viewer's **Inbox** (`/inbox`) with what it did and what it needs. You answer there,
-and the agent reads the answer.
+<p align="center">
+  <img src="docs/images/inbox.png" alt="The Inbox: a list of handbacks, and one open with two checkout designs to choose between" width="900">
+</p>
 
 ```bash
 echo '{"status":"decide","title":"Drop the old key?","summary":"Migration done, tests pass.",
@@ -134,76 +87,84 @@ echo '{"status":"decide","title":"Drop the old key?","summary":"Migration done, 
 npx @agentuse/artifacts replies
 ```
 
-`status` is `decide`, `test`, `access`, `failed`, `fyi` or `done`. `--media` attaches up to
-8 screenshots or recordings, and `--attach` adds a full report. The same two commands are
-MCP tools (`handback`, `handback_replies`) for agents that prefer them:
+`status` is `decide`, `test`, `access`, `failed`, `fyi` or `done`. `--media` attaches up to 8 screenshots or recordings, and `--attach` adds a full report. The same two commands are MCP tools (`handback`, `handback_replies`) for agents that prefer them:
 
 ```bash
 claude mcp add artifacts -- npx -y @agentuse/artifacts mcp
 ```
 
-An agent running in a Herdr pane or a Rex terminal gets a short message when you answer.
-Elsewhere it sees the answer the next time it runs `replies`.
+An agent running in a Herdr pane or a Rex terminal gets a short message when you answer. Elsewhere it sees the answer the next time it runs `replies`.
 
 ### Put several screens on one canvas
 
-Submit a directory with a `canvas.json` that lists HTML pages and images, and the viewer
-shows them on a pan-and-zoom board. The Skill documents the format.
+Submit a directory with a `canvas.json` that lists HTML pages and images, and the viewer shows them on a pan-and-zoom board. Frames are live pages: click into one, open it full screen, or follow a link from one frame to the next.
 
-## What 0.5.0 Changes from 0.3.0
+<p align="center">
+  <img src="docs/images/canvas.png" alt="A canvas with three live checkout screens side by side and two sticky notes" width="900">
+</p>
 
-- **Submit replaces discovery.** Artifacts reach the feed because an agent submitted them, not because a scanner found them. No more whole-project filesystem walks on every poll.
-- **The viewer is a feed.** One reverse-chronological column, filter chips for project and tag, search, and a detail page per artifact. The pan/zoom canvas is gone.
-- **Built for a phone.** Single column, 44px touch targets, lazy previews, pinch-zoom re-enabled.
-- **Artifacts are copied, not referenced.** A feed entry is a snapshot: it still opens after the source file is edited, gitignored away, or deleted with the branch.
-- **Revisions are free.** Re-submitting the same slug adds a revision; identical content is a no-op, so re-runs don't spam the feed.
-- Settings, ignore patterns, and the project-scan cap are gone with the scanner that needed them.
-- **No project registry.** Nothing has to be registered. A project is whatever the feed reports, so `manifest.json`, `artifacts init`, and `project add`/`project prune` are gone.
-
-## Storage
-
-```text
-~/.agentuse/artifacts/
-  feed.jsonl                              append-only submission log
-  store/<projectId>/<slug>/<rev>/         copied bundles
-  preview-cache/
-  .serve.pid
+```json
+{
+  "title": "Checkout redesign",
+  "pages": [
+    { "name": "Mobile flow", "frames": [
+      { "file": "cart.html", "title": "Cart", "width": 390, "height": 844 },
+      { "file": "pay.html", "title": "Pay", "width": 390, "height": 844 }
+    ] }
+  ]
+}
 ```
 
-Set `AGENTUSE_ARTIFACTS_HOME` to use a different storage root.
+The [Skill](skills/agentuse-artifacts/SKILL.md) documents the whole format.
 
-Every re-submit writes a new revision, so the store grows. `artifacts prune` keeps the newest 3 revisions per artifact and deletes the rest. To remove one artifact entirely, use `artifacts delete <slug>` or Delete artifact in the viewer's actions menu; that also revokes its cloud share.
+### Comment on an artifact
 
-### Migrating from 0.3.x
+Press the comment button on an artifact, select a passage, or choose an element on an HTML page. Comments stay with the artifact across revisions. The agent sees open ones each time it submits, or with `artifacts comments`, and closes them with `artifacts resolve <id>`.
 
-**0.5.0 is a breaking upgrade from 0.3.x.** The unreleased 0.4.0 rewrite is included in this release. Source files are not deleted by the upgrade, but the new feed starts empty until you import or submit them.
+### Read it on your phone
 
-1. Back up `~/.agentuse/artifacts/` and your project-local artifact folders. Stop the old viewer before starting the new one. If PM2 or another service manager runs it, stop or restart that process through the manager rather than leaving the old server on port 7878.
-2. Install 0.5.0 with `npm install -g @agentuse/artifacts@0.5.0`.
-3. From each project root, import the legacy folder:
+<p align="center">
+  <img src="docs/images/phone-feed.png" alt="The artifact feed on a phone" width="270">
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/images/phone-inbox.png" alt="A handback open on a phone" width="270">
+</p>
 
-   ```bash
-   artifacts import
-   ```
+The viewer runs in any browser and needs no app. It listens only on `127.0.0.1`, so reach it from another device through a private tunnel such as [Tailscale Serve](https://tailscale.com/kb/1312/serve) or SSH port forwarding. Set `ARTIFACTS_VIEWER_URL` to that address to make printed links open there too.
 
-   This reads only `.agentuse/artifacts/`. Files previously discovered elsewhere in the project need an explicit `artifacts submit <path>`. Import copies sources without deleting them. Each subdirectory must be a valid bundle with an entry file; resolve any import error and rerun. Unchanged imports are deduplicated.
-4. Update agent instructions to run `artifacts submit <path>` after writing a deliverable. Submit again after edits to create a new revision. Use a directory bundle to include relative assets and supplementary files.
-5. Start the updated viewer with `artifacts open`. Replace old bookmarks and scripts using the command and route mapping below.
+`ios/` holds the source of an optional iPhone, iPad and Mac app, which adds push notifications and drawing on artifacts. There is no prebuilt download; you build and sign it yourself with Xcode.
 
-| 0.3.x behavior | 0.5.0 replacement |
+## Use with different agents
+
+| Agent type | Recommended setup |
 | --- | --- |
-| `init`, `project add`, project registry | No registration step; submit a file or bundle |
-| Automatic filesystem discovery and refresh | `submit <path>` after creating or editing an artifact |
-| `list` | `feed`, optionally `--all-revisions` |
-| `url <target> --full`, `/p/:projectId/a/:name` | Use the `/a/:entryId` URL returned by `submit` |
-| `url` / `open` | Project-filtered feed; `url --all` prints the full feed URL |
-| `project prune` | No registry to prune; `prune --keep N` removes stored revisions |
-| `project forget --keep-artifacts` | Removed; `project forget` revokes any cloud shares and deletes local stored copies and feed entries |
-| Scanner settings and `/api/manifest`, `/api/artifact/*`, `/api/render/*`, `/api/settings` | Removed; migrate integrations to the documented CLI JSON output |
+| Claude Code, Cursor, Codex, Windsurf, Cline, and other interactive coding agents | Install the Skill with `npx skills add agentuse/artifacts`, then ask the agent to save reports or dashboards as artifacts. |
+| AgentUse and other async/scheduled agents | Install the same Skill globally with `npx skills add agentuse/artifacts -g`, then let the agent submit its output when a run finishes. |
+| Custom runners, CI jobs, and shell scripts | Call `npx @agentuse/artifacts submit <path> --tag <tag>` at the end of the job. No setup step is needed. A script that publishes a new artifact each run passes `--new`, since nobody is there to answer "update or new?". |
+| Remote VMs or chat-based agents | Run the viewer on the machine where artifacts are written. It binds to `127.0.0.1:7878`; use SSH port forwarding, Tailscale Serve, or another private tunnel to view it from your laptop. |
 
-The old `manifest.json` is not migrated or read by 0.5.0. Keep it in your backup if you need to return to 0.3.x. Downgrading does not make the 0.5.0 feed available to the old viewer. Linked git worktrees now have separate project identities.
+If the `skills` CLI does not know your agent yet, copy `skills/agentuse-artifacts/SKILL.md` into that agent's skill or instruction directory. The underlying contract is just files on disk plus the local viewer.
 
-Cloud sharing is optional and requires a separately configured backend. Anyone with a share URL can view that artifact; a link is not a user login. In 0.5.0 changes remained local until **Update** was clicked; since 0.6.0 new revisions of a shared artifact are published to its link automatically. Remove cloud copies through **Shared artifacts**, independently of local pruning or project removal.
+## Share an artifact
+
+Sharing is optional and off until you connect an Artifacts Cloud service. The cloud backend is kept in a separate private repository. Set these on the local server, then restart it:
+
+```bash
+export ARTIFACTS_CLOUD_URL=https://api.example.com
+export ARTIFACTS_CLOUD_API_KEY='<your-upload-key>'
+npx @agentuse/artifacts serve
+```
+
+Open an artifact and press **Share**. The server uploads that revision with its bundled files, and the viewer copies a link to your clipboard.
+
+- **Anyone with the link can view it** without signing in.
+- **A shared artifact updates itself.** While the viewer runs, each new revision is published to the same link. To keep a shared snapshot as it is, submit later versions with `--new` and a different `--slug`.
+- **A link is never created automatically.** The button shows **Share**, **Shared** once published, or **Update** when a newer revision hasn't been published yet.
+- **The upload key stays on the local server.** The viewer never receives it.
+- **Limits:** 25 MiB and 200 files, with HTML and Markdown files up to 2 MiB. Shared pages are static: scripts and external CDN resources are blocked, so a JavaScript dashboard may look different from the local viewer. Canvases can't be shared yet.
+
+To include supporting files such as CSV, Office documents, ZIP or PDF, submit a directory and link to them relatively (`./supplements/data.csv`). Files outside that directory are not uploaded.
+
+The cloud icon in the feed header opens **Shared artifacts**, which lists each link with its published revision and lets you open, copy or remove it. Removing a share disables its link immediately and leaves the local artifact alone. Uploads include the project ID, artifact slug and revision number. The cloud keeps only the latest published revision; replaced ones are cleaned up after a one-hour grace period.
 
 ## CLI
 
@@ -229,6 +190,21 @@ Every command supports `--json`.
 | `artifacts project list` | List projects that have submitted artifacts, with counts. |
 | `artifacts project forget <projectId>` | Revoke the project's cloud shares and delete every artifact from it, feed lines and stored bundles. |
 
+## Storage
+
+```text
+~/.agentuse/artifacts/
+  feed.jsonl                              append-only submission log
+  handbacks.jsonl                         append-only handback and reply log
+  store/<projectId>/<slug>/<rev>/         copied bundles
+  handback-media/                         screenshots and recordings on handbacks
+  preview-cache/                          thumbnails
+```
+
+Set `AGENTUSE_ARTIFACTS_HOME` to use a different storage root.
+
+Every submit that changes something writes a new revision, so the store grows. `artifacts prune` keeps the newest 3 revisions per artifact, and `artifacts purge` frees space by size and age. To remove one artifact entirely, use `artifacts delete <slug>` or **Delete artifact** in the viewer's actions menu; that also revokes its cloud share.
+
 ## Security
 
 Stored HTML artifacts are treated as untrusted:
@@ -252,27 +228,15 @@ npm test
 npm run typecheck
 ```
 
-For local development:
+For local development, run these in two terminals:
 
 ```bash
 npm run dev:server
 npm run dev:viewer
 ```
 
+The screenshots above show a fictional shop. `node docs/demo/seed.mjs <new-folder>` builds the same demo store after `npm run build`.
+
 ## License
 
 [MIT](LICENSE) (c) 2026 Leon Ho.
-
-#### Manage shared artifacts
-
-Use the cloud icon in the feed header to open
-**Shared artifacts**. The list shows the current published revision and publication
-time, with actions to open, copy, or remove each share. Removing a share immediately
-disables its URL and resets the local Share button; it does not delete the local
-artifact. The API key stays on the local server.
-
-Uploads include the project ID, artifact slug, and local revision number. Opening
-the list backfills older shares only when a cached local snapshot matches the cloud
-bundle fingerprint. Pruned or unrecognized snapshots display “Revision unknown.”
-The cloud keeps only the latest published revision, with a one-hour grace period
-before scheduled cleanup removes superseded files.

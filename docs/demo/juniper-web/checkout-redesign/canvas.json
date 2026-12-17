@@ -1,0 +1,67 @@
+{
+  "title": "Checkout redesign",
+  "pages": [
+    {
+      "name": "Mobile flow",
+      "notes": [
+        {
+          "text": "One-step checkout",
+          "x": 0,
+          "y": -260,
+          "kind": "title"
+        },
+        {
+          "text": "Wallet first: most phone orders already have one set up. The full form stays right below it.",
+          "x": 1440,
+          "y": 0,
+          "width": 340,
+          "color": "green"
+        },
+        {
+          "text": "Open question: keep the three-step version for gift orders?",
+          "x": 1440,
+          "y": 330,
+          "width": 340,
+          "color": "yellow"
+        }
+      ],
+      "frames": [
+        {
+          "file": "cart.html",
+          "title": "Cart",
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "height": 844
+        },
+        {
+          "file": "pay.html",
+          "title": "Pay",
+          "x": 470,
+          "y": 0,
+          "width": 390,
+          "height": 844
+        },
+        {
+          "file": "done.html",
+          "title": "Order placed",
+          "x": 940,
+          "y": 0,
+          "width": 390,
+          "height": 844
+        }
+      ]
+    },
+    {
+      "name": "Three-step option",
+      "frames": [
+        {
+          "file": "steps.html",
+          "title": "Address",
+          "width": 390,
+          "height": 844
+        }
+      ]
+    }
+  ]
+}
